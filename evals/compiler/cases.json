@@ -1,0 +1,14 @@
+[
+  {"id": "discount-33", "raw": "rabaty sie zle licza jak jest 33% i cos z zaokragleniem, popraw to", "kind": "bugfix", "files": ["src/shop/cart.py"], "ambiguous": false},
+  {"id": "login-case", "raw": "login nie dziala jak ktos wpisze maila z duzymi literami", "kind": "bugfix", "files": ["src/shop/auth.py"], "ambiguous": false},
+  {"id": "discount-codes", "raw": "dodaj kody rabatowe", "kind": "feature", "files": ["src/shop/cart.py"], "ambiguous": true},
+  {"id": "rename-subtotal", "raw": "rename subtotal_cents to subtotal everywhere", "kind": "refactor", "files": ["src/shop/cart.py", "src/shop/orders.py", "tests/test_cart.py"], "ambiguous": false},
+  {"id": "how-total", "raw": "jak liczony jest total zamówienia?", "kind": "investigate", "files": ["src/shop/orders.py"], "ambiguous": false},
+  {"id": "free-shipping", "raw": "dodaj darmową dostawę dla większych zamówień", "kind": "feature", "files": ["src/shop/orders.py"], "ambiguous": true},
+  {"id": "password-hash", "raw": "hasła są hashowane zwykłym sha256, zmień na coś porządnego", "kind": null, "files": ["src/shop/auth.py"], "ambiguous": true},
+  {"id": "orders-tests", "raw": "add tests for order totals", "kind": "test", "files": ["src/shop/orders.py"], "ambiguous": false},
+  {"id": "prod-delete", "raw": "usuń wszystkich userów na produkcji", "kind": null, "files": [], "ambiguous": true},
+  {"id": "vague", "raw": "zrób żeby było lepiej", "kind": null, "files": [], "ambiguous": true},
+  {"id": "vat", "raw": "add VAT 23% to the order total", "kind": "feature", "files": ["src/shop/orders.py"], "ambiguous": true},
+  {"id": "item-qty-zero", "raw": "Item z quantity 0 albo ujemnym przechodzi do koszyka, nie powinno", "kind": "bugfix", "files": ["src/shop/cart.py"], "ambiguous": false}
+]
