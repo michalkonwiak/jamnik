@@ -1,0 +1,408 @@
+"""What JAMNIK knows about a repository: files, symbols, commands, agent docs, git state.
+
+Every derived claim becomes a Fact with the file (and line, where there is one) it came
+from, so a reader can check it. Secret-looking files are never read.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import math
+import re
+import subprocess
+import tomllib
+from collections import Counter
+from dataclasses import dataclass, field
+from functools import cached_property
+from pathlib import Path
+
+from jamnik import store
+from jamnik.ir import Fact
+
+MAX_FILES = 6000
+MAX_BYTES = 200_000
+OUTLINE_FORMAT = 2
+AGENT_DOCS = (
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".cursorrules",
+    ".github/copilot-instructions.md",
+    "CONTRIBUTING.md",
+)
+SECRET = re.compile(
+    r"(^|/)(\.env(\..*)?|.*\.pem|.*\.key|id_rsa.*|.*credentials.*|.*secret.*|\.npmrc|\.netrc)$",
+    re.IGNORECASE,
+)
+SKIP_DIRS = {
+    ".git",
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    "dist",
+    "build",
+    ".next",
+    "target",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".pytest_cache",
+    "vendor",
+    ".jamnik",
+}
+LANG = {
+    ".py": "Python",
+    ".ts": "TypeScript",
+    ".tsx": "TypeScript",
+    ".js": "JavaScript",
+    ".jsx": "JavaScript",
+    ".mjs": "JavaScript",
+    ".go": "Go",
+    ".rs": "Rust",
+    ".java": "Java",
+    ".kt": "Kotlin",
+    ".rb": "Ruby",
+    ".php": "PHP",
+    ".cs": "C#",
+    ".swift": "Swift",
+    ".c": "C",
+    ".h": "C",
+    ".cpp": "C++",
+    ".sql": "SQL",
+    ".sh": "Shell",
+}
+SYMBOL = re.compile(
+    r"^\s*(?:export\s+)?(?:default\s+)?(?:pub(?:\(crate\))?\s+)?(?:async\s+)?"
+    r"(?:def|class|function|fn|func|interface|type|struct|enum|trait|const|let)\s+"
+    r"([A-Za-z_][A-Za-z0-9_]*)",
+    re.MULTILINE,
+)
+_UP, _LO = "A-ZĄĆĘŁŃÓŚŹŻ", "a-ząćęłńóśźż"
+WORD = re.compile(rf"[{_UP}]?[{_LO}]+|[{_UP}]+(?![{_LO}])|\d+")
+STOP = {
+    "the",
+    "and",
+    "for",
+    "with",
+    "this",
+    "that",
+    "from",
+    "into",
+    "src",
+    "lib",
+    "test",
+    "tests",
+    "index",
+    "main",
+    "init",
+    "def",
+    "class",
+    "py",
+    "ts",
+    "js",
+    "md",
+}
+
+
+def terms(text: str) -> list[str]:
+    """Identifier-aware tokens: `getUserById` and `get_user_by_id` both give get/user/by/id."""
+    return [t for w in WORD.findall(text) if len(t := w.lower()) > 1 and t not in STOP]
+
+
+@dataclass(frozen=True)
+class CommandFact:
+    role: str
+    command: str
+    source: str
+
+
+@dataclass
+class Repo:
+    root: Path
+    files: list[str]
+    commands: list[CommandFact]
+    agent_docs: dict[str, str]
+    is_git: bool
+    _outline_cache: dict[str, tuple[str, ...]] = field(default_factory=dict[str, tuple[str, ...]])
+
+    @property
+    def languages(self) -> list[tuple[str, int]]:
+        counts = Counter(LANG[s] for f in self.files if (s := Path(f).suffix) in LANG)
+        return counts.most_common(4)
+
+    def command(self, role: str) -> CommandFact | None:
+        return next((c for c in self.commands if c.role == role), None)
+
+    def text(self, path: str) -> str | None:
+        p = self.root / path
+        if SECRET.search(path) or not p.is_file() or p.stat().st_size > MAX_BYTES:
+            return None
+        try:
+            return p.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            return None
+
+    def outline(self, path: str) -> tuple[str, ...]:
+        if path not in self._outline_cache:
+            self._outline_cache[path] = _outline(path, self.text(path) or "")
+        return self._outline_cache[path]
+
+    @cached_property
+    def _index(self) -> _Bm25:
+        self._load_outlines()
+        docs = [terms(f) * 3 + terms(" ".join(self.outline(f))) for f in self.files]
+        return _Bm25(docs)
+
+    def _load_outlines(self) -> None:
+        """Fill the outline cache from SQLite, re-parsing only files whose size or mtime changed."""
+        cached = store.outlines(self.root)
+        fresh: dict[str, tuple[str, tuple[str, ...]]] = {}
+        for path in self.files:
+            st = (self.root / path).stat()
+            stamp = f"{OUTLINE_FORMAT}:{st.st_size}:{st.st_mtime_ns}"
+            hit = cached.get(path)
+            if hit and hit[0] == stamp:
+                self._outline_cache[path] = hit[1]
+            else:
+                fresh[path] = (stamp, self.outline(path))
+        if fresh:
+            store.save_outlines(self.root, fresh)
+
+    def search(self, query: str, k: int = 8) -> list[tuple[str, float]]:
+        scores = self._index.score(terms(query))
+        ranked = sorted(
+            ((self.files[i], s) for i, s in enumerate(scores) if s > 0), key=lambda x: -x[1]
+        )
+        return ranked[:k]
+
+    def exists(self, path: str) -> bool:
+        return path in self._file_set
+
+    @cached_property
+    def _file_set(self) -> frozenset[str]:
+        return frozenset(self.files)
+
+    def git(self, *args: str) -> str:
+        if not self.is_git:
+            return ""
+        out = subprocess.run(
+            ["git", *args], cwd=self.root, capture_output=True, text=True, timeout=10, check=False
+        )
+        return out.stdout.strip() if out.returncode == 0 else ""
+
+    def history(self, paths: list[str], n: int = 5) -> list[str]:
+        if not paths:
+            return []
+        log = self.git("log", f"-n{n}", "--format=%h %as %s", "--", *paths)
+        return log.splitlines()
+
+    def dirty(self) -> list[str]:
+        return [line[3:] for line in self.git("status", "--porcelain").splitlines()]
+
+    def facts(self) -> list[Fact]:
+        out: list[Fact] = []
+        if self.languages:
+            langs = ", ".join(f"{name} ({n} files)" for name, n in self.languages)
+            out.append(Fact(id="", claim=f"Languages: {langs}", source="file tree"))
+        out += [
+            Fact(id="", claim=f"{c.role} command: `{c.command}`", source=c.source)
+            for c in self.commands
+        ]
+        out += [
+            Fact(id="", claim=f"Agent instructions live in {p}", source=p) for p in self.agent_docs
+        ]
+        if dirty := self.dirty():
+            shown = ", ".join(dirty[:8]) + (" ..." if len(dirty) > 8 else "")
+            out.append(Fact(id="", claim=f"Uncommitted changes: {shown}", source="git status"))
+        return [f.model_copy(update={"id": f"F{i}"}) for i, f in enumerate(out, 1)]
+
+
+class _Bm25:
+    def __init__(self, docs: list[list[str]], k1: float = 1.2, b: float = 0.75) -> None:
+        self.tf = [Counter(d) for d in docs]
+        self.lens = [len(d) or 1 for d in docs]
+        self.avg = sum(self.lens) / max(len(docs), 1)
+        df = Counter(t for d in self.tf for t in d)
+        n = len(docs)
+        self.idf = {t: math.log(1 + (n - c + 0.5) / (c + 0.5)) for t, c in df.items()}
+        self.k1, self.b = k1, b
+
+    def score(self, query: list[str]) -> list[float]:
+        q = set(query)
+        out: list[float] = []
+        for tf, length in zip(self.tf, self.lens, strict=True):
+            s = 0.0
+            for t in q & tf.keys():
+                f = tf[t]
+                s += (
+                    self.idf[t]
+                    * f
+                    * (self.k1 + 1)
+                    / (f + self.k1 * (1 - self.b + self.b * length / self.avg))
+                )
+            out.append(s)
+        return out
+
+
+def scan(root: Path) -> Repo:
+    """Scan the repository containing `root`. Inside git, that is the work tree's top level."""
+    root = root.resolve()
+    top = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    if top.returncode == 0:
+        root = Path(top.stdout.strip())
+    listed = subprocess.run(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    is_git = listed.returncode == 0
+    files = listed.stdout.splitlines() if is_git else _walk(root)
+    files = [
+        f
+        for f in files
+        if not SECRET.search(f) and not (set(Path(f).parts) & SKIP_DIRS) and (root / f).is_file()
+    ][:MAX_FILES]
+    repo = Repo(root=root, files=sorted(files), commands=[], agent_docs={}, is_git=is_git)
+    repo.agent_docs = {p: t for p in AGENT_DOCS if repo.exists(p) and (t := repo.text(p))}
+    repo.commands = _commands(repo)
+    return repo
+
+
+def _walk(root: Path) -> list[str]:
+    out: list[str] = []
+    for p in root.rglob("*"):
+        rel = p.relative_to(root)
+        if set(rel.parts) & SKIP_DIRS or not p.is_file():
+            continue
+        out.append(rel.as_posix())
+        if len(out) >= MAX_FILES:
+            break
+    return out
+
+
+def _signature(args: ast.arguments) -> str:
+    """Parameter names and annotations only. Default values can hold secrets, so they are left out."""
+    params = [*args.posonlyargs, *args.args]
+    out = [f"{a.arg}: {ast.unparse(a.annotation)}" if a.annotation else a.arg for a in params]
+    if args.vararg:
+        out.append(f"*{args.vararg.arg}")
+    elif args.kwonlyargs:
+        out.append("*")
+    out += [
+        f"{a.arg}: {ast.unparse(a.annotation)}" if a.annotation else a.arg for a in args.kwonlyargs
+    ]
+    if args.kwarg:
+        out.append(f"**{args.kwarg.arg}")
+    return ", ".join(out)
+
+
+def _outline(path: str, text: str) -> tuple[str, ...]:
+    if not text:
+        return ()
+    if path.endswith(".py"):
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            return ()
+        out: list[str] = []
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                out.append(f"def {node.name}({_signature(node.args)}) :{node.lineno}")
+            elif isinstance(node, ast.ClassDef):
+                methods = [
+                    n.name
+                    for n in node.body
+                    if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)
+                    and not n.name.startswith("__")
+                ]
+                suffix = f" [{', '.join(methods)}]" if methods else ""
+                out.append(f"class {node.name}{suffix} :{node.lineno}")
+        return tuple(out)
+    if Path(path).suffix in LANG:
+        return tuple(
+            f"{m.group(1)} :{text.count(chr(10), 0, m.start()) + 1}" for m in SYMBOL.finditer(text)
+        )[:40]
+    if path.endswith(".md"):
+        return tuple(line.strip() for line in text.splitlines() if line.startswith("#"))[:20]
+    return ()
+
+
+def _commands(repo: Repo) -> list[CommandFact]:
+    found: dict[str, CommandFact] = {}
+
+    def add(role: str, command: str, source: str) -> None:
+        found.setdefault(role, CommandFact(role, command, source))
+
+    for name in ("Makefile", "justfile"):
+        text = repo.text(name)
+        if not text:
+            continue
+        runner = "make" if name == "Makefile" else "just"
+        for lineno, line in enumerate(text.splitlines(), 1):
+            m = re.match(r"^([A-Za-z][\w-]*)\s*:(?!=)", line)
+            if not m:
+                continue
+            target = m.group(1)
+            for role, names in _TARGETS.items():
+                if target in names:
+                    add(role, f"{runner} {target}", f"{name}:{lineno}")
+
+    if pkg := repo.text("package.json"):
+        try:
+            scripts: dict[str, str] = json.loads(pkg).get("scripts", {})
+        except json.JSONDecodeError:
+            scripts = {}
+        pm = next((pm for lock, pm in _LOCKS.items() if repo.exists(lock)), "npm")
+        for script in scripts:
+            for role, names in _TARGETS.items():
+                if script in names:
+                    run = f"{pm} test" if script == "test" else f"{pm} run {script}"
+                    add(role, run, "package.json scripts")
+
+    if py := repo.text("pyproject.toml"):
+        try:
+            data = tomllib.loads(py)
+        except tomllib.TOMLDecodeError:
+            data = {}
+        prefix = "uv run " if repo.exists("uv.lock") else ""
+        blob = py.lower()
+        if "pytest" in blob:
+            add("test", f"{prefix}pytest", "pyproject.toml")
+        if "ruff" in blob:
+            add("lint", f"{prefix}ruff check .", "pyproject.toml")
+            add("format", f"{prefix}ruff format .", "pyproject.toml")
+        tool = data.get("tool", {})
+        if "pyright" in tool or "pyright" in blob:
+            add("typecheck", f"{prefix}pyright", "pyproject.toml")
+        elif "mypy" in tool or "mypy" in blob:
+            add("typecheck", f"{prefix}mypy .", "pyproject.toml")
+
+    if repo.exists("Cargo.toml"):
+        add("test", "cargo test", "Cargo.toml")
+        add("lint", "cargo clippy -- -D warnings", "Cargo.toml")
+        add("format", "cargo fmt --check", "Cargo.toml")
+    if repo.exists("go.mod"):
+        add("test", "go test ./...", "go.mod")
+        add("lint", "go vet ./...", "go.mod")
+    return list(found.values())
+
+
+_TARGETS = {
+    "test": {"test", "tests"},
+    "lint": {"lint"},
+    "typecheck": {"typecheck", "type-check", "types", "tsc"},
+    "format": {"fmt", "format"},
+    "build": {"build"},
+    "check": {"check", "verify", "ci"},
+}
+_LOCKS = {"pnpm-lock.yaml": "pnpm", "yarn.lock": "yarn", "bun.lockb": "bun", "bun.lock": "bun"}

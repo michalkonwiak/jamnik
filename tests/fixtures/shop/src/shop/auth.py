@@ -1,0 +1,13 @@
+import hashlib
+
+
+def hash_password(password: str, salt: str) -> str:
+    return hashlib.sha256((salt + password).encode()).hexdigest()
+
+
+def login(users: dict[str, tuple[str, str]], email: str, password: str) -> bool:
+    record = users.get(email)
+    if record is None:
+        return False
+    salt, digest = record
+    return hash_password(password, salt) == digest
