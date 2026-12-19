@@ -75,3 +75,7 @@ def test_outlines_never_include_default_values(shop: Path) -> None:
     )
     outline = scan(shop).outline("src/shop/db.py")
     assert outline == ("def connect(host: str, password: str, *, retries, **opts) :1",)
+
+
+def test_plural_query_words_match_singular_symbols() -> None:
+    assert terms("cart totals and entries") == terms("cart total and entry")

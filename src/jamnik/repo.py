@@ -106,7 +106,16 @@ STOP = {
 
 def terms(text: str) -> list[str]:
     """Identifier-aware tokens: `getUserById` and `get_user_by_id` both give get/user/by/id."""
-    return [t for w in WORD.findall(text) if len(t := w.lower()) > 1 and t not in STOP]
+    return [_stem(t) for w in WORD.findall(text) if len(t := w.lower()) > 1 and t not in STOP]
+
+
+def _stem(word: str) -> str:
+    """Fold English plurals so `totals` matches `total`. Other inflection is left alone."""
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        return word[:-1]
+    return word
 
 
 @dataclass(frozen=True)
