@@ -22,7 +22,7 @@ The suite makes no model calls and runs in about one second. Tests assert behavi
 ## Compiler eval
 
 ```sh
-uv run python -m evals.compiler_eval --backend claude --model haiku
+uv run python -m evals.compiler_eval --backend claude --model sonnet --repeats 3
 ```
 
 `evals/compiler/cases.json` holds 12 labeled requests against the shop fixture. Each label gives the expected task kind (or none, when reasonable people disagree), the files an engineer would open, and whether the request is ambiguous enough that a question is warranted. Metrics come from the `TaskSpec`, never from the model's own report:
@@ -36,22 +36,25 @@ uv run python -m evals.compiler_eval --backend claude --model haiku
 | Demoted share | Proposed requirements removed by `J001` or `J008` |
 | Tokens | Estimated length of the rendered Claude prompt |
 
-Each run writes `evals/results/compiler-<backend>-<model>-<time>.json`. Commit result files that a decision depends on.
+Each run writes `evals/results/compiler-<backend>-<model>-x<repeats>-<time>.json` with a summary per repeat and the mean, minimum, and maximum of each metric. Commit result files that a decision depends on.
 
 ### Results, 2026-12-19
 
-| Backend | Kind | File recall | Q precision | Q recall | Demoted | Tokens | Seconds per case | Cost, 12 cases |
+Mean over 3 runs, with the range in parentheses where runs differed. Offline is deterministic, so it ran once.
+
+| Backend | Kind | File recall | Q precision | Q recall | Demoted | Tokens | Seconds | Cost per compile |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | offline | 0.78 | 0.60 | n/a | 0.00 | 0 | 274 | 0.01 | $0 |
-| claude haiku | 1.00 | 1.00 | 1.00 | 0.83 | 0 | 1009 | 12.2 | $0.022 |
-| claude sonnet | 1.00 | 1.00 | 1.00 | 0.67 | 0 | 790 | 7.4 | $0.192 |
+| claude haiku | 0.96 (0.89 to 1.00) | 1.00 | 0.78 (0.67 to 0.83) | 0.78 (0.67 to 0.83) | 0.02 (0 to 0.06) | 1004 | 11.5 | $0.0015 |
+| claude sonnet | 1.00 | 1.00 | 1.00 | 0.67 | 0 | 790 | 7.5 | $0.013 |
 
 What the numbers say:
 
 - Offline misses files mostly on Polish requests against English code. Lexical matching cannot bridge languages. That is why the hook offers `jj ` for a model compile.
-- Neither model proposed an ungrounded requirement on these cases (demoted share 0). The grounding checks are a safety net that this set never triggered. A harder adversarial set is needed to measure them.
-- Both models skipped a question on `vat` (does VAT apply to shipping, and how to round). Sonnet also skipped one on `password-hash`. Both recorded assumptions instead. The label is defensible either way.
-- Twelve cases is too few for the Haiku versus Sonnet difference to mean anything. One case is 17 points of question recall.
+- Grounding demoted one Haiku requirement in 36 compiles and none of Sonnet's. The checks are mostly a safety net on this set. An adversarial set is needed to measure them (M1).
+- Sonnet makes the same decisions in every run. Haiku asks more questions, and its kind and question decisions change between runs. Most of its precision loss is on `discount-33`, where it asks which rounding rule to use. That case is labeled unambiguous, but the request says only that rounding is wrong, so the question is defensible and the label may be the error.
+- Both models skip the question on `vat` (does VAT apply to shipping, and how to round) in every run. Sonnet also skips it on `password-hash`. Both record assumptions instead. These two cases are where `SYSTEM` can improve.
+- A single run misled us once. One Haiku run showed higher question recall than Sonnet, and Haiku briefly became the default. The repeated runs reversed that (ADR 0006). Decide only on repeated runs.
 
 ## Outcome benchmark (M1, not built yet)
 

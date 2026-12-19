@@ -38,7 +38,7 @@ jamnik install          # this repository
 jamnik install --user   # every repository
 ```
 
-The hook adds an offline spec (no model call) to each prompt. It took 0.1 to 0.2 s on repositories up to 3,300 files, and 0.43 s on a 16,000-file repository once the outline cache was warm (2.4 s on the first run). Start a prompt with `jj ` to get the full model compile instead. Prompts that start with `/`, `!`, or `#`, and prompts under three words, pass through untouched.
+The hook adds an offline spec (no model call) to each prompt. It took 0.1 to 0.2 s on repositories up to 3,300 files, and 0.43 s on a 16,000-file repository once the outline cache was warm (2.4 s on the first run). Start a prompt with `jj ` to get the full model compile instead. Prompts that start with `/`, `!`, or `#`, and prompts with fewer than three meaningful words (stopwords and one-letter words do not count), pass through untouched.
 
 `jamnik log` lists recent compiles for the current repository.
 
@@ -59,13 +59,13 @@ The compiler reports every claim it drops or demotes as a diagnostic (`J001` to 
 
 On 12 labeled requests (8 Polish, 4 English) against the fixture repository, `uv run python -m evals.compiler_eval`:
 
-| Backend | Kind accuracy | File recall | Question precision | Question recall | Mean spec tokens | Cost, 12 cases |
+| Backend | Kind accuracy | File recall | Question precision | Question recall | Spec tokens | Cost per compile |
 | --- | --- | --- | --- | --- | --- | --- |
 | offline | 0.78 | 0.60 | n/a | 0.00 | 274 | $0 |
-| claude haiku | 1.00 | 1.00 | 1.00 | 0.83 | 1009 | $0.022 |
-| claude sonnet | 1.00 | 1.00 | 1.00 | 0.67 | 790 | $0.192 |
+| claude haiku (3 runs) | 0.96 | 1.00 | 0.78 | 0.78 | 1004 | $0.0015 |
+| claude sonnet (3 runs, default) | 1.00 | 1.00 | 1.00 | 0.67 | 790 | $0.013 |
 
-Twelve cases is a smoke test, not a benchmark. One case moves question recall by 17 points. Whether compiled specs make agents ship better code is the open question that milestone M1 in [docs/ROADMAP.md](docs/ROADMAP.md) measures.
+Twelve cases is a smoke test, not a benchmark. One case moves question recall by 17 points. [docs/TESTING.md](docs/TESTING.md) has the ranges and what they mean. Whether compiled specs make agents ship better code is the open question that milestone M1 in [docs/ROADMAP.md](docs/ROADMAP.md) measures.
 
 ## Docs
 

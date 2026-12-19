@@ -10,10 +10,10 @@ A change is done when all of these pass and the docs that describe the changed b
 uv run ruff format . && uv run ruff check . && uv run pyright && uv run pytest
 ```
 
-A change to `compiler.SYSTEM`, `compiler.Draft`, `repo.search`, or `policy.py` also needs a compiler eval run before and after, with both result files compared in the commit message:
+A change to `compiler.SYSTEM`, `compiler.Draft`, `repo.search`, or `policy.py` also needs a compiler eval before and after, with the two summaries compared in the commit message. Model output varies between runs, so use 3 repeats:
 
 ```sh
-uv run python -m evals.compiler_eval -b claude -m haiku
+uv run python -m evals.compiler_eval -b claude -m sonnet --repeats 3
 ```
 
 ## Rules the code cannot enforce

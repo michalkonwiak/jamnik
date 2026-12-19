@@ -148,7 +148,7 @@ class CodexCli:
 
 
 BACKENDS = {"claude": ClaudeCli, "codex": CodexCli}
-DEFAULT_MODELS: dict[str, str] = {"claude": "haiku"}
+DEFAULT_MODELS: dict[str, str] = {"claude": "sonnet"}
 
 
 def make_backend(name: str, model: str | None) -> Backend | None:

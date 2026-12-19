@@ -70,7 +70,7 @@ Where pstack stops, and what JAMNIK does about it:
 | The user's raw request goes straight to the model. Nothing checks what the agent thinks was asked. | No typed task representation exists in the skill set. | `TaskSpec` with origins. Every requirement quotes the request or cites a repository fact. |
 | Routing depends on the model reading skill descriptions. | Playbook choice is a model judgment in `poteto-mode`. | Kind, risk, and workflow come from `policy.py` tables. The same input always gets the same process. |
 | No published evaluation. | The only figure in the sources is usage: 9,000 runs in one week (Copes). | `evals/` ships with the code. Results are committed as JSON. |
-| Ceremony and token cost on small tasks. | Copes: "more ceremony than plenty of tasks need" and "token usage adds up fast". | One compile call (about $0.002 with Haiku, measured). The offline hook makes no model call. |
+| Ceremony and token cost on small tasks. | Copes: "more ceremony than plenty of tasks need" and "token usage adds up fast". | One compile call (measured: $0.013 with Sonnet, $0.0015 with Haiku). The offline hook makes no model call. |
 
 JAMNIK does not replace pstack's execution-time discipline today. The two compose. A JAMNIK spec can be the input to a `poteto-mode` session. Milestone M1 measures raw, JAMNIK, pstack, and both together on the same tasks.
 
