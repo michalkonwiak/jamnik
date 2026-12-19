@@ -1,0 +1,117 @@
+"""Local compile history in SQLite. Rows are keyed by repository root so one project's
+requests never surface in another project's queries."""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from jamnik.backends import Usage
+from jamnik.ir import TaskSpec
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS compiles (
+    id INTEGER PRIMARY KEY,
+    at REAL NOT NULL,
+    repo TEXT NOT NULL,
+    backend TEXT NOT NULL,
+    model TEXT,
+    raw TEXT NOT NULL,
+    spec TEXT NOT NULL,
+    ready INTEGER NOT NULL,
+    seconds REAL,
+    cost_usd REAL
+);
+CREATE INDEX IF NOT EXISTS compiles_repo_at ON compiles (repo, at);
+CREATE TABLE IF NOT EXISTS outlines (
+    repo TEXT NOT NULL,
+    path TEXT NOT NULL,
+    stamp TEXT NOT NULL,
+    outline TEXT NOT NULL,
+    PRIMARY KEY (repo, path)
+);
+"""
+
+
+def db_path() -> Path:
+    home = os.environ.get("JAMNIK_HOME")
+    base = Path(home) if home else Path.home() / ".local" / "state" / "jamnik"
+    base.mkdir(parents=True, exist_ok=True)
+    return base / "jamnik.db"
+
+
+def _connect() -> sqlite3.Connection:
+    conn = sqlite3.connect(db_path())
+    conn.executescript(SCHEMA)
+    return conn
+
+
+@dataclass(frozen=True)
+class Entry:
+    id: int
+    at: float
+    backend: str
+    spec: TaskSpec
+    seconds: float | None
+    cost_usd: float | None
+
+
+def record(repo: Path, backend: str, model: str | None, spec: TaskSpec, usage: Usage | None) -> int:
+    with _connect() as conn:
+        cur = conn.execute(
+            "INSERT INTO compiles (at, repo, backend, model, raw, spec, ready, seconds, cost_usd)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                time.time(),
+                str(repo),
+                backend,
+                model,
+                spec.raw,
+                spec.model_dump_json(),
+                int(spec.ready),
+                usage.seconds if usage else None,
+                usage.cost_usd if usage else None,
+            ),
+        )
+        return cur.lastrowid or 0
+
+
+def recent(repo: Path, limit: int = 10) -> list[Entry]:
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT id, at, backend, spec, seconds, cost_usd FROM compiles"
+            " WHERE repo = ? ORDER BY at DESC LIMIT ?",
+            (str(repo), limit),
+        ).fetchall()
+    return [
+        Entry(
+            id=r[0],
+            at=r[1],
+            backend=r[2],
+            spec=TaskSpec.model_validate_json(r[3]),
+            seconds=r[4],
+            cost_usd=r[5],
+        )
+        for r in rows
+    ]
+
+
+def outlines(repo: Path) -> dict[str, tuple[str, tuple[str, ...]]]:
+    """Cached symbol outlines for a repository: path -> (stamp, outline)."""
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT path, stamp, outline FROM outlines WHERE repo = ?", (str(repo),)
+        ).fetchall()
+    return {r[0]: (r[1], tuple(json.loads(r[2]))) for r in rows}
+
+
+def save_outlines(repo: Path, fresh: dict[str, tuple[str, tuple[str, ...]]]) -> None:
+    with _connect() as conn:
+        conn.executemany(
+            "INSERT OR REPLACE INTO outlines (repo, path, stamp, outline) VALUES (?, ?, ?, ?)",
+            [(str(repo), p, stamp, json.dumps(o)) for p, (stamp, o) in fresh.items()],
+        )
