@@ -1,0 +1,65 @@
+# Contracts
+
+This page is the reference for the data JAMNIK produces and consumes. The types live in `src/jamnik/ir.py`. `jamnik compile --json` prints a `TaskSpec`.
+
+## TaskSpec invariants
+
+1. `raw` is the request exactly as typed. Renderers print it first.
+2. Every `Requirement` has one `origin`:
+   - `stated`: `quote` occurs in `raw` after case, Unicode, and punctuation normalization.
+   - `answered`: the user answered a compiler question, and the quote occurs in that answer.
+   - `repo`: `fact` is the id of a `Fact` in `facts`.
+3. A requirement's `text` contains no number absent from the request and the answers.
+4. Every `FileRef.path` exists in the repository.
+5. `Criterion.covers` lists only ids of requirements in the same spec.
+6. `questions` are blocking. `ready` is true only when `questions` is empty and no diagnostic has severity `error`.
+7. `workflow`, `risk`, `risk_reasons`, and `done` come from `policy.py`. Model output never sets them.
+8. When no stated or answered requirement survives grounding, the compiler adds `R0` with `text == raw`.
+
+## Diagnostics
+
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| J000 | info | Offline compile. No model was used. |
+| J001 | warning | A proposed requirement's quote is not in the request. It became an assumption. |
+| J002 | warning | A constraint cited a fact id that does not exist. It was dropped. |
+| J003 | warning | A proposed file is not in the repository. It was dropped. |
+| J004 | info | A command check uses a command the repository does not define. |
+| J005 | warning | A requirement has no acceptance criterion. |
+| J006 | info | The model's task kind differs from the keyword classifier's. |
+| J007 | info | No grounded requirement survived. The request itself became `R0`. |
+| J008 | warning | A requirement's text added a value the user never gave. It became an assumption. |
+
+## Risk signals
+
+`policy.assess_risk` takes the highest level among these signals:
+
+| Signal | Level |
+| --- | --- |
+| Kind is `migration` | high |
+| Request mentions drop, truncate, delete all, or production (also in Polish) | high |
+| Request or a context path matches a sensitive area (auth, payments, schema, infra, secrets, CI) | medium |
+| More than 5 files in scope | medium |
+| A code-changing kind and no test command found | medium |
+
+## Claude Code hook
+
+Input is the `UserPromptSubmit` event JSON on stdin. JAMNIK reads `prompt` and `cwd`.
+
+Output is either nothing (pass through) or:
+
+```json
+{"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "<rendered spec>"}}
+```
+
+The hook passes the prompt through untouched when:
+
+- `JAMNIK_INNER` is set, which means the prompt comes from JAMNIK's own backend call.
+- The prompt starts with `/`, `!`, `#`, `<request>`, or `## Request`.
+- The request has fewer than 3 terms.
+
+The hook exits 0 on every error.
+
+## Model output
+
+The model fills `compiler.Draft` through a strict JSON schema from `compiler.draft_schema()`. Every object lists all properties as required and sets `additionalProperties: false`, which both the Claude and Codex CLIs accept.

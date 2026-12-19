@@ -1,0 +1,49 @@
+# Roadmap
+
+Each milestone ships a working command, tests that fail without it, a measured result where one applies, and updated docs. A milestone starts only when the one before it is verified. The order puts measurement before features, because a feature whose value is not measured cannot be kept or removed on evidence.
+
+## M0. Prompt compiler (done)
+
+- `TaskSpec` IR with origins, grounding checks, and diagnostics J000 to J008.
+- Repository scan: commands with sources, agent docs, git state, symbol outlines, BM25 ranking, and an incremental outline cache.
+- Policy tables for kind, risk, workflow, and Definition of Done, in Polish and English.
+- `claude` and `codex` backends with strict schemas and tools disabled.
+- `jamnik compile`, `run`, `log`, `install`, and the Claude Code hook.
+- Compiler eval with 12 labeled cases and committed results.
+
+## M1. Outcome benchmark
+
+The question is whether a JAMNIK spec makes an agent ship correct code more often, for less, than the raw prompt or pstack.
+
+- 15 or more tasks across 3 fixture repositories (Python, TypeScript, and one with a database), each with hidden acceptance tests and an existing suite for regression checks.
+- `evals/outcome.py` runs one arm per task in a fresh git worktree with `claude -p` or `codex exec`, then runs hidden tests and the suite outside the agent's reach.
+- Arms: raw, JAMNIK, pstack, and JAMNIK plus pstack. At least 3 runs per arm per task.
+- Metrics: first-pass hidden-test pass rate, regressions, user interventions (questions the agent raised), tokens, cost, and wall time. Paired comparisons with bootstrap intervals.
+- An adversarial compiler set that tries to make the model invent requirements, so the grounding checks are measured, not only tested.
+
+Exit: a committed report. If JAMNIK does not beat raw prompts on pass rate or cost, M2 starts by fixing the compiler, not by adding features.
+
+## M2. Verification and evidence
+
+- `jamnik verify` reads the last `TaskSpec` for the repository, runs its known commands and the Definition of Done checks, and records an evidence bundle: command, exit code, output tail, diff hash, and time.
+- Each acceptance criterion gets a verdict of `confirmed`, `refuted`, or `inconclusive`. Agent claims count as `inconclusive`.
+- MCP server exposing `compile` and `verify`, so Cursor and other MCP clients get the same contract.
+
+## M3. Execute and review loop
+
+- `jamnik run --headless`: execute in a worktree, verify, then send the diff and evidence to a reviewer with a fresh context and a different model, and loop on refuted criteria within a cost cap.
+- Checkpoints in SQLite so a run resumes after a crash. Every step is idempotent.
+- OpenTelemetry spans for each phase, exported locally.
+
+## M4. Repository intelligence
+
+- Tree-sitter symbols for the top languages, an import graph, and a mapping between tests and the code they exercise.
+- Facts carry content hashes. A fact whose source changed is marked stale and not shown.
+- A larger fixture (more than 10,000 files) to find where lexical ranking fails, and graph ranking only if it measurably helps.
+
+## M5. Memory and learning
+
+- Answers to compiler questions become candidate repository facts. A fact is promoted only after the user confirms it or it recurs, and only if the compiler eval does not regress.
+- Personal preferences live apart from project facts. Queries never join across repository roots.
+- Every automatic change to policy or prompts is a versioned diff, gated on the evals, and revertible with one command. Nothing automatic may loosen a safety rule.
+- Parallel attempts (competing implementations in separate worktrees) only for task kinds where M1 data shows a gain.

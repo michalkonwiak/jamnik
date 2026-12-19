@@ -1,0 +1,64 @@
+# Architecture
+
+JAMNIK is one Python package, `src/jamnik`, with no server and no background process. A compile reads the repository, makes at most one model call, checks the result, and renders a prompt.
+
+## Data flow
+
+```
+request ──► repo.scan ──► Repo (files, commands, agent docs, git, outlines)
+               │
+               ▼
+        compiler.compile_task
+               │  offline: policy.classify + Repo.search
+               │  model:   build_prompt ─► Backend.complete ─► Draft
+               ▼
+        compiler.ground   (quotes, fact ids, paths, numbers, coverage)
+               │
+               ▼
+        TaskSpec + Diagnostics ──► render (claude | codex | markdown)
+               │
+               └──► store.record (SQLite, keyed by repository root)
+```
+
+## Modules
+
+Each module owns one body of knowledge. Nothing imports a private name from another module.
+
+`ir.py` defines `TaskSpec` and its parts. It is the contract between every other module. The types carry the invariants: a `Requirement` has an `Origin` (`Stated`, `FromRepo`, or `Answered`), and there is no inferred origin. Questions are blocking by construction.
+
+`repo.py` knows the repository. `scan` lists files through `git ls-files` (or a directory walk outside git), skips secret-looking paths, reads agent docs, and detects test, lint, typecheck, format, and build commands from `Makefile`, `justfile`, `package.json`, `pyproject.toml`, `Cargo.toml`, and `go.mod`. A Makefile target wins over an inferred command. `Repo.search` ranks files with BM25 over identifier-split tokens of the path and its symbol outline. `Repo.facts` numbers every claim with its source.
+
+`policy.py` is the engineering policy as tables: keyword patterns for task kind in Polish and English, risk signals, a workflow per kind, extra steps per risk level, and the Definition of Done. Changing policy means editing one table.
+
+`compiler.py` turns a request into a `TaskSpec`. It owns the model instructions (`SYSTEM`), the `Draft` schema the model fills, the repository map, and `ground`, which checks every model claim:
+
+- A requirement survives only if its quote occurs in the request or in an answer, and if its text adds no number the user did not give.
+- A repository constraint survives only if its fact id exists.
+- A file survives only if it exists in the repository.
+- A command check is marked `known` only if the repository defines that command.
+- Criteria cover only requirements that survived.
+
+`render.py` lays out a `TaskSpec` for a target agent within a token budget. The request comes first and the Definition of Done last. Context is trimmed first when the budget is tight.
+
+`backends.py` runs `claude -p` or `codex exec` with a strict JSON schema, tools disabled, in a temporary directory. It sets `JAMNIK_INNER=1` so JAMNIK's own hook does not fire inside the call.
+
+`store.py` keeps compile history and the symbol-outline cache in one SQLite file (`~/.local/state/jamnik/jamnik.db`, or `$JAMNIK_HOME`). Every row is keyed by repository root.
+
+`hook.py` is the Claude Code `UserPromptSubmit` hook. `cli.py` is the Typer shell. Neither holds logic that the other modules do not already own.
+
+## Why these technologies
+
+| Choice | Reason |
+| --- | --- |
+| Python 3.12+, uv | Fast installs, `uv tool install` gives a global `jamnik` command, and the stack the author knows best. |
+| Pydantic | One model defines the IR, validates model output, and generates the JSON schema the model fills. |
+| Typer and Rich | A typed CLI with little code. Rich writes to stderr so stdout stays pipeable. |
+| SQLite (stdlib) | Local, zero-setup, and transactional. It stores history and the outline cache. |
+| Agent CLIs as backends | No API keys, and the user's existing auth, model access, and billing apply. See ADR 0002. |
+| Not adopted yet: MCP, OpenTelemetry, tree-sitter | Each lands with the milestone that needs it (see ROADMAP). Adding them now would be code without a user. |
+
+## Failure behavior
+
+- A backend failure exits with code 2 and a message. No partial spec is printed.
+- The hook catches every exception, writes a note to stderr, and lets the prompt through unchanged.
+- Model output that does not match the schema fails Pydantic validation at the boundary. Inside the system, types are trusted.
