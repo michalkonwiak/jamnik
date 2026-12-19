@@ -1,0 +1,237 @@
+"""Deterministic engineering policy: task kind, risk, workflow, and Definition of Done.
+
+Kept as tables so a change in policy is one edit in one place, and so the same request
+always gets the same process regardless of which model compiled it.
+"""
+
+from __future__ import annotations
+
+import re
+
+from jamnik.ir import Kind, Risk
+from jamnik.repo import Repo
+
+_KIND_PATTERNS: dict[Kind, tuple[str, ...]] = {
+    Kind.BUGFIX: (
+        r"\bfix",
+        r"\bbug",
+        r"\bbroken",
+        r"\bcrash",
+        r"\berror",
+        r"\bfail",
+        r"\bregress",
+        r"\bnapraw",
+        r"\bbł[ąę]d",
+        r"\bnie dzia[łl]a",
+        r"\bpsuje",
+        r"\bwywala",
+        r"\bwyj[ąa]tek",
+    ),
+    Kind.REFACTOR: (
+        r"\brefactor",
+        r"\brename",
+        r"\bextract",
+        r"\bclean ?up",
+        r"\bdedup",
+        r"\bmove ",
+        r"\brefaktor",
+        r"\bprzenie[śs]",
+        r"\bwydziel",
+        r"\bzmie[ńn] nazw",
+        r"\bupro[śs]",
+    ),
+    Kind.PERFORMANCE: (
+        r"\bperf",
+        r"\bslow",
+        r"\bfaster",
+        r"\blatency",
+        r"\bspeed",
+        r"\boptimi[sz]",
+        r"\bwolno",
+        r"\bwolny",
+        r"\bszybciej",
+        r"\bwydajno",
+        r"\bprzyspiesz",
+    ),
+    Kind.MIGRATION: (
+        r"\bmigrat",
+        r"\bschema change",
+        r"\bbackfill",
+        r"\bupgrade\b",
+        r"\bmigracj",
+        r"\bprzejd[źz] na",
+        r"\bzaktualizuj (?:wersj|framework)",
+    ),
+    Kind.TEST: (r"\badd tests?\b", r"\bcoverage", r"\btest(?:y|ów)?\b", r"\bpokryci"),
+    Kind.DOCS: (r"\bdocs?\b", r"\breadme", r"\bdocument", r"\bdokumentacj", r"\bopisz"),
+    Kind.REVIEW: (r"\breview", r"\baudit", r"\bprzejrzyj", r"\bzrecenzuj", r"\baudyt"),
+    Kind.INVESTIGATE: (
+        r"\bwhy\b",
+        r"\bhow does",
+        r"\bexplain",
+        r"\binvestigate",
+        r"\bwhere is",
+        r"\?\s*$",
+        r"\bdlaczego",
+        r"\bjak dzia[łl]a",
+        r"\bwyja[śs]nij",
+        r"\bzbadaj",
+        r"\bgdzie jest",
+        r"\bczy\b",
+    ),
+    Kind.FEATURE: (
+        r"\badd\b",
+        r"\bimplement",
+        r"\bcreate",
+        r"\bbuild",
+        r"\bsupport",
+        r"\bendpoint",
+        r"\bdodaj",
+        r"\bzaimplementuj",
+        r"\bstw[óo]rz",
+        r"\bzr[óo]b",
+        r"\bnapisz",
+        r"\bobs[łl]u[żg]",
+    ),
+    Kind.CHORE: (r"\bbump", r"\bdependenc", r"\bconfig", r"\bci\b", r"\bzale[żz]no[śs]c"),
+}
+
+_PRIORITY = (
+    Kind.MIGRATION,
+    Kind.BUGFIX,
+    Kind.PERFORMANCE,
+    Kind.REFACTOR,
+    Kind.REVIEW,
+    Kind.DOCS,
+    Kind.TEST,
+    Kind.FEATURE,
+    Kind.INVESTIGATE,
+    Kind.CHORE,
+)
+
+
+def classify(raw: str) -> Kind:
+    text = raw.lower()
+    hits = {k: sum(bool(re.search(p, text)) for p in ps) for k, ps in _KIND_PATTERNS.items()}
+    best = max(hits.values())
+    if best == 0:
+        return Kind.FEATURE
+    return next(k for k in _PRIORITY if hits[k] == best)
+
+
+_SENSITIVE = re.compile(
+    r"auth|login|logow|password|has[łl]|token|session|payment|p[łl]atno|billing|invoice|"
+    r"faktur|migrat|schema|security|crypto|permission|uprawnie|secret|terraform|infra|"
+    r"deploy|\.github/workflows|dockerfile|k8s|helm",
+    re.IGNORECASE,
+)
+_DESTRUCTIVE = re.compile(
+    r"\bdrop\b|\btruncate\b|\bdelete (?:all|data|users)|\bprod(?:uction)?\b|"
+    r"usu[ńn] (?:dane|wszystk)|na produkcji|\bprodukcj",
+    re.IGNORECASE,
+)
+
+
+def assess_risk(raw: str, kind: Kind, paths: list[str], repo: Repo) -> tuple[Risk, list[str]]:
+    reasons: list[tuple[Risk, str]] = []
+    if kind is Kind.MIGRATION:
+        reasons.append((Risk.HIGH, "migrations change persistent state"))
+    if m := _DESTRUCTIVE.search(raw):
+        reasons.append((Risk.HIGH, f"request mentions '{m.group(0)}'"))
+    touched = sorted({m.group(0).lower() for p in [raw, *paths] for m in _SENSITIVE.finditer(p)})
+    if touched:
+        reasons.append((Risk.MEDIUM, f"sensitive area: {', '.join(touched[:4])}"))
+    if len(paths) > 5:
+        reasons.append((Risk.MEDIUM, f"{len(paths)} files in scope"))
+    if kind not in (Kind.INVESTIGATE, Kind.REVIEW, Kind.DOCS) and not repo.command("test"):
+        reasons.append((Risk.MEDIUM, "no test command found, so verification is weaker"))
+    if not reasons:
+        return Risk.LOW, []
+    order = [Risk.LOW, Risk.MEDIUM, Risk.HIGH]
+    return max((r for r, _ in reasons), key=order.index), [why for _, why in reasons]
+
+
+_WORKFLOW: dict[Kind, tuple[str, ...]] = {
+    Kind.BUGFIX: (
+        "Reproduce the defect and record the failing output.",
+        "Write a test that fails for the reported reason.",
+        "Fix the root cause at the first point where state goes wrong, not at the symptom.",
+        "Run the new test, then the full suite.",
+    ),
+    Kind.FEATURE: (
+        "Read the files under Context and follow their existing patterns.",
+        "Implement the smallest change that meets every acceptance criterion.",
+        "Add a test per acceptance criterion that asserts observable behavior.",
+    ),
+    Kind.REFACTOR: (
+        "Run the suite first and record the green baseline.",
+        "Change structure in small steps and run the tests after each step.",
+        "Do not change behavior. Tests change only for renames.",
+    ),
+    Kind.PERFORMANCE: (
+        "Measure a baseline with a benchmark another person can rerun.",
+        "Find the limiting factor before you change code.",
+        "Re-measure with the same benchmark and report both numbers.",
+    ),
+    Kind.MIGRATION: (
+        "Write the forward step and its rollback.",
+        "Run both against a copy of realistic data.",
+        "Compare row counts and invariants before and after.",
+    ),
+    Kind.TEST: (
+        "Test observable behavior, not internals.",
+        "Break the behavior on purpose once and confirm each new test fails.",
+    ),
+    Kind.DOCS: (
+        "Check every statement against the code.",
+        "Run each command and example you document.",
+    ),
+    Kind.REVIEW: (
+        "Read the diff and the code it touches.",
+        "Report each finding with file:line and a concrete failure scenario.",
+        "Do not edit files.",
+    ),
+    Kind.INVESTIGATE: (
+        "Do not edit files.",
+        "Back each claim with file:line evidence.",
+        "Label each claim as verified, inferred, or unknown.",
+    ),
+    Kind.CHORE: ("Make the change.", "Run the checks under Definition of Done."),
+}
+
+_RISK_STEPS: dict[Risk, tuple[str, ...]] = {
+    Risk.LOW: (),
+    Risk.MEDIUM: ("Get an independent review of the diff before you report done.",),
+    Risk.HIGH: (
+        "Before editing, write a plan with a rollback path and stop for approval.",
+        "Keep every step reversible: a flag, a down migration, or a revert-ready commit.",
+        "Get an independent review of the diff before you report done.",
+    ),
+}
+
+_READ_ONLY = (Kind.INVESTIGATE, Kind.REVIEW)
+
+
+def workflow(kind: Kind, risk: Risk) -> tuple[str, ...]:
+    if kind in _READ_ONLY:
+        return _WORKFLOW[kind]
+    return _WORKFLOW[kind] + _RISK_STEPS[risk]
+
+
+def definition_of_done(kind: Kind, repo: Repo) -> tuple[str, ...]:
+    if kind in _READ_ONLY:
+        return (
+            "Every question in the request has an answer backed by file:line evidence.",
+            "No file in the repository was modified.",
+        )
+    checks = [
+        f"`{c.command}` passes."
+        for role in ("test", "lint", "typecheck", "check")
+        if (c := repo.command(role))
+    ]
+    return (
+        "Each acceptance criterion is met, with the command output or observation as proof.",
+        *checks,
+        "The diff touches only what the request needs. No unrelated edits.",
+        "The final report lists the commands you ran and what they printed.",
+    )
