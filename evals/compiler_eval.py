@@ -34,6 +34,7 @@ FIXTURE = ROOT.parent / "tests" / "fixtures" / "shop"
 @dataclass
 class Score:
     id: str
+    kind: str | None
     kind_ok: bool | None
     file_recall: float | None
     extra_files: int
@@ -65,24 +66,26 @@ def score(case: dict[str, Any], repo: Repo, backend: Backend | None) -> Score:
         compiled = compile_task(case["raw"], repo, backend)
     except BackendError as e:
         return Score(
-            case["id"],
-            None,
-            None,
-            0,
-            False,
-            case["ambiguous"],
-            0,
-            0,
-            0,
-            time.monotonic() - start,
-            None,
-            str(e)[:300],
+            id=case["id"],
+            kind=None,
+            kind_ok=None,
+            file_recall=None,
+            extra_files=0,
+            asked=False,
+            ambiguous=case["ambiguous"],
+            grounded=0,
+            demoted=0,
+            tokens=0,
+            seconds=time.monotonic() - start,
+            cost_usd=None,
+            error=str(e)[:300],
         )
     spec = compiled.spec
     paths = {f.path for f in spec.files}
     gold = set(case["files"])
     return Score(
         id=case["id"],
+        kind=spec.kind,
         kind_ok=None if case["kind"] is None else spec.kind == case["kind"],
         file_recall=len(gold & paths) / len(gold) if gold else None,
         extra_files=len(paths - gold),
@@ -125,9 +128,24 @@ def summarize(scores: list[Score]) -> dict[str, Any]:
     }
 
 
+def aggregate(runs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Mean and range of each metric across repeated runs."""
+    out: dict[str, Any] = {}
+    for key in runs[0]:
+        values = [r[key] for r in runs if r[key] is not None]
+        if values and all(isinstance(v, int | float) for v in values):
+            out[key] = {
+                "mean": round(sum(values) / len(values), 3),
+                "min": min(values),
+                "max": max(values),
+            }
+    return out
+
+
 def main(
     backend: Annotated[str, typer.Option("--backend", "-b")] = "offline",
     model: Annotated[str | None, typer.Option("--model", "-m")] = None,
+    repeats: Annotated[int, typer.Option("--repeats", "-n", help="Runs of the whole set")] = 1,
     workers: int = 4,
     out: Annotated[Path | None, typer.Option(help="Write results JSON here")] = None,
 ) -> None:
@@ -135,29 +153,36 @@ def main(
     with tempfile.TemporaryDirectory() as tmp:
         repo = fixture_repo(Path(tmp) / "shop")
         engine = make_backend(backend, model)
+        jobs = [c for _ in range(repeats) for c in cases]
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            scores = list(pool.map(lambda c: score(c, repo, engine), cases))
-    summary = summarize(scores)
-    for s in scores:
+            flat = list(pool.map(lambda c: score(c, repo, engine), jobs))
+    runs = [flat[i * len(cases) : (i + 1) * len(cases)] for i in range(repeats)]
+    summaries = [summarize(r) for r in runs]
+    for i, case in enumerate(cases):
+        mine = [r[i] for r in runs]
         typer.echo(
-            f"{s.id:16} kind={s.kind_ok!s:5} recall={s.file_recall!s:5} "
-            f"asked={s.asked!s:5}/{s.ambiguous!s:5} demoted={s.demoted} tokens={s.tokens}"
-            + (f" ERROR {s.error}" if s.error else "")
+            f"{case['id']:16} kind={','.join(sorted({str(s.kind) for s in mine}))} "
+            f"(label {case['kind'] or 'none'}) "
+            f"asked={sum(s.asked for s in mine)}/{repeats} (ambiguous={case['ambiguous']}) "
+            f"recall={[s.file_recall for s in mine]} demoted={sum(s.demoted for s in mine)}"
+            + "".join(f" ERROR {s.error}" for s in mine if s.error)
         )
-    typer.echo(json.dumps(summary, indent=2))
+    result = {
+        "backend": backend,
+        "model": model,
+        "repeats": repeats,
+        "summary": aggregate(summaries),
+        "runs": [
+            {"summary": summ, "cases": [asdict(s) for s in run]}
+            for summ, run in zip(summaries, runs, strict=True)
+        ],
+    }
+    typer.echo(json.dumps(result["summary"], indent=2))
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    path = out or ROOT / "results" / f"compiler-{backend}-{model or 'default'}-{stamp}.json"
-    path.write_text(
-        json.dumps(
-            {
-                "backend": backend,
-                "model": model,
-                "summary": summary,
-                "cases": [asdict(s) for s in scores],
-            },
-            indent=2,
-        )
+    path = (
+        out or ROOT / "results" / f"compiler-{backend}-{model or 'default'}-x{repeats}-{stamp}.json"
     )
+    path.write_text(json.dumps(result, indent=2))
     typer.echo(f"wrote {path}")
 
 
