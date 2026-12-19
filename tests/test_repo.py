@@ -1,6 +1,8 @@
 from pathlib import Path
 
-from jamnik.repo import scan, terms
+import pytest
+
+from jamnik.repo import SECRET, scan, terms
 
 
 def test_terms_split_identifiers_in_any_case_style() -> None:
@@ -79,3 +81,68 @@ def test_outlines_never_include_default_values(shop: Path) -> None:
 
 def test_plural_query_words_match_singular_symbols() -> None:
     assert terms("cart totals and entries") == terms("cart total and entry")
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".envrc",
+        "id_ed25519",
+        ".ssh/id_ecdsa",
+        "certs/client.p12",
+        "prod.tfvars",
+        "terraform.tfstate",
+        ".pgpass",
+        ".pypirc",
+        "app.keystore",
+        ".htpasswd",
+        "kubeconfig",
+        "config/secrets.yaml",
+        "client_secret.json",
+        "aws/credentials",
+    ],
+)
+def test_secret_paths_are_recognized(path: str) -> None:
+    assert SECRET.search(path)
+
+
+@pytest.mark.parametrize("path", ["src/secretary.py", "docs/credentialing.md", "keyboard.py"])
+def test_ordinary_paths_are_not_treated_as_secrets(path: str) -> None:
+    assert not SECRET.search(path)
+
+
+def test_links_out_of_the_repository_are_never_read(shop: Path, tmp_path: Path) -> None:
+    outside = tmp_path / "outside.md"
+    outside.write_text("# leaked\n")
+    (shop / "CLAUDE.md").symlink_to(outside)
+    repo = scan(shop)
+    assert "CLAUDE.md" not in repo.files
+    assert "CLAUDE.md" not in repo.agent_docs
+
+
+def test_uncommitted_secrets_never_appear_in_facts(shop_git: Path) -> None:
+    (shop_git / ".envrc").write_text("export TOKEN=x\n")
+    (shop_git / "src" / "shop" / "new.py").write_text("x = 1\n")
+    claims = " ".join(f.claim for f in scan(shop_git).facts())
+    assert "src/shop/new.py" in claims
+    assert ".envrc" not in claims
+
+
+def test_non_ascii_paths_are_listed_in_git_repos(shop_git: Path) -> None:
+    (shop_git / "src" / "shop" / "koszyk_zażółć.py").write_text(
+        "def rabat() -> int:\n    return 0\n"
+    )
+    assert "src/shop/koszyk_zażółć.py" in scan(shop_git).files
+
+
+def test_a_file_deleted_after_scan_does_not_crash_search(shop: Path) -> None:
+    repo = scan(shop)
+    (shop / "src" / "shop" / "orders.py").unlink()
+    assert "src/shop/cart.py" in [p for p, _ in repo.search("discount")]
+
+
+def test_skipped_directories_are_not_walked_outside_git(shop: Path) -> None:
+    deps = shop / "node_modules" / "pkg"
+    deps.mkdir(parents=True)
+    (deps / "index.js").write_text("function discount() {}\n")
+    assert not any(f.startswith("node_modules") for f in scan(shop).files)

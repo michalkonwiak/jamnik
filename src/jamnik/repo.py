@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import json
 import math
+import os
 import re
 import subprocess
 import tomllib
@@ -31,7 +32,12 @@ AGENT_DOCS = (
     "CONTRIBUTING.md",
 )
 SECRET = re.compile(
-    r"(^|/)(\.env(\..*)?|.*\.pem|.*\.key|id_rsa.*|.*credentials.*|.*secret.*|\.npmrc|\.netrc)$",
+    r"(^|/)("
+    r"\.env(\..*)?|\.envrc|\.npmrc|\.netrc|\.pypirc|\.pgpass|\.htpasswd|\.dockercfg|kubeconfig"
+    r"|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?"
+    r"|[^/]*\.(pem|key|p12|pfx|keystore|jks|tfvars|tfstate)(\.[^/]*)?"
+    r"|([^/]*[._-])?(secrets?|credentials?)([._-][^/]*)?"
+    r")$",
     re.IGNORECASE,
 )
 SKIP_DIRS = {
@@ -143,10 +149,13 @@ class Repo:
         return next((c for c in self.commands if c.role == role), None)
 
     def text(self, path: str) -> str | None:
-        p = self.root / path
-        if SECRET.search(path) or not p.is_file() or p.stat().st_size > MAX_BYTES:
+        """Contents of a listed file. Unlisted paths (secrets, links leaving the repo) read as None."""
+        if not self.exists(path):
             return None
+        p = self.root / path
         try:
+            if p.stat().st_size > MAX_BYTES:
+                return None
             return p.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
             return None
@@ -167,7 +176,10 @@ class Repo:
         cached = store.outlines(self.root)
         fresh: dict[str, tuple[str, tuple[str, ...]]] = {}
         for path in self.files:
-            st = (self.root / path).stat()
+            try:
+                st = (self.root / path).stat()
+            except OSError:
+                continue
             stamp = f"{OUTLINE_FORMAT}:{st.st_size}:{st.st_mtime_ns}"
             hit = cached.get(path)
             if hit and hit[0] == stamp:
@@ -206,7 +218,8 @@ class Repo:
         return log.splitlines()
 
     def dirty(self) -> list[str]:
-        return [line[3:] for line in self.git("status", "--porcelain").splitlines()]
+        changed = [line[3:] for line in self.git("status", "--porcelain").splitlines()]
+        return [p for p in changed if not SECRET.search(p) and not set(Path(p).parts) & SKIP_DIRS]
 
     def facts(self) -> list[Fact]:
         out: list[Fact] = []
@@ -265,9 +278,9 @@ def scan(root: Path) -> Repo:
         check=False,
     )
     if top.returncode == 0:
-        root = Path(top.stdout.strip())
+        root = Path(top.stdout.strip()).resolve()
     listed = subprocess.run(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         cwd=root,
         capture_output=True,
         text=True,
@@ -275,26 +288,32 @@ def scan(root: Path) -> Repo:
         check=False,
     )
     is_git = listed.returncode == 0
-    files = listed.stdout.splitlines() if is_git else _walk(root)
-    files = [
-        f
-        for f in files
-        if not SECRET.search(f) and not (set(Path(f).parts) & SKIP_DIRS) and (root / f).is_file()
-    ][:MAX_FILES]
+    candidates = listed.stdout.split("\0") if is_git else _walk(root)
+    files = [f for f in candidates if f and _listable(root, f)][:MAX_FILES]
     repo = Repo(root=root, files=sorted(files), commands=[], agent_docs={}, is_git=is_git)
     repo.agent_docs = {p: t for p in AGENT_DOCS if repo.exists(p) and (t := repo.text(p))}
     repo.commands = _commands(repo)
     return repo
 
 
+def _listable(root: Path, rel: str) -> bool:
+    """A regular file inside the repository that is neither secret-looking nor in a skipped dir."""
+    if SECRET.search(rel) or set(Path(rel).parts) & SKIP_DIRS:
+        return False
+    p = root / rel
+    try:
+        return p.is_file() and p.resolve().is_relative_to(root)
+    except OSError:
+        return False
+
+
 def _walk(root: Path) -> list[str]:
     out: list[str] = []
-    for p in root.rglob("*"):
-        rel = p.relative_to(root)
-        if set(rel.parts) & SKIP_DIRS or not p.is_file():
-            continue
-        out.append(rel.as_posix())
-        if len(out) >= MAX_FILES:
+    for current, dirs, names in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+        base = Path(current).relative_to(root)
+        out += [(base / n).as_posix() for n in sorted(names)]
+        if len(out) >= MAX_FILES * 2:
             break
     return out
 
