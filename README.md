@@ -1,0 +1,74 @@
+# JAMNIK
+
+Engineer the agents. Let the agents engineer.
+
+JAMNIK compiles a short, rough request ("login nie działa jak ktoś wpisze maila z dużymi literami") into a task spec that a coding agent can execute and you can check. It reads your repository first, so the spec names the files to read, the commands that prove the work, and the rules in your `AGENTS.md`. It refuses to invent requirements. Anything it cannot trace to your words or to the repository becomes an assumption you can see, or a question it asks before work starts.
+
+It works with the agents you already use. The model calls go through the `claude` or `codex` CLI you are signed in to, so there are no API keys to configure.
+
+## Install
+
+You need [uv](https://docs.astral.sh/uv/) and at least one of `claude` (Claude Code) or `codex` on your `PATH`.
+
+```sh
+git clone https://github.com/michalkonwiak/jamnik && cd jamnik
+uv tool install .
+```
+
+## Use it
+
+Compile a request and print the spec:
+
+```sh
+jamnik compile "rabaty się źle liczą przy 33%, popraw"
+```
+
+If the request is ambiguous in a way that matters, JAMNIK asks first and folds your answers into the spec. Add `--json` for the typed spec, `--copy` to put the prompt on the clipboard, or `-t claude` for XML-tagged output.
+
+Compile, review the spec, then start an agent session with it:
+
+```sh
+jamnik run "dodaj darmową dostawę dla większych zamówień" --agent claude
+```
+
+Compile every prompt you type in Claude Code:
+
+```sh
+jamnik install          # this repository
+jamnik install --user   # every repository
+```
+
+The hook adds an offline spec (no model call) to each prompt. It took 0.1 to 0.2 s on repositories up to 3,300 files, and 0.43 s on a 16,000-file repository once the outline cache was warm (2.4 s on the first run). Start a prompt with `jj ` to get the full model compile instead. Prompts that start with `/`, `!`, or `#`, and prompts under three words, pass through untouched.
+
+`jamnik log` lists recent compiles for the current repository.
+
+## What a spec contains
+
+| Section | Source | Checked by |
+| --- | --- | --- |
+| Requirements | Your words, quoted verbatim, or a repository rule with its fact id | Quote must occur in the request; fact id must exist; numbers must come from you |
+| Assumptions | Model inference | Shown to you and the agent as unconfirmed |
+| Open questions | Model, only where a wrong guess is costly | Interactive answer loop |
+| Context | Files ranked against the request, with symbol outlines | Paths must exist in the repository |
+| Workflow, risk, Definition of Done | `policy.py` tables | Deterministic. The model has no say |
+| Acceptance criteria | Model | Each must name a command, a test, or an observation |
+
+The compiler reports every claim it drops or demotes as a diagnostic (`J001` to `J008`). See [docs/CONTRACTS.md](docs/CONTRACTS.md).
+
+## Measured so far
+
+On 12 labeled requests (8 Polish, 4 English) against the fixture repository, `uv run python -m evals.compiler_eval`:
+
+| Backend | Kind accuracy | File recall | Question precision | Question recall | Mean spec tokens | Cost, 12 cases |
+| --- | --- | --- | --- | --- | --- | --- |
+| offline | 0.78 | 0.60 | n/a | 0.00 | 274 | $0 |
+| claude haiku | 1.00 | 1.00 | 1.00 | 0.83 | 1009 | $0.022 |
+| claude sonnet | 1.00 | 1.00 | 1.00 | 0.67 | 790 | $0.192 |
+
+Twelve cases is a smoke test, not a benchmark. One case moves question recall by 17 points. Whether compiled specs make agents ship better code is the open question that milestone M1 in [docs/ROADMAP.md](docs/ROADMAP.md) measures.
+
+## Docs
+
+[PRODUCT](docs/PRODUCT.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [RESEARCH](docs/RESEARCH.md) · [CONTRACTS](docs/CONTRACTS.md) · [TESTING](docs/TESTING.md) · [ROADMAP](docs/ROADMAP.md) · [GLOSSARY](docs/GLOSSARY.md) · [SECURITY](SECURITY.md) · [ADRs](docs/adr/)
+
+Author: Michał Konwiak. License: MIT.
