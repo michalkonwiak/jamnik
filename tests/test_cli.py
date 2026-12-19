@@ -1,0 +1,101 @@
+import json
+import os
+import stat
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from jamnik import cli, store
+from jamnik.backends import ClaudeCli
+from jamnik.hook import respond
+
+runner = CliRunner()
+
+
+def test_offline_compile_prints_a_spec_and_records_it(shop: Path) -> None:
+    result = runner.invoke(
+        cli.app, ["compile", "-b", "offline", "-C", str(shop), "fix", "discount", "rounding"]
+    )
+    assert result.exit_code == 0, result.output
+    assert "## Request\nfix discount rounding" in result.stdout
+    assert "src/shop/cart.py" in result.stdout
+    assert [e.spec.raw for e in store.recent(shop.resolve())] == ["fix discount rounding"]
+
+
+def test_history_is_scoped_to_the_repository(shop: Path, tmp_path: Path) -> None:
+    other = tmp_path / "other"
+    other.mkdir()
+    runner.invoke(cli.app, ["compile", "-b", "offline", "-C", str(shop), "fix discount rounding"])
+    assert store.recent(other.resolve()) == []
+
+
+def test_json_output_round_trips(shop: Path) -> None:
+    result = runner.invoke(
+        cli.app, ["compile", "-b", "offline", "--json", "-C", str(shop), "fix discount rounding"]
+    )
+    assert json.loads(result.stdout)["kind"] == "bugfix"
+
+
+def test_hook_adds_context_to_real_requests(shop: Path) -> None:
+    out = respond({"prompt": "fix discount rounding in cart", "cwd": str(shop)})
+    assert out is not None
+    context = out["hookSpecificOutput"]["additionalContext"]
+    assert "<request>\nfix discount rounding in cart\n</request>" in context
+    assert "src/shop/cart.py" in context
+
+
+@pytest.mark.parametrize("prompt", ["/clear", "ok thanks", "<request>\nalready compiled"])
+def test_hook_stays_out_of_the_way(shop: Path, prompt: str) -> None:
+    assert respond({"prompt": prompt, "cwd": str(shop)}) is None
+
+
+def test_hook_does_not_recurse_inside_its_own_backend(
+    shop: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("JAMNIK_INNER", "1")
+    assert respond({"prompt": "fix discount rounding in cart", "cwd": str(shop)}) is None
+
+
+def test_hook_command_never_fails_the_prompt(shop: Path) -> None:
+    result = runner.invoke(cli.app, ["hook"], input="not json")
+    assert result.exit_code == 0
+
+
+def test_install_is_idempotent_and_keeps_other_hooks(
+    shop: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli.shutil, "which", lambda _: "/usr/local/bin/jamnik")
+    settings = shop / ".claude" / "settings.json"
+    settings.parent.mkdir()
+    other = {"hooks": [{"type": "command", "command": "echo hi"}]}
+    settings.write_text(json.dumps({"hooks": {"UserPromptSubmit": [other]}, "model": "opus"}))
+    for _ in range(2):
+        assert runner.invoke(cli.app, ["install", "-C", str(shop)]).exit_code == 0
+    data = json.loads(settings.read_text())
+    groups = data["hooks"]["UserPromptSubmit"]
+    assert data["model"] == "opus"
+    assert groups[0] == other
+    assert groups[1]["hooks"][0]["command"] == "/usr/local/bin/jamnik hook"
+    assert len(groups) == 2
+
+
+def test_claude_backend_parses_structured_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = tmp_path / "claude"
+    envelope = {
+        "is_error": False,
+        "structured_output": {"ok": True},
+        "total_cost_usd": 0.01,
+        "usage": {"input_tokens": 5, "cache_read_input_tokens": 10, "output_tokens": 3},
+    }
+    fake.write_text(
+        "#!/bin/sh\ncat > /dev/null\n"
+        f"[ \"$JAMNIK_INNER\" = 1 ] || exit 9\necho '{json.dumps(envelope)}'\n"
+    )
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    data, usage = ClaudeCli().complete("sys", "prompt", {"type": "object"})
+    assert data == {"ok": True}
+    assert (usage.cost_usd, usage.input_tokens, usage.output_tokens) == (0.01, 15, 3)
