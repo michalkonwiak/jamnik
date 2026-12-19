@@ -13,8 +13,10 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
+from pydantic import ValidationError
+
 from jamnik import policy
-from jamnik.backends import Backend, Usage
+from jamnik.backends import Backend, BackendError, Usage
 from jamnik.ir import (
     AddTest,
     Answered,
@@ -186,16 +188,31 @@ def _norm(text: str) -> str:
     return " ".join(re.sub(r"[^\w\s]", " ", text).split())
 
 
-_NUMBER = re.compile(r"(?<![\w.-])\d+(?:[.,]\d+)?(?!\w)")
+_NUMBER = re.compile(r"(?<![\w.-])\d+(?:[.,]\d+)*")
+_THOUSANDS = re.compile(r"\d{1,3}(?:[,.]\d{3})+")
+_SHELL_CHAIN = re.compile(r"&&|\|\||[;|`]|\$\(")
 
 
 def _numbers(text: str) -> set[str]:
-    return {n.replace(",", ".") for n in _NUMBER.findall(text)}
+    """Numbers in a text, with units ignored: `200ms` gives 200, `1,000` and `1000` are equal."""
+    out: set[str] = set()
+    for n in _NUMBER.findall(text):
+        out.add(re.sub(r"[,.]", "", n) if _THOUSANDS.fullmatch(n) else n.replace(",", "."))
+    return out
+
+
+def _quoted(quote: str, source: str) -> bool:
+    """The quote occurs in the source as whole words, and is either two or more words or all of it."""
+    q, src = _norm(quote), _norm(source)
+    return bool(q) and f" {q} " in f" {src} " and (len(q.split()) >= 2 or q == src)
 
 
 def _known(command: str, repo: Repo) -> bool:
-    cmd = _norm(command)
-    return any(_norm(c.command) in cmd for c in repo.commands)
+    """The command is one the repository defines, optionally with extra arguments, and no chaining."""
+    if _SHELL_CHAIN.search(command):
+        return False
+    cmd = " ".join(command.split())
+    return any(cmd == c.command or cmd.startswith(f"{c.command} ") for c in repo.commands)
 
 
 def compile_task(
@@ -209,7 +226,12 @@ def compile_task(
     if backend is None:
         return Compiled(_offline(raw, repo, facts), None)
     data, usage = backend.complete(SYSTEM, build_prompt(raw, repo, facts, answers), draft_schema())
-    draft = Draft.model_validate(data)
+    try:
+        draft = Draft.model_validate(data)
+    except ValidationError as e:
+        raise BackendError(
+            f"{backend.name} returned output that does not match the schema: {e}"
+        ) from e
     return Compiled(ground(draft, raw, repo, facts, answers), usage)
 
 
@@ -221,11 +243,11 @@ def ground(
     def diag(code: str, sev: Severity, msg: str) -> None:
         diags.append(Diagnostic(code=code, severity=sev, message=msg))
 
-    raw_n = _norm(raw)
     reqs: list[Requirement] = []
     assumptions = [Assumption(text=a.text, reason=a.reason) for a in draft.assumptions]
     index_to_id: dict[int, str] = {}
     given_numbers = _numbers(" ".join([raw, *answers.values()]))
+    repo_numbers = _numbers(" ".join([*(f.claim for f in facts), *repo.agent_docs.values()]))
     for i, r in enumerate(draft.requirements):
         if invented := _numbers(r.text) - given_numbers:
             assumptions.append(
@@ -233,10 +255,9 @@ def ground(
             )
             diag("J008", Severity.WARNING, f"Demoted, invented value {sorted(invented)}: {r.text}")
             continue
-        quote = _norm(r.quote)
-        answered = next(((q, a) for q, a in answers.items() if quote and quote in _norm(a)), None)
+        answered = next(((q, a) for q, a in answers.items() if _quoted(r.quote, a)), None)
         rid = f"R{len(reqs) + 1}"
-        if quote and quote in raw_n:
+        if _quoted(r.quote, raw):
             reqs.append(Requirement(id=rid, text=r.text, origin=Stated(quote=r.quote)))
         elif answered:
             q, a = answered
@@ -249,7 +270,13 @@ def ground(
 
     fact_ids = {f.id for f in facts}
     for c in draft.constraints:
-        if c.fact in fact_ids:
+        if invented := _numbers(c.text) - given_numbers - repo_numbers:
+            diag(
+                "J008",
+                Severity.WARNING,
+                f"Dropped constraint, invented value {sorted(invented)}: {c.text}",
+            )
+        elif c.fact in fact_ids:
             reqs.append(
                 Requirement(id=f"R{len(reqs) + 1}", text=c.text, origin=FromRepo(fact=c.fact))
             )

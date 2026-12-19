@@ -85,6 +85,7 @@ class ClaudeCli:
             system,
             "--tools",
             "",
+            "--strict-mcp-config",
             "--no-session-persistence",
         ]
         if self.model:

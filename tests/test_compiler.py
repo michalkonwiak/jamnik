@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from jamnik.backends import Usage
+from jamnik.backends import BackendError, Usage
 from jamnik.compiler import compile_task, draft_schema
 from jamnik.ir import Answered, FromRepo, Kind, Risk, RunCommand, Stated
 from jamnik.repo import scan
@@ -223,3 +223,69 @@ def test_requirement_text_cannot_add_values_the_user_never_gave(shop: Path) -> N
 def test_values_from_the_request_are_allowed_in_requirement_text(shop: Path) -> None:
     spec = compile_task(RAW, scan(shop), FakeBackend(draft())).spec
     assert "J008" not in {d.code for d in spec.diagnostics}
+
+
+@pytest.mark.parametrize(
+    "quote",
+    ["a", "api", "check", "   ", "!!"],
+)
+def test_short_or_partial_word_quotes_do_not_ground(shop: Path, quote: str) -> None:
+    raw = "make the rapid checkout faster"
+    reqs = [{"text": "Delete the users table", "quote": quote}]
+    spec = compile_task(raw, scan(shop), FakeBackend(draft(requirements=reqs, criteria=[]))).spec
+    assert spec.requirements[0].id == "R0"
+
+
+def test_a_one_word_answer_can_ground_a_requirement(shop: Path) -> None:
+    question = "CSV or JSON?"
+    reqs = [{"text": "Export as CSV", "quote": "CSV"}]
+    backend = FakeBackend(draft(requirements=reqs, criteria=[]))
+    spec = compile_task("add order export", scan(shop), backend, {question: "CSV"}).spec
+    assert isinstance(spec.requirements[0].origin, Answered)
+
+
+@pytest.mark.parametrize("text", ["Latency under 200ms", "Use at most 512MB", "Retry 5x"])
+def test_numbers_with_units_count_as_values(shop: Path, text: str) -> None:
+    raw = "make the checkout faster and more reliable"
+    reqs = [{"text": text, "quote": "make the checkout faster"}]
+    spec = compile_task(raw, scan(shop), FakeBackend(draft(requirements=reqs, criteria=[]))).spec
+    assert "J008" in {d.code for d in spec.diagnostics}
+
+
+def test_thousands_separators_do_not_count_as_new_values(shop: Path) -> None:
+    raw = "limit exports to 1000 rows"
+    reqs = [{"text": "Limit exports to 1,000 rows", "quote": "limit exports to 1000 rows"}]
+    spec = compile_task(raw, scan(shop), FakeBackend(draft(requirements=reqs, criteria=[]))).spec
+    assert "J008" not in {d.code for d in spec.diagnostics}
+
+
+def test_constraints_cannot_invent_values_either(shop: Path) -> None:
+    repo = scan(shop)
+    fact = next(f.id for f in repo.facts() if f.source == "AGENTS.md")
+    constraints = [{"text": "Timeouts must be 30 seconds", "fact": fact}]
+    spec = compile_task(RAW, repo, FakeBackend(draft(constraints=constraints))).spec
+    assert not any(isinstance(r.origin, FromRepo) for r in spec.requirements)
+    assert "J008" in {d.code for d in spec.diagnostics}
+
+
+@pytest.mark.parametrize(
+    ("command", "known"),
+    [
+        ("uv run pytest", True),
+        ("uv run pytest tests/test_cart.py -k discount", True),
+        ("uv run pytest-benchmark --wipe", False),
+        ("git clean -fdx && uv run pytest", False),
+        ("uv run pytest; rm -rf build", False),
+    ],
+)
+def test_only_repository_commands_are_known(shop: Path, command: str, known: bool) -> None:
+    criteria = [{"statement": "s", "covers": [0], "check": {"kind": "command", "detail": command}}]
+    spec = compile_task(RAW, scan(shop), FakeBackend(draft(criteria=criteria))).spec
+    check = spec.criteria[0].check
+    assert isinstance(check, RunCommand)
+    assert check.known is known
+
+
+def test_malformed_model_output_is_a_backend_error(shop: Path) -> None:
+    with pytest.raises(BackendError, match="does not match the schema"):
+        compile_task(RAW, scan(shop), FakeBackend({"intent": "x"}))

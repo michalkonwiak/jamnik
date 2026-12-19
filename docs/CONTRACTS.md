@@ -6,10 +6,10 @@ This page is the reference for the data JAMNIK produces and consumes. The types 
 
 1. `raw` is the request exactly as typed. Renderers print it first.
 2. Every `Requirement` has one `origin`:
-   - `stated`: `quote` occurs in `raw` after case, Unicode, and punctuation normalization.
-   - `answered`: the user answered a compiler question, and the quote occurs in that answer.
+   - `stated`: `quote` occurs in `raw` as whole words after case, Unicode, and punctuation normalization, and is at least two words long or all of `raw`.
+   - `answered`: the user answered a compiler question, and the quote occurs in that answer under the same rule.
    - `repo`: `fact` is the id of a `Fact` in `facts`.
-3. A requirement's `text` contains no number absent from the request and the answers.
+3. A stated or answered requirement's `text` contains no number absent from the request and the answers. A repository requirement's `text` may also use numbers from the facts and agent docs. Units are ignored (`200ms` is 200), and `1,000` equals `1000`.
 4. Every `FileRef.path` exists in the repository.
 5. `Criterion.covers` lists only ids of requirements in the same spec.
 6. `questions` are blocking. `ready` is true only when `questions` is empty and no diagnostic has severity `error`.
@@ -24,11 +24,11 @@ This page is the reference for the data JAMNIK produces and consumes. The types 
 | J001 | warning | A proposed requirement's quote is not in the request. It became an assumption. |
 | J002 | warning | A constraint cited a fact id that does not exist. It was dropped. |
 | J003 | warning | A proposed file is not in the repository. It was dropped. |
-| J004 | info | A command check uses a command the repository does not define. |
+| J004 | info | A command check is not a repository command (optionally with extra arguments), or it chains commands with `&&`, `;`, `|`, or `$(`. |
 | J005 | warning | A requirement has no acceptance criterion. |
 | J006 | info | The model's task kind differs from the keyword classifier's. |
 | J007 | info | No grounded requirement survived. The request itself became `R0`. |
-| J008 | warning | A requirement's text added a value the user never gave. It became an assumption. |
+| J008 | warning | A requirement's text added a value the user never gave. It became an assumption. A constraint with an invented value is dropped. |
 
 ## Risk signals
 
@@ -56,7 +56,7 @@ The hook passes the prompt through untouched when:
 
 - `JAMNIK_INNER` is set, which means the prompt comes from JAMNIK's own backend call.
 - The prompt starts with `/`, `!`, `#`, `<request>`, or `## Request`.
-- The request has fewer than 3 terms.
+- The request has fewer than 3 terms. A term is a word of two or more letters that is not a stopword, so `add a test` has two.
 
 The hook exits 0 on every error.
 
