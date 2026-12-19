@@ -1,0 +1,158 @@
+"""LLM backends. Each one runs a coding-agent CLI the user is already signed in to, so
+JAMNIK needs no API keys and no provider SDK.
+
+`INNER_ENV` marks child processes so JAMNIK's own prompt hook does not recurse.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol
+
+INNER_ENV = "JAMNIK_INNER"
+TIMEOUT_S = 300
+
+
+class BackendError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class Usage:
+    seconds: float
+    cost_usd: float | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
+class Backend(Protocol):
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def model(self) -> str | None: ...
+
+    def complete(
+        self, system: str, prompt: str, schema: dict[str, Any]
+    ) -> tuple[dict[str, Any], Usage]: ...
+
+
+def _run(cmd: list[str], stdin: str, cwd: str) -> str:
+    if not shutil.which(cmd[0]):
+        raise BackendError(f"`{cmd[0]}` is not on PATH")
+    try:
+        out = subprocess.run(
+            cmd,
+            input=stdin,
+            capture_output=True,
+            text=True,
+            cwd=cwd,
+            timeout=TIMEOUT_S,
+            env={**os.environ, INNER_ENV: "1"},
+            check=False,
+        )
+    except subprocess.TimeoutExpired as e:
+        raise BackendError(f"`{cmd[0]}` timed out after {TIMEOUT_S}s") from e
+    if out.returncode != 0:
+        tail = (out.stderr or out.stdout).strip()[-800:]
+        raise BackendError(f"`{cmd[0]}` exited {out.returncode}: {tail}")
+    return out.stdout
+
+
+@dataclass(frozen=True)
+class ClaudeCli:
+    model: str | None = None
+    name: str = "claude"
+
+    def complete(
+        self, system: str, prompt: str, schema: dict[str, Any]
+    ) -> tuple[dict[str, Any], Usage]:
+        cmd = [
+            "claude",
+            "-p",
+            "--output-format",
+            "json",
+            "--json-schema",
+            json.dumps(schema),
+            "--system-prompt",
+            system,
+            "--tools",
+            "",
+            "--no-session-persistence",
+        ]
+        if self.model:
+            cmd += ["--model", self.model]
+        start = time.monotonic()
+        with tempfile.TemporaryDirectory() as cwd:
+            raw = _run(cmd, prompt, cwd)
+        try:
+            env: dict[str, Any] = json.loads(raw)
+        except json.JSONDecodeError as e:
+            raise BackendError(f"claude returned non-JSON output: {raw[:300]}") from e
+        if env.get("is_error") or not isinstance(env.get("structured_output"), dict):
+            raise BackendError(f"claude returned no structured output: {env.get('result')}")
+        usage: dict[str, Any] = env.get("usage") or {}
+        return env["structured_output"], Usage(
+            seconds=time.monotonic() - start,
+            cost_usd=env.get("total_cost_usd"),
+            input_tokens=sum(
+                usage.get(k) or 0
+                for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+            ),
+            output_tokens=usage.get("output_tokens"),
+        )
+
+
+@dataclass(frozen=True)
+class CodexCli:
+    model: str | None = None
+    name: str = "codex"
+
+    def complete(
+        self, system: str, prompt: str, schema: dict[str, Any]
+    ) -> tuple[dict[str, Any], Usage]:
+        start = time.monotonic()
+        with tempfile.TemporaryDirectory() as cwd:
+            schema_path = Path(cwd, "schema.json")
+            out_path = Path(cwd, "out.json")
+            schema_path.write_text(json.dumps(schema))
+            cmd = [
+                "codex",
+                "exec",
+                "--skip-git-repo-check",
+                "--sandbox",
+                "read-only",
+                "--output-schema",
+                str(schema_path),
+                "-o",
+                str(out_path),
+                "-",
+            ]
+            if self.model:
+                cmd[2:2] = ["--model", self.model]
+            _run(cmd, f"{system}\n\n{prompt}", cwd)
+            text = out_path.read_text() if out_path.exists() else ""
+        try:
+            data, _ = json.JSONDecoder().raw_decode(text.strip())
+        except json.JSONDecodeError as e:
+            raise BackendError(f"codex returned non-JSON output: {text[:300]}") from e
+        return data, Usage(seconds=time.monotonic() - start)
+
+
+BACKENDS = {"claude": ClaudeCli, "codex": CodexCli}
+DEFAULT_MODELS: dict[str, str] = {"claude": "haiku"}
+
+
+def make_backend(name: str, model: str | None) -> Backend | None:
+    if name == "offline":
+        return None
+    if name not in BACKENDS:
+        raise BackendError(f"unknown backend {name!r}; choose from offline, {', '.join(BACKENDS)}")
+    return BACKENDS[name](model=model or DEFAULT_MODELS.get(name))
