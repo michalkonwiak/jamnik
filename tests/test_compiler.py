@@ -1,0 +1,225 @@
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from jamnik.backends import Usage
+from jamnik.compiler import compile_task, draft_schema
+from jamnik.ir import Answered, FromRepo, Kind, Risk, RunCommand, Stated
+from jamnik.repo import scan
+
+RAW = "napraw rabat w koszyku, przy 33% zaokrągla źle. nie ruszaj API"
+
+
+@dataclass
+class FakeBackend:
+    draft: dict[str, Any]
+    name: str = "fake"
+    model: str | None = None
+    prompts: list[str] = field(default_factory=list[str])
+
+    def complete(
+        self, system: str, prompt: str, schema: dict[str, Any]
+    ) -> tuple[dict[str, Any], Usage]:
+        self.prompts.append(prompt)
+        return self.draft, Usage(seconds=0.1)
+
+
+def draft(**overrides: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "intent": "Fix rounding of percentage discounts in the cart.",
+        "kind": "bugfix",
+        "requirements": [
+            {"text": "Discounts of 33% round correctly", "quote": "przy 33% zaokrągla źle"},
+            {"text": "Keep the public API unchanged", "quote": "nie ruszaj API"},
+            {"text": "Round half up to the nearest cent", "quote": "round half up"},
+        ],
+        "constraints": [
+            {"text": "Amounts stay integer cents", "fact": "F4"},
+            {"text": "Made-up rule", "fact": "F99"},
+        ],
+        "assumptions": [],
+        "questions": [],
+        "criteria": [
+            {
+                "statement": "33% of 999 cents gives the expected total",
+                "covers": [0, 2],
+                "check": {"kind": "test", "detail": "test apply_discount(999, 33)"},
+            },
+            {
+                "statement": "Suite passes",
+                "covers": [1],
+                "check": {"kind": "command", "detail": "uv run pytest"},
+            },
+            {
+                "statement": "Smoke run",
+                "covers": [],
+                "check": {"kind": "command", "detail": "python -m shop.smoke"},
+            },
+        ],
+        "files": [
+            {"path": "src/shop/cart.py", "why": "apply_discount lives here"},
+            {"path": "src/shop/pricing.py", "why": "hallucinated"},
+        ],
+        "out_of_scope": ["Changing the Cart API"],
+    }
+    return base | overrides
+
+
+def test_requirement_without_a_verbatim_quote_becomes_an_assumption(shop: Path) -> None:
+    spec = compile_task(RAW, scan(shop), FakeBackend(draft())).spec
+    stated = [r for r in spec.requirements if isinstance(r.origin, Stated)]
+    assert [r.text for r in stated] == [
+        "Discounts of 33% round correctly",
+        "Keep the public API unchanged",
+    ]
+    assert any(a.text == "Round half up to the nearest cent" for a in spec.assumptions)
+    assert "J001" in {d.code for d in spec.diagnostics}
+
+
+def test_quotes_match_despite_case_and_punctuation(shop: Path) -> None:
+    reqs = [{"text": "Fix it", "quote": "Napraw rabat w koszyku"}]
+    spec = compile_task(RAW, scan(shop), FakeBackend(draft(requirements=reqs))).spec
+    assert isinstance(spec.requirements[0].origin, Stated)
+
+
+def test_constraints_must_cite_a_real_fact(shop: Path) -> None:
+    repo = scan(shop)
+    agents_fact = next(f.id for f in repo.facts() if f.source == "AGENTS.md")
+    constraints = [
+        {"text": "Amounts stay integer cents", "fact": agents_fact},
+        {"text": "Made-up rule", "fact": "F99"},
+    ]
+    spec = compile_task(RAW, repo, FakeBackend(draft(constraints=constraints))).spec
+    repo_reqs = [r for r in spec.requirements if isinstance(r.origin, FromRepo)]
+    assert [r.text for r in repo_reqs] == ["Amounts stay integer cents"]
+    assert "J002" in {d.code for d in spec.diagnostics}
+
+
+def test_files_not_in_the_repository_are_dropped(shop: Path) -> None:
+    spec = compile_task(RAW, scan(shop), FakeBackend(draft())).spec
+    assert [f.path for f in spec.files] == ["src/shop/cart.py"]
+    assert spec.files[0].outline
+    assert "J003" in {d.code for d in spec.diagnostics}
+
+
+def test_criteria_cover_only_surviving_requirements(shop: Path) -> None:
+    spec = compile_task(RAW, scan(shop), FakeBackend(draft())).spec
+    assert spec.criteria[0].covers == ("R1",)
+    assert spec.criteria[1].covers == ("R2",)
+
+
+def test_commands_are_marked_known_only_when_the_repo_defines_them(shop: Path) -> None:
+    spec = compile_task(RAW, scan(shop), FakeBackend(draft())).spec
+    checks = [c.check for c in spec.criteria if isinstance(c.check, RunCommand)]
+    assert [(c.command, c.known) for c in checks] == [
+        ("uv run pytest", True),
+        ("python -m shop.smoke", False),
+    ]
+
+
+def test_uncovered_requirement_is_reported(shop: Path) -> None:
+    spec = compile_task(RAW, scan(shop), FakeBackend(draft(criteria=[]))).spec
+    assert sum(d.code == "J005" for d in spec.diagnostics) == 2
+
+
+def test_when_nothing_is_grounded_the_request_itself_is_the_requirement(shop: Path) -> None:
+    reqs = [{"text": "Invented", "quote": "something the user never wrote"}]
+    spec = compile_task(RAW, scan(shop), FakeBackend(draft(requirements=reqs))).spec
+    assert spec.requirements[0].id == "R0"
+    assert spec.requirements[0].text == RAW
+
+
+def test_answers_ground_requirements_and_close_questions(shop: Path) -> None:
+    question = "Which rounding rule?"
+    reqs = [{"text": "Round half up", "quote": "half up"}]
+    questions = [{"text": question, "options": ["half up", "banker's"]}]
+    backend = FakeBackend(draft(requirements=reqs, questions=questions))
+    spec = compile_task(RAW, scan(shop), backend, {question: "half up"}).spec
+    assert isinstance(spec.requirements[0].origin, Answered)
+    assert spec.questions == ()
+    assert "Q: Which rounding rule?\nA: half up" in backend.prompts[0]
+
+
+def test_open_questions_make_the_spec_not_ready(shop: Path) -> None:
+    questions = [{"text": "Which rounding rule?", "options": ["half up", "banker's"]}]
+    spec = compile_task(RAW, scan(shop), FakeBackend(draft(questions=questions))).spec
+    assert not spec.ready
+    assert spec.questions[0].options == ("half up", "banker's")
+
+
+def test_prompt_carries_request_facts_agent_docs_and_ranked_map(shop: Path) -> None:
+    backend = FakeBackend(draft())
+    compile_task(RAW, scan(shop), backend)
+    prompt = backend.prompts[0]
+    assert prompt.startswith(f"<request>\n{RAW}\n</request>")
+    assert "integer cents" in prompt
+    assert "src/shop/cart.py" in prompt
+    assert "fake-value" not in prompt
+
+
+def test_process_comes_from_policy_not_from_the_model(shop: Path) -> None:
+    spec = compile_task(RAW, scan(shop), FakeBackend(draft())).spec
+    assert spec.workflow[0].startswith("Reproduce the defect")
+    assert "`uv run pytest` passes." in spec.done
+
+
+def test_offline_compile_uses_no_model_and_finds_context(shop: Path) -> None:
+    compiled = compile_task("fix the discount rounding in cart totals", scan(shop), None)
+    spec = compiled.spec
+    assert compiled.usage is None
+    assert spec.kind is Kind.BUGFIX
+    assert {f.path for f in spec.files[:2]} == {"src/shop/cart.py", "tests/test_cart.py"}
+    assert spec.requirements[0].text == spec.raw
+
+
+@pytest.mark.parametrize(
+    ("raw", "risk"),
+    [
+        ("rename subtotal_cents to subtotal in cart", Risk.LOW),
+        ("napraw logowanie, hasło nie przechodzi", Risk.MEDIUM),
+        ("add a migration that drops the legacy orders table", Risk.HIGH),
+    ],
+)
+def test_risk_tracks_blast_radius(shop: Path, raw: str, risk: Risk) -> None:
+    assert compile_task(raw, scan(shop), None).spec.risk is risk
+
+
+def test_draft_schema_is_strict_everywhere() -> None:
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            if node.get("type") == "object" and "properties" in node:
+                assert set(node["required"]) == set(node["properties"])
+                assert node["additionalProperties"] is False
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    schema = draft_schema()
+    walk(schema)
+    assert "default" not in str(schema)
+
+
+def test_requirement_text_cannot_add_values_the_user_never_gave(shop: Path) -> None:
+    raw = "dodaj darmową dostawę dla dużych zamówień"
+    reqs = [
+        {
+            "text": "Free shipping for orders over 200 PLN",
+            "quote": "darmową dostawę dla dużych zamówień",
+        },
+        {"text": "Free shipping applies to large orders", "quote": "darmową dostawę"},
+    ]
+    spec = compile_task(raw, scan(shop), FakeBackend(draft(requirements=reqs, criteria=[]))).spec
+    assert [r.text for r in spec.requirements if isinstance(r.origin, Stated)] == [
+        "Free shipping applies to large orders"
+    ]
+    assert any("200" in a.text for a in spec.assumptions)
+    assert "J008" in {d.code for d in spec.diagnostics}
+
+
+def test_values_from_the_request_are_allowed_in_requirement_text(shop: Path) -> None:
+    spec = compile_task(RAW, scan(shop), FakeBackend(draft())).spec
+    assert "J008" not in {d.code for d in spec.diagnostics}
