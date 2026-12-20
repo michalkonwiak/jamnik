@@ -171,8 +171,11 @@ def test_a_request_in_another_language_finds_the_business_rule_through_code_symb
 ) -> None:
     (shop / "docs").mkdir()
     (shop / "docs" / "domain.md").write_text(DOMAIN)
-    hits = scan(shop).doc_search("dodaj darmową dostawę w order_total_cents", k=1)
-    assert [(h.path, h.line, h.heading) for h in hits] == [("docs/domain.md", 3, "Shipping")]
+    hits = scan(shop).doc_search("dodaj darmową dostawę w order_total_cents")
+    assert [(h.path, h.line, h.heading) for h in hits] == [
+        ("docs/domain.md", 3, "Shipping"),
+        ("docs/domain.md", 11, "Returns"),
+    ]
     assert "20000 cents" in hits[0].body
     assert "# not a heading" in hits[0].body
 

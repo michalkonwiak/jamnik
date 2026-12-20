@@ -230,20 +230,18 @@ class Repo:
     def _doc_index(self) -> _Bm25:
         return _Bm25([terms(s.heading) * 2 + terms(s.body) for s in self.doc_sections])
 
-    def doc_search(self, query: str, k: int = 4) -> list[DocSection]:
-        """Doc sections for a request. The query is widened with the symbols of the best-matching
-        code files, so a Polish request about `order_total_cents` still finds an English section
-        about shipping."""
+    def doc_search(self, query: str) -> list[DocSection]:
+        """Every doc section, those matching the request first. The query is widened with the
+        symbols of the best-matching code files, so a Polish request about `order_total_cents`
+        still ranks an English section about shipping first. Sections with no match follow in
+        document order: lexical matching cannot tell that "dłuższe wynajmy" means long rentals."""
         q = terms(query)
         for path, _ in self.search(query, k=3):
             if not path.lower().endswith(DOC_SUFFIXES):
                 q += terms(" ".join(self.outline(path)))
         scores = self._doc_index.score(q)
-        ranked = sorted(
-            ((sec, sc) for sec, sc in zip(self.doc_sections, scores, strict=True) if sc > 0),
-            key=lambda x: -x[1],
-        )
-        return [sec for sec, _ in ranked[:k]]
+        order = sorted(range(len(scores)), key=lambda i: (-scores[i], i))
+        return [self.doc_sections[i] for i in order]
 
     def exists(self, path: str) -> bool:
         return path in self._file_set

@@ -313,3 +313,17 @@ def test_business_rules_from_docs_ground_constraints_and_reach_the_spec(shop: Pa
         ("D1", "docs/domain.md:3")
     ]
     assert any(d.code == "J008" and "Ship within 3 days" in d.message for d in spec.diagnostics)
+
+
+def test_doc_sections_over_the_budget_are_listed_by_heading(shop: Path) -> None:
+    (shop / "docs").mkdir()
+    filler = "".join(f"## Rule {i}\n\n{'Filler text. ' * 100}\n\n" for i in range(8))
+    (shop / "docs" / "domain.md").write_text(
+        filler + "## Shipping\n\nShipping in order_total_cents is free from 20000.\n"
+    )
+    backend = FakeBackend(draft())
+    compile_task("darmowa dostawa w order_total_cents", scan(shop), backend)
+    prompt = backend.prompts[0]
+    assert 'D1: docs/domain.md "Shipping": Shipping in order_total_cents' in prompt
+    assert '<doc_index>\ndocs/domain.md:21 "Rule 5"\n' in prompt
+    assert 'docs/domain.md:29 "Rule 7"\n</doc_index>' in prompt
