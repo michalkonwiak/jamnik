@@ -8,7 +8,7 @@ Long inputs degrade model accuracy, and relevant material in the middle of a pro
 
 ## Decision
 
-The spec lists the files to read first, each with the reason and a symbol outline. It does not include file contents. The renderer orders sections as request, requirements, context, workflow, criteria, then Definition of Done, and it trims outlines and then files to fit the target budget (3,000 estimated tokens, or 1,200 in the hook).
+The rendered spec lists paths, outlines, and source pointers for cited doc sections. The compiler sees selected doc excerpts and retains the cited excerpts in the structured `TaskSpec`. The renderer orders sections as request, requirements, context, workflow, criteria, then Definition of Done. It trims outlines and then files towards the target budget (3,000 estimated tokens, or 1,200 in the hook). It preserves the request and requirements even if they exceed that budget.
 
 ## Consequences
 

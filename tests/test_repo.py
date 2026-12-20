@@ -176,8 +176,10 @@ def test_a_request_in_another_language_finds_the_business_rule_through_code_symb
         ("docs/domain.md", 3, "Shipping"),
         ("docs/domain.md", 11, "Returns"),
     ]
-    assert "20000 cents" in hits[0].body
-    assert "# not a heading" in hits[0].body
+    body = hits[0].body
+    assert body is not None
+    assert "20000 cents" in body
+    assert "# not a heading" in body
 
 
 def test_doc_sections_skip_empty_headings_licenses_and_agent_docs(shop: Path) -> None:
@@ -186,3 +188,12 @@ def test_doc_sections_skip_empty_headings_licenses_and_agent_docs(shop: Path) ->
     (shop / "LICENSE.md").write_text("# MIT\n\nPermission is hereby granted")
     headings = [(s.path, s.heading) for s in scan(shop).doc_sections]
     assert headings == [("docs/domain.md", "Shipping"), ("docs/domain.md", "Returns")]
+
+
+def test_doc_headings_inside_a_longer_code_fence_stay_literal(shop: Path) -> None:
+    (shop / "docs").mkdir()
+    (shop / "docs/domain.md").write_text(
+        "## Examples\n\n````markdown\n```\n## Literal heading\n"
+        "```\n````\n\n## Shipping\n\nUse the configured tariff.\n"
+    )
+    assert [s.heading for s in scan(shop).doc_sections] == ["Examples", "Shipping"]

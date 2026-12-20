@@ -38,7 +38,7 @@ Each module owns one body of knowledge. Nothing imports a private name from anot
 - A command check is marked `known` only if the repository defines that command.
 - Criteria cover only requirements that survived.
 
-The model compile fills an 8,000-character budget with ranked doc sections. Unmatched sections can fill remaining space in document order, which helps when the request and docs use different languages. The prompt lists up to 60 omitted sections by path, line, and heading. The model can ask the implementing agent to read an omitted section as an assumption. A heading alone supplies no citable fact.
+The model compile fills an 8,000-character budget with ranked doc sections. Unmatched sections can fill remaining space in document order, which helps when the request and docs use different languages. Sections longer than 1,500 characters and sections left over after filling the budget appear in the heading index, which lists up to 60 pointers. The model can ask the implementing agent to read an indexed section as an assumption. A heading alone supplies no citable fact.
 
 `render.py` lays out a `TaskSpec` for a target agent within a token budget. The request comes first and the Definition of Done last. Context is trimmed first when the budget is tight.
 

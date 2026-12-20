@@ -9,7 +9,7 @@ This page is the reference for the data JAMNIK produces and consumes. The types 
    - `stated`: `quote` occurs in `raw` as whole words after case, Unicode, and punctuation normalization, and is at least two words long or all of `raw`.
    - `answered`: the user answered a compiler question, and the quote occurs in that answer under the same rule.
    - `repo`: `fact` is the id of a `Fact` in `facts`. Ids `F1`, `F2`, ... are repository facts (commands, agent docs, git). Ids `D1`, `D2`, ... are doc sections such as `docs/domain.md "Shipping"`, with `source` set to `path:line`; `facts` holds only the doc sections a requirement cites.
-3. A stated or answered requirement's `text` contains no number absent from the request and the answers. A repository requirement's `text` may also use numbers from the facts, the doc sections sent to the model, and the agent docs. Units are ignored (`200ms` is 200), and `1,000` equals `1000`.
+3. A stated or answered requirement's `text` contains no number absent from the request and the answers. A requirement citing a doc section may use only numbers from that section. Other repository requirements may also use numbers from repository facts and agent docs. Units are ignored (`200ms` is 200), and `1,000` equals `1000`.
 4. Every `FileRef.path` exists in the repository.
 5. `Criterion.covers` lists only ids of requirements in the same spec.
 6. `questions` are blocking. `ready` is true only when `questions` is empty and no diagnostic has severity `error`.

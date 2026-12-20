@@ -142,7 +142,7 @@ class DocSection:
     path: str
     line: int
     heading: str
-    body: str
+    body: str | None
 
 
 @dataclass
@@ -228,7 +228,7 @@ class Repo:
 
     @cached_property
     def _doc_index(self) -> _Bm25:
-        return _Bm25([terms(s.heading) * 2 + terms(s.body) for s in self.doc_sections])
+        return _Bm25([terms(s.heading) * 2 + terms(s.body or "") for s in self.doc_sections])
 
     def doc_search(self, query: str) -> list[DocSection]:
         """Every doc section, those matching the request first. The query is widened with the
@@ -413,6 +413,7 @@ def _outline(path: str, text: str) -> tuple[str, ...]:
 
 
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
 def _sections(path: str, text: str) -> list[DocSection]:
@@ -420,20 +421,28 @@ def _sections(path: str, text: str) -> list[DocSection]:
     if not text.strip():
         return []
     if not path.lower().endswith((".md", ".mdx")):
-        return [DocSection(path, 1, path, text.strip()[:SECTION_CHARS])]
+        prose = text.strip()
+        return [DocSection(path, 1, path, prose if len(prose) <= SECTION_CHARS else None)]
     out: list[DocSection] = []
     heading, start = path, 1
     body: list[str] = []
-    fenced = False
+    fence = ""
 
     def flush() -> None:
-        if "".join(body).strip():
-            out.append(DocSection(path, start, heading, "\n".join(body).strip()[:SECTION_CHARS]))
+        prose = "\n".join(body).strip()
+        if prose:
+            out.append(
+                DocSection(path, start, heading, prose if len(prose) <= SECTION_CHARS else None)
+            )
 
     for n, line in enumerate(text.splitlines(), 1):
-        if line.lstrip().startswith(("```", "~~~")):
-            fenced = not fenced
-        m = None if fenced else _HEADING.match(line)
+        if marker := _FENCE.match(line):
+            delimiter, rest = marker.groups()
+            if not fence:
+                fence = delimiter
+            elif delimiter.startswith(fence) and not rest.strip():
+                fence = ""
+        m = None if fence else _HEADING.match(line)
         if m:
             flush()
             heading, start = m.group(2), n

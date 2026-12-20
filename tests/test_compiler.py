@@ -7,6 +7,7 @@ import pytest
 from jamnik.backends import BackendError, Usage
 from jamnik.compiler import compile_task, draft_schema
 from jamnik.ir import Answered, FromRepo, Kind, Risk, RunCommand, Stated
+from jamnik.render import render
 from jamnik.repo import scan
 
 RAW = "napraw rabat w koszyku, przy 33% zaokrągla źle. nie ruszaj API"
@@ -295,16 +296,19 @@ def test_business_rules_from_docs_ground_constraints_and_reach_the_spec(shop: Pa
     (shop / "docs").mkdir()
     (shop / "docs" / "domain.md").write_text(
         "# Rules\n\n## Shipping\n\nOrders of 20000 cents or more ship free.\n\n"
-        "## Shipping labels\n\nLabels print in A6.\n"
+        "## Shipping labels\n\nLabels are required within 30 days.\n"
     )
     rule = "Ship free when the subtotal is 20000 cents or more"
     backend = FakeBackend(
         draft(
-            constraints=[{"text": rule, "fact": "D1"}, {"text": "Ship within 3 days", "fact": "D1"}]
+            constraints=[
+                {"text": rule, "fact": "D1"},
+                {"text": "Ship free from 30 cents", "fact": "D1"},
+            ]
         )
     )
     spec = compile_task("darmowa dostawa w order_total_cents", scan(shop), backend).spec
-    assert '<domain_docs>\nD1: docs/domain.md "Shipping": Orders of 20000' in backend.prompts[0]
+    assert '<domain_docs>\nD1: docs/domain.md:3 "Shipping": Orders of 20000' in backend.prompts[0]
     grounded = [
         (r.text, r.origin.fact) for r in spec.requirements if isinstance(r.origin, FromRepo)
     ]
@@ -312,7 +316,13 @@ def test_business_rules_from_docs_ground_constraints_and_reach_the_spec(shop: Pa
     assert [(f.id, f.source) for f in spec.facts if f.id.startswith("D")] == [
         ("D1", "docs/domain.md:3")
     ]
-    assert any(d.code == "J008" and "Ship within 3 days" in d.message for d in spec.diagnostics)
+    assert any(
+        d.code == "J008" and "Ship free from 30 cents" in d.message for d in spec.diagnostics
+    )
+    rendered = render(spec)
+    assert rule in rendered
+    assert "D1: [docs/domain.md:3]" in rendered
+    assert "Orders of 20000 cents or more ship free." not in rendered
 
 
 def test_doc_sections_over_the_budget_are_listed_by_heading(shop: Path) -> None:
@@ -324,6 +334,17 @@ def test_doc_sections_over_the_budget_are_listed_by_heading(shop: Path) -> None:
     backend = FakeBackend(draft())
     compile_task("darmowa dostawa w order_total_cents", scan(shop), backend)
     prompt = backend.prompts[0]
-    assert 'D1: docs/domain.md "Shipping": Shipping in order_total_cents' in prompt
+    assert 'D1: docs/domain.md:33 "Shipping": Shipping in order_total_cents' in prompt
     assert '<doc_index>\ndocs/domain.md:21 "Rule 5"\n' in prompt
     assert 'docs/domain.md:29 "Rule 7"\n</doc_index>' in prompt
+
+
+def test_oversized_doc_section_cannot_supply_a_partial_number(shop: Path) -> None:
+    (shop / "docs").mkdir()
+    (shop / "docs/domain.md").write_text("## Shipping\n\n" + "X" * 1491 + " limit 20000 cents\n")
+    backend = FakeBackend(draft(constraints=[{"text": "Ship free from 20 cents", "fact": "D1"}]))
+    spec = compile_task("fix shipping", scan(shop), backend).spec
+    assert '<doc_index>\ndocs/domain.md:1 "Shipping"\n</doc_index>' in backend.prompts[0]
+    assert "<domain_docs>" not in backend.prompts[0]
+    assert not any(isinstance(r.origin, FromRepo) for r in spec.requirements)
+    assert any(d.code == "J002" for d in spec.diagnostics)

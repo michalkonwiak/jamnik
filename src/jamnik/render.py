@@ -133,7 +133,14 @@ def sections(spec: TaskSpec, outline_lines: int, max_files: int) -> list[Section
     if spec.facts:
         out.append(
             Section(
-                "repo_facts", "Repository facts", [f"- {f.claim} [{f.source}]" for f in spec.facts]
+                "repo_facts",
+                "Repository facts",
+                [
+                    f"- {f.id}: [{f.source}]"
+                    if f.id.startswith("D")
+                    else f"- {f.claim} [{f.source}]"
+                    for f in spec.facts
+                ],
             )
         )
     out.append(

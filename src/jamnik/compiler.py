@@ -165,12 +165,15 @@ def domain_facts(raw: str, repo: Repo, budget: int = DOMAIN_CHARS) -> tuple[list
     left_out: list[str] = []
     used = 0
     for sec in repo.doc_search(raw):
-        claim = f'{sec.path} "{sec.heading}": {sec.body}'
-        if used + len(claim) > budget:
-            left_out.append(f'{sec.path}:{sec.line} "{sec.heading}"')
-            continue
-        used += len(claim)
-        out.append(Fact(id=f"D{len(out) + 1}", claim=claim, source=f"{sec.path}:{sec.line}"))
+        source = f"{sec.path}:{sec.line}"
+        if sec.body is not None:
+            claim = f'"{sec.heading}": {sec.body}'
+            size = len(source) + len(claim) + 1
+            if used + size <= budget:
+                used += size
+                out.append(Fact(id=f"D{len(out) + 1}", claim=claim, source=source))
+                continue
+        left_out.append(f'{source} "{sec.heading}"')
     return out, left_out[:DOC_INDEX_LINES]
 
 
@@ -191,7 +194,9 @@ def build_prompt(
         parts.append(f'<agent_docs path="{path}">\n{text[:DOC_CHARS]}\n</agent_docs>')
     if docs:
         parts.append(
-            "<domain_docs>\n" + "\n\n".join(f"{d.id}: {d.claim}" for d in docs) + "\n</domain_docs>"
+            "<domain_docs>\n"
+            + "\n\n".join(f"{d.id}: {d.source} {d.claim}" for d in docs)
+            + "\n</domain_docs>"
         )
     if doc_index:
         parts.append("<doc_index>\n" + "\n".join(doc_index) + "\n</doc_index>")
@@ -294,8 +299,8 @@ def ground(
     index_to_id: dict[int, str] = {}
     given_numbers = _numbers(" ".join([raw, *answers.values()]))
     docs = docs or []
-    repo_numbers = _numbers(
-        " ".join([*(f.claim for f in [*facts, *docs]), *repo.agent_docs.values()])
+    repo_numbers = given_numbers | _numbers(
+        " ".join([*(f.claim for f in facts), *repo.agent_docs.values()])
     )
     for i, r in enumerate(draft.requirements):
         if invented := _numbers(r.text) - given_numbers:
@@ -317,23 +322,27 @@ def ground(
             continue
         index_to_id[i] = rid
 
-    fact_ids = {f.id for f in [*facts, *docs]}
+    docs_by_id = {f.id: f for f in docs}
+    fact_ids = {f.id for f in facts} | docs_by_id.keys()
     for c in draft.constraints:
-        if invented := _numbers(c.text) - given_numbers - repo_numbers:
+        if c.fact not in fact_ids:
+            diag(
+                "J002",
+                Severity.WARNING,
+                f"Dropped constraint citing unknown fact {c.fact}: {c.text}",
+            )
+            continue
+        doc = docs_by_id.get(c.fact)
+        allowed_numbers = _numbers(doc.claim) if doc else repo_numbers
+        if invented := _numbers(c.text) - allowed_numbers:
             diag(
                 "J008",
                 Severity.WARNING,
                 f"Dropped constraint, invented value {sorted(invented)}: {c.text}",
             )
-        elif c.fact in fact_ids:
+        else:
             reqs.append(
                 Requirement(id=f"R{len(reqs) + 1}", text=c.text, origin=FromRepo(fact=c.fact))
-            )
-        else:
-            diag(
-                "J002",
-                Severity.WARNING,
-                f"Dropped constraint citing unknown fact {c.fact}: {c.text}",
             )
 
     if not any(isinstance(r.origin, Stated | Answered) for r in reqs):
