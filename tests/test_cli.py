@@ -7,7 +7,7 @@ import pytest
 from typer.testing import CliRunner
 
 from jamnik import cli, store
-from jamnik.backends import ClaudeCli
+from jamnik.backends import BackendError, ClaudeCli
 from jamnik.hook import respond
 
 runner = CliRunner()
@@ -99,3 +99,20 @@ def test_claude_backend_parses_structured_output(
     data, usage = ClaudeCli().complete("sys", "prompt", {"type": "object"})
     assert data == {"ok": True}
     assert (usage.cost_usd, usage.input_tokens, usage.output_tokens) == (0.01, 15, 3)
+
+
+def test_claude_failure_reports_the_reason_not_the_raw_envelope(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = tmp_path / "claude"
+    envelope = {
+        "is_error": True,
+        "result": "You've hit your weekly limit",
+        "usage": {"x": "y" * 900},
+    }
+    (tmp_path / "out.json").write_text(json.dumps(envelope))
+    fake.write_text(f"#!/bin/sh\ncat > /dev/null\ncat '{tmp_path / 'out.json'}'\nexit 1\n")
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    with pytest.raises(BackendError, match=r"exited 1: You've hit your weekly limit$"):
+        ClaudeCli().complete("sys", "prompt", {"type": "object"})

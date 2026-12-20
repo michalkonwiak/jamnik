@@ -61,9 +61,19 @@ def _run(cmd: list[str], stdin: str, cwd: str) -> str:
     except subprocess.TimeoutExpired as e:
         raise BackendError(f"`{cmd[0]}` timed out after {TIMEOUT_S}s") from e
     if out.returncode != 0:
-        tail = (out.stderr or out.stdout).strip()[-800:]
-        raise BackendError(f"`{cmd[0]}` exited {out.returncode}: {tail}")
+        raise BackendError(f"`{cmd[0]}` exited {out.returncode}: {_failure_reason(out)}")
     return out.stdout
+
+
+def _failure_reason(out: subprocess.CompletedProcess[str]) -> str:
+    """Agent CLIs print a JSON envelope even on failure; its `result` is the readable reason."""
+    try:
+        env = json.loads(out.stdout)
+    except json.JSONDecodeError:
+        env = None
+    if isinstance(env, dict) and env.get("result"):  # pyright: ignore[reportUnknownMemberType]
+        return str(env["result"])[-800:]  # pyright: ignore[reportUnknownArgumentType]
+    return (out.stderr or out.stdout).strip()[-800:]
 
 
 @dataclass(frozen=True)
