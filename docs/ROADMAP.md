@@ -16,7 +16,7 @@ Each milestone ships a working command, tests that fail without it, a measured r
 The question is whether a JAMNIK spec makes an agent ship correct code more often, for less, than the raw prompt or pstack.
 
 - 15 or more tasks across 3 fixture repositories (Python, TypeScript, and one with a database), each with hidden acceptance tests and an existing suite for regression checks.
-- `evals/outcome.py` runs one arm per task in a fresh git worktree with `claude -p` or `codex exec`, then runs hidden tests and the suite outside the agent's reach.
+- `evals/bench.py` runs each arm with `claude -p` in a fresh, temporary Git repository. The grader copies in hidden tests after the agent finishes and runs the fixture's original tests for regressions.
 - Arms: raw, JAMNIK, pstack, and JAMNIK plus pstack. At least 3 runs per arm per task.
 - Metrics: first-pass hidden-test pass rate, regressions, user interventions (questions the agent raised), tokens, cost, and wall time. Paired comparisons with bootstrap intervals.
 - An adversarial compiler set that tries to make the model invent requirements, so the grounding checks are measured, not only tested.

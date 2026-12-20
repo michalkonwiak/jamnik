@@ -4,3 +4,6 @@ __pycache__/
 .ruff_cache/
 *.egg-info/
 dist/
+evals/outcome/repos/*/.venv/
+evals/outcome/repos/*/uv.lock
+evals/outcome/runs/

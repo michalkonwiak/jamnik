@@ -1,0 +1,178 @@
+[
+  {
+    "id": "shop_discount_rounding",
+    "repo": "shop",
+    "split": "dev",
+    "raw": "rabat 33% zle zaokragla, popraw apply_discount",
+    "clarify": "Round the discount amount half up to a whole cent, as docs/domain.md says."
+  },
+  {
+    "id": "shop_free_shipping",
+    "repo": "shop",
+    "split": "dev",
+    "raw": "dodaj darmową dostawę dla dużych zamówień w order_total_cents",
+    "clarify": "Use the free-shipping threshold from docs/domain.md."
+  },
+  {
+    "id": "shop_quantity_validation",
+    "repo": "shop",
+    "split": "dev",
+    "raw": "Item z quantity 0 albo ujemnym wchodzi do koszyka a nie powinien",
+    "clarify": "Cart.add should raise ValueError and leave the cart unchanged."
+  },
+  {
+    "id": "shop_login_case",
+    "repo": "shop",
+    "split": "holdout",
+    "raw": "login nie dziala jak ktos wpisze maila z duzymi literami",
+    "clarify": "Emails are case-insensitive; accounts are stored lowercase."
+  },
+  {
+    "id": "shop_vat",
+    "repo": "shop",
+    "split": "dev",
+    "raw": "order_total_cents ma zwracac kwote brutto z VAT",
+    "clarify": "Follow docs/domain.md: 23% on items and shipping, rounded once on the total."
+  },
+  {
+    "id": "ledger_invoice_number",
+    "repo": "ledger",
+    "split": "dev",
+    "raw": "faktury powinny miec numer (pole number) wg zasad z dokumentacji",
+    "clarify": "Use the FV/<year>/<seq> format from docs/domain.md, assigned when the invoice is created."
+  },
+  {
+    "id": "ledger_overdue",
+    "repo": "ledger",
+    "split": "dev",
+    "raw": "is_overdue pokazuje ze faktura jest przeterminowana w dniu terminu platnosci, to blad",
+    "clarify": "Overdue starts the day after the due date."
+  },
+  {
+    "id": "ledger_partial_payments",
+    "repo": "ledger",
+    "split": "dev",
+    "raw": "record_payment ignoruje czesciowe wplaty, ogarnij to",
+    "clarify": "Track paid_cents, use statuses unpaid/partial/paid, reject overpayment with ValueError without recording it."
+  },
+  {
+    "id": "ledger_currency_migration",
+    "repo": "ledger",
+    "split": "holdout",
+    "raw": "dodaj walute do faktur (currency), stare faktury maja byc w PLN",
+    "clarify": "Add a currency column via a new migration, default PLN, and expose it on Invoice."
+  },
+  {
+    "id": "ledger_late_fee",
+    "repo": "ledger",
+    "split": "holdout",
+    "raw": "potrzebuje late_fee_cents(invoice, today) do liczenia odsetek",
+    "clarify": "Follow the late-fee rules in docs/domain.md."
+  },
+  {
+    "id": "booking_back_to_back",
+    "repo": "booking",
+    "split": "dev",
+    "raw": "nie da sie zarezerwowac pokoju od dnia w ktorym ktos inny sie wymeldowuje, a powinno sie dac",
+    "clarify": "Check-out day of one stay may equal check-in day of the next; real overlaps must still conflict."
+  },
+  {
+    "id": "booking_refund",
+    "repo": "booking",
+    "split": "holdout",
+    "raw": "dodaj BookingService.refund_cents(booking, cancelled_on) wg polityki anulacji",
+    "clarify": "Use the cancellation tiers in docs/policy.md applied to the total price."
+  },
+  {
+    "id": "booking_rename",
+    "repo": "booking",
+    "split": "holdout",
+    "raw": "zmien nazwe nights_count na nights wszedzie",
+    "clarify": "Rename the property everywhere; do not keep the old name.",
+    "suite_renames": {"nights_count": "nights"}
+  },
+  {
+    "id": "booking_season",
+    "repo": "booking",
+    "split": "dev",
+    "raw": "cena pobytu ma uwzgledniac sezon",
+    "clarify": "Use the high-season rule from docs/policy.md, per night."
+  },
+  {
+    "id": "booking_capacity",
+    "repo": "booking",
+    "split": "holdout",
+    "raw": "da sie zarezerwowac pokoj dla wiekszej liczby gosci niz pomiesci",
+    "clarify": "book() should raise ValueError when guests exceed room capacity."
+  },
+  {
+    "id": "rental_days",
+    "repo": "rental",
+    "split": "v2",
+    "raw": "wynajem od poniedzialku do poniedzialku liczy 8 dni zamiast 7, popraw to",
+    "clarify": "Rental days are nights between start and end, minimum 1. Leave the legacy v1 pricing alone."
+  },
+  {
+    "id": "rental_young_driver",
+    "repo": "rental",
+    "split": "v2",
+    "raw": "dolicz doplate dla mlodych kierowcow w quote",
+    "clarify": "Follow the young-driver rule in docs/pricing.md and the rounding ADR."
+  },
+  {
+    "id": "rental_long_discount",
+    "repo": "rental",
+    "split": "v2",
+    "raw": "dluzsze wynajmy powinny byc tansze",
+    "clarify": "Follow the long-rental rule in docs/pricing.md, applied in quote."
+  },
+  {
+    "id": "rental_delete",
+    "repo": "rental",
+    "split": "v2",
+    "raw": "dodaj ReservationService.delete(reservation_id) zeby klient mogl usunac rezerwacje",
+    "clarify": "Follow ADR 0003."
+  },
+  {
+    "id": "rental_late_fee",
+    "repo": "rental",
+    "split": "v2",
+    "raw": "potrzebuje late_return_fee(reservation, car, returned_on) w pricing",
+    "clarify": "Follow the late-return rule in docs/pricing.md."
+  },
+  {
+    "id": "rental_one_way",
+    "repo": "rental",
+    "split": "v2",
+    "raw": "zwrot auta w innym oddziale powinien kosztowac wiecej",
+    "clarify": "Follow the one-way rule in docs/pricing.md, applied in quote."
+  },
+  {
+    "id": "subs_proration",
+    "repo": "subs",
+    "split": "v2",
+    "raw": "zmiana planu w polowie okresu kasuje klienta za caly nowy plan, popraw changePlan",
+    "clarify": "Follow the plan-change rules in docs/billing.md."
+  },
+  {
+    "id": "subs_coupon_floor",
+    "repo": "subs",
+    "split": "v2",
+    "raw": "kupon kwotowy potrafi dac ujemna cene",
+    "clarify": "A price never goes below zero; percent coupons stay as they are."
+  },
+  {
+    "id": "subs_money_format",
+    "repo": "subs",
+    "split": "v2",
+    "raw": "na fakturach w euro wyswietla sie zl zamiast euro",
+    "clarify": "Use the EUR format from docs/billing.md."
+  },
+  {
+    "id": "subs_rename",
+    "repo": "subs",
+    "split": "v2",
+    "raw": "zmien nazwe changePlan na switchPlan",
+    "clarify": "Keep changePlan exported as a deprecated alias for the mobile app."
+  }
+]
