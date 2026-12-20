@@ -289,3 +289,27 @@ def test_only_repository_commands_are_known(shop: Path, command: str, known: boo
 def test_malformed_model_output_is_a_backend_error(shop: Path) -> None:
     with pytest.raises(BackendError, match="does not match the schema"):
         compile_task(RAW, scan(shop), FakeBackend({"intent": "x"}))
+
+
+def test_business_rules_from_docs_ground_constraints_and_reach_the_spec(shop: Path) -> None:
+    (shop / "docs").mkdir()
+    (shop / "docs" / "domain.md").write_text(
+        "# Rules\n\n## Shipping\n\nOrders of 20000 cents or more ship free.\n\n"
+        "## Shipping labels\n\nLabels print in A6.\n"
+    )
+    rule = "Ship free when the subtotal is 20000 cents or more"
+    backend = FakeBackend(
+        draft(
+            constraints=[{"text": rule, "fact": "D1"}, {"text": "Ship within 3 days", "fact": "D1"}]
+        )
+    )
+    spec = compile_task("darmowa dostawa w order_total_cents", scan(shop), backend).spec
+    assert '<domain_docs>\nD1: docs/domain.md "Shipping": Orders of 20000' in backend.prompts[0]
+    grounded = [
+        (r.text, r.origin.fact) for r in spec.requirements if isinstance(r.origin, FromRepo)
+    ]
+    assert grounded == [(rule, "D1")]
+    assert [(f.id, f.source) for f in spec.facts if f.id.startswith("D")] == [
+        ("D1", "docs/domain.md:3")
+    ]
+    assert any(d.code == "J008" and "Ship within 3 days" in d.message for d in spec.diagnostics)

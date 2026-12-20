@@ -146,3 +146,40 @@ def test_skipped_directories_are_not_walked_outside_git(shop: Path) -> None:
     deps.mkdir(parents=True)
     (deps / "index.js").write_text("function discount() {}\n")
     assert not any(f.startswith("node_modules") for f in scan(shop).files)
+
+
+DOMAIN = """# Shop rules
+
+## Shipping
+
+Orders with a subtotal of 20000 cents or more ship free.
+
+```
+# not a heading
+```
+
+## Returns
+
+Customers may return items within 30 days.
+
+## Empty
+"""
+
+
+def test_a_request_in_another_language_finds_the_business_rule_through_code_symbols(
+    shop: Path,
+) -> None:
+    (shop / "docs").mkdir()
+    (shop / "docs" / "domain.md").write_text(DOMAIN)
+    hits = scan(shop).doc_search("dodaj darmową dostawę w order_total_cents", k=1)
+    assert [(h.path, h.line, h.heading) for h in hits] == [("docs/domain.md", 3, "Shipping")]
+    assert "20000 cents" in hits[0].body
+    assert "# not a heading" in hits[0].body
+
+
+def test_doc_sections_skip_empty_headings_licenses_and_agent_docs(shop: Path) -> None:
+    (shop / "docs").mkdir()
+    (shop / "docs" / "domain.md").write_text(DOMAIN)
+    (shop / "LICENSE.md").write_text("# MIT\n\nPermission is hereby granted")
+    headings = [(s.path, s.heading) for s in scan(shop).doc_sections]
+    assert headings == [("docs/domain.md", "Shipping"), ("docs/domain.md", "Returns")]

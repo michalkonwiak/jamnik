@@ -5,7 +5,7 @@ JAMNIK is one Python package, `src/jamnik`, with no server and no background pro
 ## Data flow
 
 ```
-request ──► repo.scan ──► Repo (files, commands, agent docs, git, outlines)
+request ──► repo.scan ──► Repo (files, commands, agent docs, doc sections, git, outlines)
                │
                ▼
         compiler.compile_task
@@ -26,14 +26,14 @@ Each module owns one body of knowledge. Nothing imports a private name from anot
 
 `ir.py` defines `TaskSpec` and its parts. It is the contract between every other module. The types carry the invariants: a `Requirement` has an `Origin` (`Stated`, `FromRepo`, or `Answered`), and there is no inferred origin. Questions are blocking by construction.
 
-`repo.py` knows the repository. `scan` lists files through `git ls-files` (or a directory walk outside git), skips secret-looking paths, reads agent docs, and detects test, lint, typecheck, format, and build commands from `Makefile`, `justfile`, `package.json`, `pyproject.toml`, `Cargo.toml`, and `go.mod`. A Makefile target wins over an inferred command. `Repo.search` ranks files with BM25 over identifier-split tokens of the path and its symbol outline. `Repo.facts` numbers every claim with its source.
+`repo.py` knows the repository. `scan` lists files through `git ls-files` (or a directory walk outside git), skips secret-looking paths, reads agent docs, and detects test, lint, typecheck, format, and build commands from `Makefile`, `justfile`, `package.json`, `pyproject.toml`, `Cargo.toml`, and `go.mod`. A Makefile target wins over an inferred command. `Repo.search` ranks files with BM25 over identifier-split tokens of the path and its symbol outline. `Repo.doc_sections` splits the project's prose docs (Markdown at headings; other formats whole) and `Repo.doc_search` ranks those sections for a request. It widens the query with the symbols of the best-matching code files, so a Polish request that names `order_total_cents` still finds an English section about shipping. `Repo.facts` numbers every claim with its source.
 
 `policy.py` is the engineering policy as tables: keyword patterns for task kind in Polish and English, risk signals, a workflow per kind, extra steps per risk level, and the Definition of Done. Changing policy means editing one table.
 
 `compiler.py` turns a request into a `TaskSpec`. It owns the model instructions (`SYSTEM`), the `Draft` schema the model fills, the repository map, and `ground`, which checks every model claim:
 
 - A requirement survives only if its quote occurs in the request or in an answer, and if its text adds no number the user did not give.
-- A repository constraint survives only if its fact id exists.
+- A repository constraint survives only if its fact id exists. Business rules come from doc sections the compiler sent as `<domain_docs>` facts `D1`, `D2`, ...; a section reaches the spec's facts only when a requirement cites it.
 - A file survives only if it exists in the repository.
 - A command check is marked `known` only if the repository defines that command.
 - Criteria cover only requirements that survived.

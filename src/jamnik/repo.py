@@ -1,4 +1,4 @@
-"""What JAMNIK knows about a repository: files, symbols, commands, agent docs, git state.
+"""What JAMNIK knows about a repository: files, symbols, commands, docs, git state.
 
 Every derived claim becomes a Fact with the file (and line, where there is one) it came
 from, so a reader can check it. Secret-looking files are never read.
@@ -31,6 +31,10 @@ AGENT_DOCS = (
     ".github/copilot-instructions.md",
     "CONTRIBUTING.md",
 )
+DOC_SUFFIXES = (".md", ".mdx", ".rst", ".txt", ".adoc")
+NOT_DOCS = re.compile(r"(?:^|/)(?:LICEN[CS]E|COPYING|CHANGELOG|CHANGES|HISTORY|NOTICE)[^/]*$", re.I)
+MAX_DOC_FILES = 400
+SECTION_CHARS = 1500
 SECRET = re.compile(
     r"(^|/)("
     r"\.env(\..*)?|\.envrc|\.npmrc|\.netrc|\.pypirc|\.pgpass|\.htpasswd|\.dockercfg|kubeconfig"
@@ -131,6 +135,16 @@ class CommandFact:
     source: str
 
 
+@dataclass(frozen=True)
+class DocSection:
+    """One heading and the prose under it, from a project doc such as docs/domain.md."""
+
+    path: str
+    line: int
+    heading: str
+    body: str
+
+
 @dataclass
 class Repo:
     root: Path
@@ -195,6 +209,41 @@ class Repo:
             ((self.files[i], s) for i, s in enumerate(scores) if s > 0), key=lambda x: -x[1]
         )
         return ranked[:k]
+
+    @cached_property
+    def doc_sections(self) -> list[DocSection]:
+        """Sections of the project's prose docs. Agent docs are excluded: they are read whole."""
+        docs = [
+            f
+            for f in self.files
+            if f.lower().endswith(DOC_SUFFIXES)
+            and f not in self.agent_docs
+            and not NOT_DOCS.search(f)
+        ]
+        docs.sort(key=lambda f: (f.count("/"), f))
+        out: list[DocSection] = []
+        for path in docs[:MAX_DOC_FILES]:
+            out += _sections(path, self.text(path) or "")
+        return out
+
+    @cached_property
+    def _doc_index(self) -> _Bm25:
+        return _Bm25([terms(s.heading) * 2 + terms(s.body) for s in self.doc_sections])
+
+    def doc_search(self, query: str, k: int = 4) -> list[DocSection]:
+        """Doc sections for a request. The query is widened with the symbols of the best-matching
+        code files, so a Polish request about `order_total_cents` still finds an English section
+        about shipping."""
+        q = terms(query)
+        for path, _ in self.search(query, k=3):
+            if not path.lower().endswith(DOC_SUFFIXES):
+                q += terms(" ".join(self.outline(path)))
+        scores = self._doc_index.score(q)
+        ranked = sorted(
+            ((sec, sc) for sec, sc in zip(self.doc_sections, scores, strict=True) if sc > 0),
+            key=lambda x: -x[1],
+        )
+        return [sec for sec, _ in ranked[:k]]
 
     def exists(self, path: str) -> bool:
         return path in self._file_set
@@ -363,6 +412,38 @@ def _outline(path: str, text: str) -> tuple[str, ...]:
     if path.endswith(".md"):
         return tuple(line.strip() for line in text.splitlines() if line.startswith("#"))[:20]
     return ()
+
+
+_HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
+
+
+def _sections(path: str, text: str) -> list[DocSection]:
+    """Split Markdown at headings outside code fences. Other formats are one section."""
+    if not text.strip():
+        return []
+    if not path.lower().endswith((".md", ".mdx")):
+        return [DocSection(path, 1, path, text.strip()[:SECTION_CHARS])]
+    out: list[DocSection] = []
+    heading, start = path, 1
+    body: list[str] = []
+    fenced = False
+
+    def flush() -> None:
+        if "".join(body).strip():
+            out.append(DocSection(path, start, heading, "\n".join(body).strip()[:SECTION_CHARS]))
+
+    for n, line in enumerate(text.splitlines(), 1):
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        m = None if fenced else _HEADING.match(line)
+        if m:
+            flush()
+            heading, start = m.group(2), n
+            body = []
+        else:
+            body.append(line)
+    flush()
+    return out
 
 
 def _commands(repo: Repo) -> list[CommandFact]:

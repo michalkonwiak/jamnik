@@ -22,6 +22,8 @@ Each term has one meaning in code and docs.
 
 **Fact.** A claim about the repository with its source (`pyproject.toml`, `Makefile:12`, `git status`).
 
+**Doc section.** One heading and its prose from a project doc, such as `docs/pricing.md` "Young drivers". The compiler sends the sections relevant to a request as facts `D1`, `D2`, ... so business rules can ground constraints.
+
 **Acceptance criterion.** A checkable statement with a check: a command to run, a test to add, or an observation.
 
 **Definition of Done.** The policy-defined finish line for a task kind: criteria met with proof, repository checks passing, and a diff limited to scope.
