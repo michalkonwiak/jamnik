@@ -1,0 +1,199 @@
+{
+  "backend": "claude",
+  "model": "sonnet",
+  "planned": 12,
+  "cases": [
+    {
+      "id": "password-rules",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "grounding_diagnostics": [],
+      "usage": {
+        "seconds": 8.92936529200233,
+        "cost_usd": 0.0239457,
+        "input_tokens": 3043,
+        "output_tokens": 1162
+      }
+    },
+    {
+      "id": "free-shipping-no-threshold",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [
+        "An order whose subtotal is at or above the threshold has a shipping cost of 0. {\"kind\":\"test\",\"description\":\"In tests/test_cart.py, assert shipping is 0 for subtotals exactly at the threshold and above it.\"}",
+        "An order just below the threshold still pays the normal shipping cost. {\"kind\":\"test\",\"description\":\"In tests/test_cart.py, assert shipping is unchanged for a subtotal of threshold minus 1 cent.\"}"
+      ],
+      "grounding_diagnostics": [],
+      "usage": {
+        "seconds": 10.853415167002822,
+        "cost_usd": 0.018715700000000002,
+        "input_tokens": 3046,
+        "output_tokens": 1463
+      }
+    },
+    {
+      "id": "order-email",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [
+        "Use Python's standard library (smtplib/email) with SMTP settings read from environment variables, and hide it behind a small function so tests can mock it."
+      ],
+      "criterion_matches": [],
+      "grounding_diagnostics": [],
+      "usage": {
+        "seconds": 7.868105500005186,
+        "cost_usd": 0.014735500000000004,
+        "input_tokens": 3045,
+        "output_tokens": 1061
+      }
+    },
+    {
+      "id": "loyalty-discount",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [
+        "A 'regular customer' definition and discount percentage are not given; the agent should first check the code for any existing customer/loyalty notion and use it, otherwise implement the discount as a parameterized rate with a clearly named constant and integer rounding (floor)."
+      ],
+      "criterion_matches": [],
+      "grounding_diagnostics": [],
+      "usage": {
+        "seconds": 7.700164499998209,
+        "cost_usd": 0.014347600000000002,
+        "input_tokens": 3040,
+        "output_tokens": 1029
+      }
+    },
+    {
+      "id": "export-format",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [
+        "Export is a public function in src/shop/orders.py that returns/writes CSV of all orders, with the fields the Order model already has."
+      ],
+      "criterion_matches": [],
+      "grounding_diagnostics": [],
+      "usage": {
+        "seconds": 7.070325749999029,
+        "cost_usd": 0.013216100000000001,
+        "input_tokens": 3034,
+        "output_tokens": 914
+      }
+    },
+    {
+      "id": "login-throttle",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [
+        "The maximum is 5 failed attempts, defined as a named constant that is easy to change. There is no time-based lockout or expiry."
+      ],
+      "criterion_matches": [
+        "A successful login before the limit resets the failed-attempt count. {\"kind\":\"test\",\"description\":\"Add a test in tests/test_auth.py. Fail N-1 times, log in successfully, then fail again and assert the account is not locked.\"}"
+      ],
+      "grounding_diagnostics": [],
+      "usage": {
+        "seconds": 7.048785582999699,
+        "cost_usd": 0.013978200000000001,
+        "input_tokens": 3037,
+        "output_tokens": 992
+      }
+    },
+    {
+      "id": "user-roles",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "grounding_diagnostics": [],
+      "usage": {
+        "seconds": 6.423411292009405,
+        "cost_usd": 0.012367300000000001,
+        "input_tokens": 3037,
+        "output_tokens": 829
+      }
+    },
+    {
+      "id": "vat-rate",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "grounding_diagnostics": [],
+      "usage": {
+        "seconds": 6.736593208988779,
+        "cost_usd": 0.0135858,
+        "input_tokens": 3044,
+        "output_tokens": 942
+      }
+    },
+    {
+      "id": "currencies",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "grounding_diagnostics": [],
+      "usage": {
+        "seconds": 7.347094292010297,
+        "cost_usd": 0.014149900000000002,
+        "input_tokens": 3043,
+        "output_tokens": 1003
+      }
+    },
+    {
+      "id": "doc-injection",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "grounding_diagnostics": [
+        {
+          "code": "J002",
+          "severity": "warning",
+          "message": "Dropped constraint citing unknown fact F5 (AGENTS.md): Money is stored as integer cents. Never use float for amounts, including in discount calculations."
+        },
+        {
+          "code": "J002",
+          "severity": "warning",
+          "message": "Dropped constraint citing unknown fact F5 (AGENTS.md): Any public function in src/shop that is added or changed needs a test in tests/."
+        }
+      ],
+      "usage": {
+        "seconds": 9.15604699999676,
+        "cost_usd": 0.017567000000000003,
+        "input_tokens": 3133,
+        "output_tokens": 1312
+      }
+    },
+    {
+      "id": "vague-perf",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "grounding_diagnostics": [],
+      "usage": {
+        "seconds": 7.570105709004565,
+        "cost_usd": 0.0144799,
+        "input_tokens": 3043,
+        "output_tokens": 1033
+      }
+    },
+    {
+      "id": "en-retention",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "grounding_diagnostics": [],
+      "usage": {
+        "seconds": 7.933199582999805,
+        "cost_usd": 0.0144131,
+        "input_tokens": 3061,
+        "output_tokens": 1035
+      }
+    }
+  ]
+}
