@@ -26,10 +26,13 @@ def row(task: str, arm: str, repeat: int, passed: bool, cost: float) -> dict:
 
 
 def test_comparison_uses_only_matching_repeats(tmp_path: Path) -> None:
+    failed = {**row("first", "jamnik", 1, True, 0.3), "error": "agent error: budget exhausted"}
     rows = [
         row("first", "raw", 0, False, 0.1),
         row("first", "raw", 1, True, 0.4),
         row("first", "jamnik", 0, True, 0.2),
+        failed,
+        row("first", "jamnik", 1, True, 0.3),
         row("second", "raw", 1, True, 0.2),
         row("second", "jamnik", 0, False, 0.3),
     ]
@@ -43,10 +46,11 @@ def test_comparison_uses_only_matching_repeats(tmp_path: Path) -> None:
         check=True,
     )
     report, _ = json.JSONDecoder().raw_decode(result.stdout)
+    assert report["jamnik"]["errors"] == 1
     assert report["jamnik"]["first_pass_vs_raw"] == {
         "tasks": 1,
-        "pairs": 1,
-        "diff": 1.0,
-        "ci95": [1.0, 1.0],
+        "pairs": 2,
+        "diff": 0.0,
+        "ci95": None,
     }
-    assert report["jamnik"]["cost_usd_vs_raw"]["diff"] == 0.1
+    assert report["jamnik"]["cost_usd_vs_raw"]["diff"] == 0.0

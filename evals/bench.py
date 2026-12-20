@@ -22,51 +22,34 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from functools import cache
+from hashlib import sha256
+from operator import itemgetter
 from pathlib import Path
 from statistics import mean
 from typing import Annotated, Any
 
 import typer
 
-from jamnik.backends import INNER_ENV, BackendError, make_backend
+from evals.quota import RateLimited, check_limit
+from jamnik.backends import INNER_ENV, BackendError, CodexCli, CodexTurn, read_codex_turn
 from jamnik.compiler import compile_task
 from jamnik.render import Target, render
 from jamnik.repo import scan
 
 ROOT = Path(__file__).parent / "outcome"
 RUNS = ROOT / "runs"
+PROJECT = ROOT.parents[1]
 HIDDEN_DIR = ".bench_hidden"
 ARMS = ("raw", "jamnik", "pstack", "jamnik+pstack")
-ALLOWED_TOOLS = "Read Edit Write Glob Grep TodoWrite Skill Agent"
-SANDBOX = json.dumps(
-    {
-        "sandbox": {
-            "enabled": True,
-            "autoAllowBashIfSandboxed": True,
-            "allowUnsandboxedCommands": False,
-            "filesystem": {"allowWrite": [str(Path.home() / d) for d in (".cache/uv", ".npm")]},
-        }
-    }
-)
+MODEL = "gpt-6.2-sol"
+PSTACK_SKILL = Path.home() / ".agents/skills/poteto-mode/SKILL.md"
 IGNORED_IN_DIFF = (".venv", "uv.lock", "__pycache__", ".pytest_cache", HIDDEN_DIR)
 AGENT_TIMEOUT_S = 900
-LIMIT_MARKERS = ("hit your", "rate limit", "usage limit", '"api_error_status":429')
-
-
-class RateLimited(Exception):
-    """The account is out of quota. The run stops and the job is not recorded."""
-
-
-def check_limit(text: str) -> None:
-    flat = text.lower().replace(" ", "")
-    if any(m.replace(" ", "") in flat for m in LIMIT_MARKERS):
-        raise RateLimited(text[-200:])
-
-
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 
 
@@ -93,8 +76,7 @@ class Result:
     interventions: int = 0
     agent_asked: bool = False
     compile_questions: int = 0
-    cost_usd: float = 0.0
-    compile_cost_usd: float = 0.0
+    cost_usd: float | None = None
     input_tokens: int = 0
     output_tokens: int = 0
     seconds: float = 0.0
@@ -109,15 +91,48 @@ class Result:
 
     @property
     def first_pass(self) -> bool:
-        return self.hidden_pass and self.regression_pass and self.interventions == 0
+        return (
+            self.error is None
+            and self.hidden_pass
+            and self.regression_pass
+            and self.interventions == 0
+        )
 
 
 def load_tasks() -> list[Task]:
     return [Task(**t) for t in json.loads((ROOT / "tasks.json").read_text())]
 
 
+def protocol_manifest(skill: str) -> dict[str, Any]:
+    sources = [
+        Path(__file__),
+        Path(__file__).with_name("quota.py"),
+        ROOT / "tasks.json",
+        PROJECT / "uv.lock",
+    ]
+    sources.extend((PROJECT / "src/jamnik").glob("*.py"))
+    for folder in ("repos", "hidden"):
+        root = ROOT / folder
+        sources.extend(
+            p
+            for p in root.rglob("*")
+            if p.is_file() and not set(p.relative_to(root).parts).intersection(IGNORED_IN_DIFF)
+        )
+    codex = subprocess.run(
+        ["codex", "--version"], capture_output=True, text=True, timeout=30, check=True
+    ).stdout.strip()
+    return {
+        "codex": codex,
+        "reasoning_effort": "medium",
+        "pstack_skill_sha256": sha256(skill.encode()).hexdigest() if skill else None,
+        "sources": {
+            str(p.relative_to(PROJECT)): sha256(p.read_bytes()).hexdigest() for p in sorted(sources)
+        },
+    }
+
+
 @cache
-def node_dir() -> str | None:
+def node_dir() -> str:
     """Node 24 from the `nodejs-wheel` package, so the TypeScript repo needs no system install."""
     out = subprocess.run(
         [
@@ -134,7 +149,9 @@ def node_dir() -> str | None:
         check=False,
     )
     path = out.stdout.strip()
-    return str(Path(path).parent) if out.returncode == 0 and path != "None" else None
+    if out.returncode or not path or path == "None":
+        raise RuntimeError(f"Could not resolve Node 24.19.0 with uvx: {out.stderr.strip()}")
+    return str(Path(path).parent)
 
 
 def is_node(repo: Path) -> bool:
@@ -146,8 +163,8 @@ def sh(
 ) -> subprocess.CompletedProcess[str]:
     env = {**os.environ, INNER_ENV: "1"}
     env.pop("VIRTUAL_ENV", None)
-    if is_node(cwd) and (node := node_dir()):
-        env["PATH"] = f"{node}{os.pathsep}{env['PATH']}"
+    if is_node(cwd):
+        env["PATH"] = f"{node_dir()}{os.pathsep}{env['PATH']}"
     return subprocess.run(
         args,
         cwd=cwd,
@@ -164,7 +181,6 @@ def prepare(task: Task, dest: Path) -> Path:
     shutil.copytree(
         ROOT / "repos" / task.repo, dest, ignore=shutil.ignore_patterns(*IGNORED_IN_DIFF)
     )
-    (dest / "CLAUDE.md").symlink_to("AGENTS.md")
     (dest / ".gitignore").write_text("\n".join(IGNORED_IN_DIFF) + "\n")
     sh(["git", "init", "-q"], dest, check=True)
     sh(["git", "add", "-A"], dest, check=True)
@@ -234,52 +250,43 @@ def diff_stats(workdir: Path, baseline: str) -> tuple[int, int]:
     return files, lines
 
 
-def run_agent(prompt: str, workdir: Path, model: str, resume: str | None = None) -> dict[str, Any]:
+def run_agent(prompt: str, workdir: Path, model: str) -> CodexTurn:
     args = [
-        "claude",
-        "-p",
-        "--output-format",
-        "json",
+        "codex",
+        "exec",
+        "--json",
+        "--ephemeral",
+        "--ignore-user-config",
         "--model",
         model,
-        "--permission-mode",
-        "dontAsk",
-        "--allowedTools",
-        ALLOWED_TOOLS,
-        "--strict-mcp-config",
-        "--settings",
-        SANDBOX,
-        "--max-budget-usd",
-        "3",
+        "--sandbox",
+        "workspace-write",
+        "-c",
+        'approval_policy="never"',
+        "-c",
+        'model_reasoning_effort="medium"',
+        "-",
     ]
-    if resume:
-        args += ["--resume", resume]
+    start = time.monotonic()
     out = sh(args, workdir, timeout=AGENT_TIMEOUT_S, stdin=prompt)
-    try:
-        envelope = json.loads(out.stdout)
-    except json.JSONDecodeError:
-        envelope = {"is_error": True, "result": (out.stdout + out.stderr)[-800:]}
-    if out.returncode:
-        envelope["is_error"] = True
-    if envelope.get("is_error") or envelope.get("api_error_status") == 429:
-        check_limit(json.dumps(envelope, separators=(",", ":")))
-    return envelope
+    turn = read_codex_turn(out.stdout, time.monotonic() - start)
+    if out.returncode or turn.error or turn.usage is None:
+        message = turn.error or (out.stderr or out.stdout).strip()[-800:] or "incomplete Codex turn"
+        check_limit(message)
+        return CodexTurn(turn.message, turn.usage, message)
+    return turn
 
 
-def absorb(result: Result, envelope: dict[str, Any]) -> None:
-    usage = envelope.get("usage") or {}
-    result.cost_usd += envelope.get("total_cost_usd") or 0.0
-    result.input_tokens += sum(
-        usage.get(k) or 0
-        for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
-    )
-    result.output_tokens += usage.get("output_tokens") or 0
-    result.turns += envelope.get("num_turns") or 0
-    result.final_message = str(envelope.get("result") or "")[-1500:]
+def absorb(result: Result, turn: CodexTurn) -> None:
+    if turn.usage:
+        result.input_tokens += turn.usage.input_tokens or 0
+        result.output_tokens += turn.usage.output_tokens or 0
+        result.turns += 1
+    result.final_message = turn.message[-1500:]
 
 
 def spec_prompt(task: Task, workdir: Path, compile_model: str, result: Result) -> str:
-    backend = make_backend("claude", compile_model)
+    backend = CodexCli(model=compile_model, reasoning_effort="medium")
     repo = scan(workdir)
     start = time.monotonic()
 
@@ -290,7 +297,6 @@ def spec_prompt(task: Task, workdir: Path, compile_model: str, result: Result) -
             check_limit(str(e))
             raise
         if compiled.usage:
-            result.compile_cost_usd += compiled.usage.cost_usd or 0.0
             result.input_tokens += compiled.usage.input_tokens or 0
             result.output_tokens += compiled.usage.output_tokens or 0
         return compiled
@@ -307,10 +313,12 @@ def spec_prompt(task: Task, workdir: Path, compile_model: str, result: Result) -
     result.extra["risk"] = compiled.spec.risk
     result.extra["diagnostics"] = [d.code for d in compiled.spec.diagnostics]
     result.extra["cited_docs"] = [f.source for f in compiled.spec.facts if f.id.startswith("D")]
-    return render(compiled.spec, Target.CLAUDE)
+    return render(compiled.spec, Target.CODEX)
 
 
-def execute(task: Task, arm: str, repeat: int, model: str, compile_model: str) -> Result:
+def execute(
+    task: Task, arm: str, repeat: int, model: str, compile_model: str, skill: str
+) -> Result:
     result = Result(
         task=task.id,
         arm=arm,
@@ -327,18 +335,25 @@ def execute(task: Task, arm: str, repeat: int, model: str, compile_model: str) -
             text = (
                 spec_prompt(task, workdir, compile_model, result) if "jamnik" in arm else task.raw
             )
-            prompt = f"/poteto-mode {text}" if "pstack" in arm else text
+            prompt = (
+                "Work only on this synthetic fixture. Leave edits in the working tree. "
+                "Do not delegate, publish, or use the network.\n\n"
+            )
+            if "pstack" in arm:
+                prompt += f"Apply these poteto-mode skill instructions within those limits.\n\n{skill}\n\n"
+            prompt += text
             result.prompt_chars = len(prompt)
-            envelope = run_agent(prompt, workdir, model)
-            absorb(result, envelope)
+            turn = run_agent(prompt, workdir, model)
+            absorb(result, turn)
             files, _ = diff_stats(workdir, baseline)
-            if files == 0 and envelope.get("session_id") and not envelope.get("is_error"):
+            if files == 0 and turn.error is None:
                 result.agent_asked = True
                 result.interventions += 1
-                envelope = run_agent(task.clarify, workdir, model, resume=envelope["session_id"])
-                absorb(result, envelope)
-            if envelope.get("is_error"):
-                result.error = f"agent error: {result.final_message[-300:]}"
+                answer = f"{prompt}\n\nUser clarification: {task.clarify}"
+                turn = run_agent(answer, workdir, model)
+                absorb(result, turn)
+            if turn.error:
+                result.error = f"agent error: {turn.error[-300:]}"
             result.files_changed, result.lines_changed = diff_stats(workdir, baseline)
             result.extra["diff"] = sh(["git", "diff", "--cached", baseline], workdir).stdout[-6000:]
             result.hidden_pass, result.regression_pass, tail = grade(task, workdir)
@@ -347,7 +362,6 @@ def execute(task: Task, arm: str, repeat: int, model: str, compile_model: str) -
             raise
         except Exception as e:
             result.error = f"{type(e).__name__}: {e}"[:500]
-    result.cost_usd += result.compile_cost_usd
     result.seconds = time.monotonic() - start
     return result
 
@@ -356,6 +370,7 @@ def execute(task: Task, arm: str, repeat: int, model: str, compile_model: str) -
 def validate() -> None:
     """Hidden tests must fail on the untouched repo and pass on the reference solution."""
     bad = 0
+    node_dir()
     for task in load_tasks():
         with tempfile.TemporaryDirectory() as tmp:
             base = prepare(task, Path(tmp) / "base")
@@ -378,8 +393,8 @@ def run(
     arms: Annotated[str, typer.Option(help="Comma-separated arms")] = ",".join(ARMS),
     repeats: int = 1,
     workers: int = 4,
-    model: Annotated[str, typer.Option(help="Executor model")] = "sonnet",
-    compile_model: str = "sonnet",
+    model: Annotated[str, typer.Option(help="Codex executor model")] = MODEL,
+    compile_model: str = MODEL,
     split: Annotated[str | None, typer.Option(help="Only tasks in this split")] = None,
     tasks: Annotated[str | None, typer.Option(help="Comma-separated task ids")] = None,
     out: Annotated[Path | None, typer.Option(help="JSONL to append to (resumes)")] = None,
@@ -389,6 +404,11 @@ def run(
     unknown = set(chosen) - set(ARMS)
     if unknown:
         raise typer.BadParameter(f"unknown arms {unknown}")
+    skill = ""
+    if any("pstack" in arm for arm in chosen):
+        if not PSTACK_SKILL.is_file():
+            raise typer.BadParameter(f"pstack arms require the skill at {PSTACK_SKILL}")
+        skill = PSTACK_SKILL.read_text()
     if repeats < 1 or workers < 1:
         raise typer.BadParameter("repeats and workers must be positive")
     task_ids = {t.strip() for t in tasks.split(",")} if tasks else None
@@ -402,8 +422,28 @@ def run(
     ]
     if not selected:
         raise typer.BadParameter("no tasks match the requested split and task ids")
+    if any(is_node(ROOT / "repos" / task.repo) for task in selected):
+        node_dir()
     RUNS.mkdir(parents=True, exist_ok=True)
     path = out or RUNS / f"bench-{datetime.now(UTC):%Y%m%dT%H%M%SZ}.jsonl"
+    manifest_path = path.with_suffix(".manifest.json")
+    manifest = {
+        **protocol_manifest(skill),
+        "tasks": [t.id for t in selected],
+        "arms": chosen,
+        "model": model,
+        "compile_model": compile_model,
+        "repeats": repeats,
+        "workers": workers,
+    }
+    if manifest_path.exists():
+        if json.loads(manifest_path.read_text()) != manifest:
+            raise typer.BadParameter("protocol changed; use a new output file", param_hint="--out")
+    elif path.exists() and path.stat().st_size:
+        raise typer.BadParameter("run has no protocol manifest", param_hint="--out")
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
     done = set()
     if path.exists():
         for line in path.read_text().splitlines():
@@ -412,8 +452,6 @@ def run(
                 raise typer.BadParameter(
                     "existing rows use different or unknown models", param_hint="--out"
                 )
-            if r["error"]:
-                continue
             done.add((r["task"], r["arm"], r["repeat"]))
     rng = random.Random(0)
     jobs = []
@@ -433,7 +471,7 @@ def run(
         if stop.is_set():
             return
         try:
-            r = execute(t, a, i, model, compile_model)
+            r = execute(t, a, i, model, compile_model, skill)
         except RateLimited as e:
             stop.set()
             typer.echo(f"{t.id:28} {a:14} #{i} rate limited, stopping: {e}")
@@ -442,7 +480,7 @@ def run(
             f.write(json.dumps({**asdict(r), "first_pass": r.first_pass}) + "\n")
         typer.echo(
             f"{t.id:28} {a:14} #{i} hidden={r.hidden_pass} suite={r.regression_pass} "
-            f"int={r.interventions} ${r.cost_usd:.3f} {r.seconds:.0f}s"
+            f"int={r.interventions} tokens={r.input_tokens + r.output_tokens} {r.seconds:.0f}s"
             + (f" ERR {r.error}" if r.error else "")
         )
 
@@ -464,52 +502,81 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for arm in arms:
         rs = [r for r in rows if r["arm"] == arm]
+        costs = [r["cost_usd"] for r in rs if r["cost_usd"] is not None]
         out[arm] = {
             "runs": len(rs),
+            "errors": sum(bool(r["error"]) for r in rs),
             "hidden_pass": round(mean(r["hidden_pass"] for r in rs), 3),
             "first_pass": round(mean(r["first_pass"] for r in rs), 3),
             "regression_free": round(mean(r["regression_pass"] for r in rs), 3),
             "interventions": round(mean(r["interventions"] for r in rs), 3),
-            "cost_usd": round(mean(r["cost_usd"] for r in rs), 4),
+            "cost_usd": round(mean(costs), 4) if len(costs) == len(rs) else None,
             "tokens": round(mean(r["input_tokens"] + r["output_tokens"] for r in rs)),
             "seconds": round(mean(r["seconds"] for r in rs), 1),
             "lines_changed": round(mean(r["lines_changed"] for r in rs), 1),
         }
     indexed = {arm: {(r["task"], r["repeat"]): r for r in rows if r["arm"] == arm} for arm in arms}
     for arm in arms:
-        for baseline in ("raw", "pstack"):
+        baselines = ("raw", "pstack", "jamnik") if arm == "jamnik+pstack" else ("raw", "pstack")
+        for baseline in baselines:
             if arm == baseline or baseline not in indexed or arm == "raw":
                 continue
             left, right = indexed[arm], indexed[baseline]
             pairs = sorted(left.keys() & right.keys())
             if not pairs:
                 continue
-            for key in ("hidden_pass", "first_pass", "cost_usd"):
+            metrics: dict[str, Callable[[dict[str, Any]], float | None]] = {
+                key: itemgetter(key)
+                for key in (
+                    "hidden_pass",
+                    "first_pass",
+                    "regression_pass",
+                    "interventions",
+                    "cost_usd",
+                    "seconds",
+                )
+            }
+            metrics["tokens"] = lambda row: row["input_tokens"] + row["output_tokens"]
+            for key, value in metrics.items():
                 differences: dict[str, list[float]] = {}
                 for task, repeat in pairs:
-                    diff = left[task, repeat][key] - right[task, repeat][key]
-                    differences.setdefault(task, []).append(float(diff))
+                    a, b = value(left[task, repeat]), value(right[task, repeat])
+                    if a is not None and b is not None:
+                        differences.setdefault(task, []).append(float(a - b))
+                if not differences:
+                    continue
                 d, lo, hi = bootstrap_diff([mean(values) for values in differences.values()])
                 out[arm][f"{key}_vs_{baseline}"] = {
                     "tasks": len(differences),
-                    "pairs": len(pairs),
+                    "pairs": sum(map(len, differences.values())),
                     "diff": round(d, 4),
-                    "ci95": [round(lo, 4), round(hi, 4)],
+                    "ci95": [round(lo, 4), round(hi, 4)] if len(differences) > 1 else None,
                 }
     return out
 
 
 @app.command()
-def report(path: Path, split: Annotated[str | None, typer.Option()] = None) -> None:
-    """Summarize a run: per-arm rates and paired bootstrap differences against raw."""
-    rows = [json.loads(line) for line in path.read_text().splitlines()]
-    if split:
-        rows = [r for r in rows if r["split"] == split]
-    errors = [r for r in rows if r["error"]]
-    for r in errors:
-        typer.echo(f"excluded {r['task']} {r['arm']} #{r['repeat']}: {r['error'][:160]}")
-    rows = list({(r["task"], r["arm"], r["repeat"]): r for r in rows if not r["error"]}.values())
-    if len({(r.get("model"), r.get("compile_model")) for r in rows}) > 1:
+def report(
+    path: Path,
+    split: Annotated[str | None, typer.Option()] = None,
+    expected_repeats: Annotated[int | None, typer.Option(min=1)] = None,
+) -> None:
+    """Summarize outcomes and pair equal task and repeat IDs between arms."""
+    trials = {}
+    configs = set()
+    for line in path.read_text().splitlines():
+        r = json.loads(line)
+        if split and r["split"] != split:
+            continue
+        configs.add((r.get("model"), r.get("compile_model")))
+        if r["error"]:
+            typer.echo(
+                f"failed {r['task']} {r['arm']} #{r['repeat']}: {r['error'][:160]}", err=True
+            )
+            r["first_pass"] = False
+        trials.setdefault((r["task"], r["arm"], r["repeat"]), r)
+    rows = list(trials.values())
+    if len(configs) > 1:
         raise typer.BadParameter("report input mixes model configurations", param_hint="path")
     typer.echo(json.dumps(summarize(rows), indent=2))
     tasks = sorted({r["task"] for r in rows})
@@ -522,6 +589,25 @@ def report(path: Path, split: Annotated[str | None, typer.Option()] = None) -> N
             rs = [r["hidden_pass"] for r in rows if r["task"] == t and r["arm"] == a]
             cells.append(f"{(sum(rs) / len(rs)) if rs else float('nan'):>14.2f}")
         typer.echo(f"{t:28} " + " ".join(cells))
+    if expected_repeats is not None:
+        expected = {
+            (task.id, arm, repeat)
+            for task in load_tasks()
+            if split is None or task.split == split
+            for arm in ARMS
+            for repeat in range(expected_repeats)
+        }
+        missing = expected - trials.keys()
+        unexpected = trials.keys() - expected
+        typer.echo(
+            f"Coverage: {len(expected & trials.keys())}/{len(expected)} planned trials recorded."
+        )
+        if missing or unexpected or not expected:
+            typer.echo(
+                f"Incomplete protocol: {len(missing)} missing, {len(unexpected)} unexpected.",
+                err=True,
+            )
+            raise typer.Exit(2)
 
 
 if __name__ == "__main__":

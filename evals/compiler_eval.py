@@ -1,6 +1,6 @@
 """Score the prompt compiler on labeled requests against the shop fixture.
 
-    uv run python -m evals.compiler_eval --backend claude --model sonnet
+    uv run python -m evals.compiler_eval --backend codex --model gpt-6.2-sol
 
 Every metric is computed from the TaskSpec, never from model self-report. Results go to
 evals/results/ as JSON so runs can be compared.
@@ -17,11 +17,13 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Event
 from typing import Annotated, Any
 
 import typer
 
-from jamnik.backends import Backend, BackendError, make_backend
+from evals.quota import rate_limited
+from jamnik.backends import Backend, BackendError, CodexCli, make_backend
 from jamnik.compiler import compile_task
 from jamnik.ir import Answered, Stated
 from jamnik.render import Target, estimate_tokens, render
@@ -97,7 +99,7 @@ def score(case: dict[str, Any], repo: Repo, backend: Backend | None) -> Score:
         demoted=sum(d.code in ("J001", "J008") for d in spec.diagnostics),
         tokens=estimate_tokens(render(spec, Target.CLAUDE)),
         seconds=compiled.usage.seconds if compiled.usage else time.monotonic() - start,
-        cost_usd=compiled.usage.cost_usd if compiled.usage else None,
+        cost_usd=compiled.usage.cost_usd if compiled.usage else (0.0 if backend is None else None),
     )
 
 
@@ -124,7 +126,11 @@ def summarize(scores: list[Score]) -> dict[str, Any]:
         "demoted_share": round(sum(s.demoted for s in ok) / proposed, 3) if proposed else None,
         "tokens_mean": mean([float(s.tokens) for s in ok]),
         "seconds_mean": mean([s.seconds for s in ok]),
-        "cost_usd_total": round(sum(s.cost_usd or 0 for s in ok), 4),
+        "cost_usd_total": (
+            round(sum(s.cost_usd or 0 for s in ok), 4)
+            if ok and all(s.cost_usd is not None for s in ok)
+            else None
+        ),
     }
 
 
@@ -145,21 +151,54 @@ def aggregate(runs: list[dict[str, Any]]) -> dict[str, Any]:
 def main(
     backend: Annotated[str, typer.Option("--backend", "-b")] = "offline",
     model: Annotated[str | None, typer.Option("--model", "-m")] = None,
-    repeats: Annotated[int, typer.Option("--repeats", "-n", help="Runs of the whole set")] = 1,
-    workers: int = 4,
-    out: Annotated[Path | None, typer.Option(help="Write results JSON here")] = None,
+    repeats: Annotated[
+        int, typer.Option("--repeats", "-n", min=1, help="Runs of the whole set")
+    ] = 1,
+    workers: Annotated[int, typer.Option(min=1)] = 4,
+    out: Annotated[Path | None, typer.Option(help="Write or resume this results file")] = None,
 ) -> None:
     cases: list[dict[str, Any]] = json.loads((ROOT / "compiler" / "cases.json").read_text())
+    settings = {"backend": backend, "model": model, "repeats": repeats}
+    seen: dict[tuple[int, str], Score] = {}
+    if out and out.exists():
+        existing = json.loads(out.read_text())
+        if any(existing.get(k) != v for k, v in settings.items()):
+            raise typer.BadParameter(
+                "results use a different backend, model, or repeat count", param_hint="--out"
+            )
+        for i, repeat in enumerate(existing["runs"]):
+            for record in repeat["cases"]:
+                if not record["error"]:
+                    row = Score(**record)
+                    seen[i, row.id] = row
+    stopped = Event()
     with tempfile.TemporaryDirectory() as tmp:
         repo = fixture_repo(Path(tmp) / "shop")
-        engine = make_backend(backend, model)
-        jobs = [c for _ in range(repeats) for c in cases]
+        engine = (
+            CodexCli(model=model, reasoning_effort="medium")
+            if backend == "codex"
+            else make_backend(backend, model)
+        )
+        jobs = [(i, c) for i in range(repeats) for c in cases if (i, c["id"]) not in seen]
+
+        def evaluate(job: tuple[int, dict[str, Any]]) -> tuple[int, Score] | None:
+            if stopped.is_set():
+                return None
+            i, case = job
+            row = score(case, repo, engine)
+            if row.error and rate_limited(row.error):
+                stopped.set()
+            return i, row
+
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            flat = list(pool.map(lambda c: score(c, repo, engine), jobs))
-    runs = [flat[i * len(cases) : (i + 1) * len(cases)] for i in range(repeats)]
+            for result in pool.map(evaluate, jobs):
+                if result is not None:
+                    i, row = result
+                    seen[i, row.id] = row
+    runs = [[seen[i, c["id"]] for c in cases if (i, c["id"]) in seen] for i in range(repeats)]
     summaries = [summarize(r) for r in runs]
-    for i, case in enumerate(cases):
-        mine = [r[i] for r in runs]
+    for case in cases:
+        mine = [seen[i, case["id"]] for i in range(repeats) if (i, case["id"]) in seen]
         typer.echo(
             f"{case['id']:16} kind={','.join(sorted({str(s.kind) for s in mine}))} "
             f"(label {case['kind'] or 'none'}) "
@@ -168,9 +207,9 @@ def main(
             + "".join(f" ERROR {s.error}" for s in mine if s.error)
         )
     result = {
-        "backend": backend,
-        "model": model,
-        "repeats": repeats,
+        **settings,
+        "complete": sum(not row.error for run in runs for row in run),
+        "planned": len(cases) * repeats,
         "summary": aggregate(summaries),
         "runs": [
             {"summary": summ, "cases": [asdict(s) for s in run]}
@@ -184,6 +223,8 @@ def main(
     )
     path.write_text(json.dumps(result, indent=2))
     typer.echo(f"wrote {path}")
+    if result["complete"] != result["planned"]:
+        raise typer.Exit(2)
 
 
 if __name__ == "__main__":

@@ -32,6 +32,44 @@ class Usage:
     output_tokens: int | None = None
 
 
+@dataclass(frozen=True)
+class CodexTurn:
+    message: str
+    usage: Usage | None
+    error: str | None
+
+
+def read_codex_turn(stdout: str, seconds: float) -> CodexTurn:
+    message, error = "", None
+    usage = None
+    for line in stdout.splitlines():
+        try:
+            event: dict[str, Any] = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        match event.get("type"):
+            case "item.completed":
+                item = event.get("item", {})
+                if item.get("type") == "agent_message":
+                    message = str(item.get("text") or "")
+            case "turn.completed":
+                error = None
+                counts: dict[str, Any] = event.get("usage") or {}
+                usage = Usage(
+                    seconds=seconds,
+                    input_tokens=counts.get("input_tokens"),
+                    output_tokens=counts.get("output_tokens"),
+                )
+            case "turn.failed":
+                failure: dict[str, Any] = event.get("error") or {}
+                error = str(failure.get("message") or "Codex turn failed")
+            case "error":
+                error = str(event.get("message") or "Codex error")
+            case _:
+                pass
+    return CodexTurn(message, usage, error)
+
+
 class Backend(Protocol):
     @property
     def name(self) -> str: ...
@@ -61,7 +99,8 @@ def _run(cmd: list[str], stdin: str, cwd: str) -> str:
     except subprocess.TimeoutExpired as e:
         raise BackendError(f"`{cmd[0]}` timed out after {TIMEOUT_S}s") from e
     if out.returncode != 0:
-        raise BackendError(f"`{cmd[0]}` exited {out.returncode}: {_failure_reason(out)}")
+        reason = read_codex_turn(out.stdout, 0).error if cmd[0] == "codex" else None
+        raise BackendError(f"`{cmd[0]}` exited {out.returncode}: {reason or _failure_reason(out)}")
     return out.stdout
 
 
@@ -125,6 +164,7 @@ class ClaudeCli:
 class CodexCli:
     model: str | None = None
     name: str = "codex"
+    reasoning_effort: str | None = None
 
     def complete(
         self, system: str, prompt: str, schema: dict[str, Any]
@@ -140,6 +180,8 @@ class CodexCli:
                 "--skip-git-repo-check",
                 "--sandbox",
                 "read-only",
+                "--ephemeral",
+                "--json",
                 "--output-schema",
                 str(schema_path),
                 "-o",
@@ -148,13 +190,16 @@ class CodexCli:
             ]
             if self.model:
                 cmd[2:2] = ["--model", self.model]
-            _run(cmd, f"{system}\n\n{prompt}", cwd)
+            if self.reasoning_effort:
+                cmd[2:2] = ["-c", f"model_reasoning_effort={json.dumps(self.reasoning_effort)}"]
+            stdout = _run(cmd, f"{system}\n\n{prompt}", cwd)
             text = out_path.read_text() if out_path.exists() else ""
         try:
             data, _ = json.JSONDecoder().raw_decode(text.strip())
         except json.JSONDecodeError as e:
             raise BackendError(f"codex returned non-JSON output: {text[:300]}") from e
-        return data, Usage(seconds=time.monotonic() - start)
+        seconds = time.monotonic() - start
+        return data, read_codex_turn(stdout, seconds).usage or Usage(seconds=seconds)
 
 
 BACKENDS = {"claude": ClaudeCli, "codex": CodexCli}

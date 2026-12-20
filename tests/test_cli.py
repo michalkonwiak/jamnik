@@ -7,7 +7,7 @@ import pytest
 from typer.testing import CliRunner
 
 from jamnik import cli, store
-from jamnik.backends import BackendError, ClaudeCli
+from jamnik.backends import BackendError, ClaudeCli, CodexCli
 from jamnik.hook import respond
 
 runner = CliRunner()
@@ -116,3 +116,29 @@ def test_claude_failure_reports_the_reason_not_the_raw_envelope(
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
     with pytest.raises(BackendError, match=r"exited 1: You've hit your weekly limit$"):
         ClaudeCli().complete("sys", "prompt", {"type": "object"})
+
+
+def test_codex_backend_reports_tokens_without_counting_cached_input_twice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = tmp_path / "codex"
+    response = {
+        "type": "turn.completed",
+        "usage": {"input_tokens": 15, "cached_input_tokens": 9, "output_tokens": 3},
+    }
+    fake.write_text(
+        "#!/bin/sh\n"
+        'while [ "$#" -gt 0 ]; do\n'
+        '  if [ "$1" = -o ]; then shift; printf \'%s\' \'{"ok":true}\' > "$1"; fi\n'
+        "  shift\n"
+        "done\n"
+        "cat > /dev/null\n"
+        f"printf '%s\\n' '{json.dumps(response)}'\n"
+    )
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+
+    data, usage = CodexCli(model="gpt-6.2-sol").complete("sys", "prompt", {"type": "object"})
+
+    assert data == {"ok": True}
+    assert (usage.cost_usd, usage.input_tokens, usage.output_tokens) == (None, 15, 3)

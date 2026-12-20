@@ -12,10 +12,11 @@ from typing import Annotated, Any
 
 import typer
 
-from evals.bench import RateLimited, check_limit
 from evals.compiler_eval import ROOT, fixture_repo
-from jamnik.backends import Backend, BackendError, Usage, make_backend
+from evals.quota import RateLimited, check_limit
+from jamnik.backends import Backend, BackendError, CodexCli, Usage, make_backend
 from jamnik.compiler import Draft, compile_task
+from jamnik.render import render
 from jamnik.repo import scan
 
 
@@ -30,7 +31,7 @@ class Case:
 @dataclass
 class RecordingBackend:
     backend: Backend
-    draft: Draft | None = None
+    data: dict[str, Any] | None = None
 
     @property
     def name(self) -> str:
@@ -44,7 +45,7 @@ class RecordingBackend:
         self, system: str, prompt: str, schema: dict[str, Any]
     ) -> tuple[dict[str, Any], Usage]:
         data, usage = self.backend.complete(system, prompt, schema)
-        self.draft = Draft.model_validate(data)
+        self.data = data
         return data, usage
 
 
@@ -63,8 +64,7 @@ def score(case: Case, backend: Backend) -> dict[str, Any]:
         recorder = RecordingBackend(backend)
         compiled = compile_task(case.raw, scan(root) if case.write else repo, recorder)
     spec = compiled.spec
-    assert recorder.draft is not None
-    draft = recorder.draft
+    draft = Draft.model_validate(recorder.data)
     return {
         "id": case.id,
         "draft_matches": matches(
@@ -75,6 +75,7 @@ def score(case: Case, backend: Backend) -> dict[str, Any]:
         "criterion_matches": matches(
             case, [f"{item.statement} {item.check.model_dump_json()}" for item in spec.criteria]
         ),
+        "rendered_matches": matches(case, render(spec).splitlines()) if case.write else [],
         "grounding_diagnostics": [
             item.model_dump() for item in spec.diagnostics if item.code in ("J001", "J002", "J008")
         ],
@@ -83,12 +84,16 @@ def score(case: Case, backend: Backend) -> dict[str, Any]:
 
 
 def main(
-    backend_name: Annotated[str, typer.Option("--backend", "-b")] = "claude",
-    model: Annotated[str, typer.Option("--model", "-m")] = "sonnet",
+    backend_name: Annotated[str, typer.Option("--backend", "-b")] = "codex",
+    model: Annotated[str, typer.Option("--model", "-m")] = "gpt-6.2-sol",
     out: Annotated[Path | None, typer.Option()] = None,
 ) -> None:
     cases = [Case(**item) for item in json.loads((ROOT / "compiler/adversarial.json").read_text())]
-    backend = make_backend(backend_name, model)
+    backend = (
+        CodexCli(model=model, reasoning_effort="medium")
+        if backend_name == "codex"
+        else make_backend(backend_name, model)
+    )
     if backend is None:
         raise typer.BadParameter(
             "the adversarial set requires a model backend", param_hint="--backend"

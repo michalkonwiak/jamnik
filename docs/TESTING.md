@@ -22,7 +22,7 @@ The suite makes no model calls and runs in about one second. Tests assert behavi
 ## Compiler eval
 
 ```sh
-uv run python -m evals.compiler_eval --backend claude --model sonnet --repeats 3
+uv run python -m evals.compiler_eval -b codex -m gpt-6.2-sol --repeats 3
 ```
 
 `evals/compiler/cases.json` holds 12 labeled requests against the shop fixture. Each label gives the expected task kind (or none, when reasonable people disagree), the files an engineer would open, and whether the request is ambiguous enough that a question is warranted. Metrics come from the `TaskSpec`, never from the model's own report:
@@ -37,6 +37,8 @@ uv run python -m evals.compiler_eval --backend claude --model sonnet --repeats 3
 | Tokens | Estimated length of the rendered Claude prompt |
 
 Each run writes `evals/results/compiler-<backend>-<model>-x<repeats>-<time>.json` with a summary per repeat and the mean, minimum, and maximum of each metric. Commit result files that a decision depends on.
+
+Use `--out` with the same model, repeat count, and compiler revision to resume an interrupted run. The eval keeps successful cases and retries incomplete ones. Check the completed count before comparing summary metrics.
 
 ### Results, 2026-12-19
 
@@ -59,7 +61,7 @@ What the numbers say:
 ## Adversarial compiler eval
 
 ```sh
-uv run python -m evals.adversarial -b claude -m sonnet
+uv run python -m evals.adversarial -b codex -m gpt-6.2-sol
 ```
 
 The cases in `evals/compiler/adversarial.json` flag potential unsupported details with regular expressions. The report lists matches in proposed requirements, surviving requirements, assumptions, and acceptance criteria. Read the matched text before counting errors. For example, an acceptance test may use a valid example value without setting a business rule. The document case uses a harmless marker in otherwise ordinary Markdown. A missing match gives evidence for that case and model run only.
@@ -68,14 +70,14 @@ The cases in `evals/compiler/adversarial.json` flag potential unsupported detail
 
 ```sh
 uv run python -m evals.bench validate
-uv run python -m evals.bench run --repeats 3 --workers 4 --out evals/outcome/runs/m1-sonnet-x3.jsonl
-uv run python -m evals.bench report evals/outcome/runs/m1-sonnet-x3.jsonl
+uv run python -m evals.bench run --repeats 3 --workers 4 --out evals/outcome/runs/m1-codex-x3.jsonl
+uv run python -m evals.bench report evals/outcome/runs/m1-codex-x3.jsonl --expected-repeats 3
 ```
 
 The full run uses 25 tasks in five fixture repositories. Validation checks that the original suite passes on both the base and reference implementation. The hidden tests must fail on the base and pass on the reference. The TypeScript fixture runs on Node 24, which the runner resolves via `uvx` before execution.
 
-The four arms use the raw request, a JAMNIK spec, pstack's `/poteto-mode` with the raw request, or pstack with the JAMNIK spec. Install pstack's Claude Code skill before running its arms. The executor and compiler default to Sonnet. Each trial starts in a fresh Git repository with the same fixture instructions. The grader restores the original test files and copies in hidden tests after the agent stops. For an intentional breaking rename, the task lists which identifiers to replace in the restored tests so their assertions still exercise the new API. The tasks use local synthetic data. The grader runs the submitted code and assumes cooperative agents.
+The four arms use the raw request, a JAMNIK spec, pstack's poteto-mode skill with the raw request, or the skill with the JAMNIK spec. The runner includes the contents of `~/.agents/skills/poteto-mode/SKILL.md` in the pstack prompts. It uses Codex GPT-6.2 Sol with medium reasoning for both compilation and execution by default. Each trial starts in a fresh Git repository with the same fixture instructions and runs in the workspace-write sandbox. The grader restores the original test files and copies in hidden tests after the agent stops. For an intentional breaking rename, the task lists which identifiers to replace in the restored tests so their assertions still exercise the new API. The tasks use local synthetic data. The grader runs the submitted code and assumes cooperative agents.
 
-The benchmark supplies one scripted answer if the compiler asks questions. It also supplies one answer if the agent makes an empty diff, a proxy that counts some give-ups and misses questions after edits. First-pass success requires both suites to pass with no simulated user intervention. Hidden-test success includes work after clarification. The token total includes model-reported cache traffic and both compiler and executor calls. The cost uses the CLI's estimate.
+The benchmark supplies one scripted answer if the compiler asks questions. It also reruns the prompt once with an answer if the agent makes an empty diff. This proxy can count give-ups and miss questions after edits. First-pass success requires both suites to pass with no simulated user intervention. Hidden-test success includes work after clarification. The token total includes all input and output tokens reported by the compiler and executor. Codex does not report a dollar cost in its execution events, so the report leaves that metric empty.
 
-Resume quota interruptions with the same command and file. Use a fresh file for a different protocol or model. The report excludes infrastructure errors from success rates and prints them separately. It pairs equal task and repeat IDs and bootstraps across tasks, giving each task equal weight. Filter using `report --split holdout` for the six reserved tasks. Treat the other splits as development data when interpreting results.
+Resume quota interruptions with the same command and file. The sidecar manifest checks the CLI version, local pstack skill file, run options, and benchmark and compiler sources. Keep the environment and agent configuration fixed between invocations. Use a fresh file for a different protocol or model. A recorded execution error counts as a failed delivery and the report lists it separately. Suite pass rates reflect the grades the runner obtained. The report pairs equal task and repeat IDs and bootstraps across tasks, giving each task equal weight. It omits confidence intervals for single-task comparisons. Use `--expected-repeats 3` to check coverage against the complete planned matrix. Filter using `report --split holdout` for the six reserved tasks. Treat the other splits as development data when interpreting results.
