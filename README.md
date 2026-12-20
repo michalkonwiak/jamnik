@@ -20,7 +20,7 @@ uv tool install .
 Compile a request and print the spec:
 
 ```sh
-jamnik compile "rabaty się źle liczą przy 33%, popraw"
+jamnik compile -b codex -m gpt-6.2-sol "rabaty się źle liczą przy 33%, popraw"
 ```
 
 If the request is ambiguous in a way that matters, JAMNIK asks first and folds your answers into the spec. Add `--json` for the typed spec, `--copy` to put the prompt on the clipboard, or `-t claude` for XML-tagged output.
@@ -28,7 +28,7 @@ If the request is ambiguous in a way that matters, JAMNIK asks first and folds y
 Compile, review the spec, then start an agent session with it:
 
 ```sh
-jamnik run "dodaj darmową dostawę dla większych zamówień" --agent claude
+jamnik run -b codex -m gpt-6.2-sol --agent codex "dodaj darmową dostawę dla większych zamówień"
 ```
 
 Compile every prompt you type in Claude Code:
@@ -65,7 +65,7 @@ On 12 labeled requests (8 Polish, 4 English) against the fixture repository, `uv
 | claude haiku (3 runs) | 0.96 | 1.00 | 0.78 | 0.78 | 1004 | $0.0015 |
 | claude sonnet (3 runs, default) | 1.00 | 1.00 | 1.00 | 0.67 | 790 | $0.013 |
 
-Twelve cases is a smoke test, not a benchmark. One case moves question recall by 17 points. [docs/TESTING.md](docs/TESTING.md) has the ranges and what they mean. Whether compiled specs make agents ship better code is the open question that milestone M1 in [docs/ROADMAP.md](docs/ROADMAP.md) measures.
+One case moves question recall by 17 points. [docs/TESTING.md](docs/TESTING.md) has the ranges and the commands to repeat the checks. The [outcome benchmark report](docs/OUTCOME-BENCHMARK.md) compares raw prompts, JAMNIK, and pstack on hidden tests and records the partial run.
 
 ## Docs
 
