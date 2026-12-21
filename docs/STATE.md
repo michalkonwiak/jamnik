@@ -8,6 +8,11 @@ Start a session here. Update this file after each finished stage. Rules for mode
 - **Business context: done.** Doc sections (`docs/*.md`, ADRs, README) reach the compiler as citable facts `D1`, `D2`, .... Numbers in a doc-backed rule must come from the cited section. Fact citations may carry their source (`F5 (AGENTS.md)`).
 - **M1, outcome benchmark: tooling done, full run deferred.** `evals/bench.py` runs 4 arms (raw, jamnik, pstack, jamnik+pstack) on 25 validated tasks in 5 fixture repos. Partial results are in [OUTCOME-BENCHMARK.md](OUTCOME-BENCHMARK.md). The full run waits for the owner's approval and call budget.
 - **Resource policy: in force.** `evals/quota.py` gates model-backed evals on `JAMNIK_LLM_BUDGET` and refuses more than one worker.
+- **M2, verification and evidence: done, one model check pending.**
+  - `jamnik verify` runs the repository's own Definition of Done commands and known criterion commands, gives each check a confirmed, refuted, or inconclusive verdict, and stores an evidence bundle (`src/jamnik/verify.py`).
+  - `jamnik mcp` serves `compile` (offline by default) and `verify` over stdio (`src/jamnik/mcp_server.py`).
+  - Compile cost: the Codex compile no longer loads the user's plugins and MCP servers, and the repository map summarizes large trees by directory. Offline, `evals/prompt_size.py` shows the compile prompt on this repository at 7.2k estimated tokens, down from 8.2k. Fixture prompts are unchanged.
+  - Fixed: `git status` parsing cut the first changed path (`.gitignore` became `gitignore`).
 
 ## What the measurements say
 
@@ -24,9 +29,9 @@ Start a session here. Update this file after each finished stage. Rules for mode
 
 ## Next tasks
 
-1. **Compile cost (M2, first):** measure the compile prompt size offline per fixture and request, then size the repository map and doc budget to the repository instead of fixed 24k and 8k character budgets. Verify with the offline eval and tests. A model check needs a budget of a few calls.
-2. **`jamnik verify` (M2):** read the last `TaskSpec` for the repo, run its known commands and Definition of Done checks, and store an evidence bundle (command, exit code, output tail, diff hash, time). Give each acceptance criterion a verdict: confirmed, refuted, or inconclusive. Deterministic, no model.
-3. **MCP server (M2):** expose `compile` and `verify`.
+1. **Model check of the compile-cost changes (needs a budget of 2 Codex calls):** compile one benchmark request before and after `7df40fe` and compare input tokens and seconds. It shows how much of a Codex compile was the user's config.
+2. **M3, execute and review loop:** `jamnik run --headless` in a worktree, then `verify`, then a reviewer with fresh context on refuted criteria, within a cost cap. Checkpoints in SQLite and OpenTelemetry spans. Build and test it with fake agent CLIs, no model calls.
+3. **Client registration:** try `jamnik mcp` in Claude Code, Codex, and Cursor (the owner's sessions, no extra eval calls).
 4. **Benchmark stage (needs approval):** the full 4-arm run and harder tasks that separate the arms. Plan and call budget go to the owner first.
 
 ## Commands
@@ -36,4 +41,6 @@ uv run ruff format . && uv run ruff check . && uv run pyright && uv run pytest  
 uv run python -m evals.compiler_eval                                              # offline, free
 uv run python -m evals.bench validate                                             # free, no model
 uv run python -m evals.bench report evals/results/<file>.jsonl                    # free
+uv run python -m evals.prompt_size                                                # free, compile prompt size
+jamnik verify                                                                     # runs repo checks, no model
 ```
