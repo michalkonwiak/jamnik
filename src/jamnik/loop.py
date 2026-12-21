@@ -25,7 +25,7 @@ from jamnik import policy, store
 from jamnik.agents import Agent, Turn, command_prefixes
 from jamnik.backends import Backend, BackendError
 from jamnik.compiler import strict_schema
-from jamnik.ir import Model, Risk, TaskSpec
+from jamnik.ir import Kind, Model, Risk, TaskSpec
 from jamnik.render import Target, render
 from jamnik.repo import Repo, scan
 from jamnik.trace import Tracer
@@ -298,7 +298,13 @@ def _verify(state: RunState, spec: TaskSpec, reviewer: Backend | None) -> RunSta
         "bundle": bundle,
         "evidence_ids": [*state.evidence_ids, evidence_id],
     }
-    if bundle.refuted:
+    refuted = {f.id for f in (*bundle.criteria, *bundle.checks) if f.verdict is Verdict.REFUTED}
+    if refuted and refuted <= set(state.preexisting) and spec.kind is not Kind.BUGFIX:
+        # A fix turn costs a full agent turn (ADR 0010). Checks that were red before the run are
+        # not this task's to fix unless it is a bugfix, so none is spent on them.
+        listed = ", ".join(sorted(refuted))
+        update["note"] = f"only checks that failed before the run still fail ({listed})"
+    elif refuted:
         if state.rounds >= state.limits.max_rounds:
             return state.model_copy(update=update | {"status": Status.REFUTED})
         return state.model_copy(
@@ -397,6 +403,8 @@ def _finish(state: RunState, spec: TaskSpec) -> RunState:
     status = Status.INCONCLUSIVE
     if not changed and not policy.is_read_only(spec.kind):
         note = "the agent changed no file"
+    elif state.bundle and state.bundle.refuted:
+        status = Status.INCONCLUSIVE
     elif any(f.verdict is Verdict.CONFIRMED for f in findings):
         status = Status.VERIFIED
     return state.model_copy(

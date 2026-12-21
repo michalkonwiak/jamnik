@@ -197,6 +197,23 @@ def test_a_check_that_failed_before_the_run_is_flagged_as_such(repo: Path, fake:
     assert "failed before the run too: DoD-test, DoD-lint" in result.output
 
 
+def test_a_feature_run_spends_no_fix_turn_on_checks_that_were_already_red(
+    repo: Path, fake: Fake
+) -> None:
+    (repo / "Makefile").write_text(MAKEFILE.replace("lint:\n\ttrue", "lint:\n\tfalse"))
+    subprocess.run(["git", "commit", "-qam", "Break lint"], cwd=repo, check=True)
+    fake.steps({"write": {cart(worktree_of(repo)): FIXED}})
+
+    result = run(repo, "dodaj kody rabatowe do koszyka")
+
+    assert len(fake.calls) == 1
+    state = last_run(repo)
+    assert state.status is loop.Status.INCONCLUSIVE
+    assert state.rounds == 0
+    assert "failed before the run" in (state.note or "")
+    assert result.exit_code == 1
+
+
 def test_the_token_cap_stops_the_run_before_another_turn(repo: Path, fake: Fake) -> None:
     fake.steps({"write": {cart(worktree_of(repo)): BROKEN}, "tokens": 5000})
 
