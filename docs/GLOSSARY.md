@@ -46,4 +46,8 @@ Each term has one meaning in code and docs.
 
 **Checkpoint.** The `RunState` saved after each phase of a headless run, so `--resume` continues from there.
 
+**Memory.** A fact JAMNIK learned from the user: a `candidate` until it is confirmed, then cited in compiles as `M1`, `M2`, ....
+
+**Stale memory.** A memory whose source file changed since it was pinned. It is left out of compiles until it is re-pinned.
+
 **Evidence bundle.** What `jamnik verify` records: the commands it ran with exit codes and output tails, the verdicts, HEAD, and a hash of the diff.

@@ -17,7 +17,7 @@ from typing import Any, Literal, cast
 
 from pydantic import ValidationError
 
-from jamnik import policy
+from jamnik import memory, policy
 from jamnik.backends import Backend, BackendError, Usage
 from jamnik.ir import (
     AddTest,
@@ -278,7 +278,7 @@ def compile_task(
     answers: dict[str, str] | None = None,
 ) -> Compiled:
     answers = answers or {}
-    facts = repo.facts()
+    facts = repo.facts() + memory.relevant(repo, raw)
     if backend is None:
         return Compiled(_offline(raw, repo, facts), None)
     docs, doc_index = domain_facts(raw, repo)
@@ -346,7 +346,9 @@ def ground(
                 f"Dropped constraint citing unknown fact {c.fact}: {c.text}",
             )
             continue
-        allowed_numbers = _numbers(fact.claim) if fact.id in doc_ids else repo_numbers
+        # A doc section or a memory carries its own numbers; other facts share the repo's.
+        own = fact.id in doc_ids or fact.id.startswith("M")
+        allowed_numbers = _numbers(fact.claim) if own else repo_numbers
         if invented := _numbers(c.text) - allowed_numbers:
             diag(
                 "J008",

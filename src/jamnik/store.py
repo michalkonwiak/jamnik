@@ -44,6 +44,27 @@ CREATE TABLE IF NOT EXISTS runs (
     state TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS runs_repo_at ON runs (repo, at);
+CREATE TABLE IF NOT EXISTS memory (
+    id INTEGER PRIMARY KEY,
+    scope TEXT NOT NULL,
+    claim TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    source TEXT,
+    pin TEXT,
+    status TEXT NOT NULL,
+    seen INTEGER NOT NULL DEFAULT 1,
+    at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS memory_scope ON memory (scope, status);
+CREATE TABLE IF NOT EXISTS memory_events (
+    id INTEGER PRIMARY KEY,
+    at REAL NOT NULL,
+    scope TEXT NOT NULL,
+    memory_id INTEGER NOT NULL REFERENCES memory (id),
+    action TEXT NOT NULL,
+    before TEXT,
+    after TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS outlines (
     repo TEXT NOT NULL,
     path TEXT NOT NULL,
@@ -61,7 +82,7 @@ def db_path() -> Path:
     return base / "jamnik.db"
 
 
-def _connect() -> sqlite3.Connection:
+def connect() -> sqlite3.Connection:
     conn = sqlite3.connect(db_path())
     conn.executescript(SCHEMA)
     return conn
@@ -78,7 +99,7 @@ class Entry:
 
 
 def record(repo: Path, backend: str, model: str | None, spec: TaskSpec, usage: Usage | None) -> int:
-    with _connect() as conn:
+    with connect() as conn:
         cur = conn.execute(
             "INSERT INTO compiles (at, repo, backend, model, raw, spec, ready, seconds, cost_usd)"
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -98,7 +119,7 @@ def record(repo: Path, backend: str, model: str | None, spec: TaskSpec, usage: U
 
 
 def recent(repo: Path, limit: int = 10) -> list[Entry]:
-    with _connect() as conn:
+    with connect() as conn:
         rows = conn.execute(
             "SELECT id, at, backend, spec, seconds, cost_usd FROM compiles"
             " WHERE repo = ? ORDER BY at DESC LIMIT ?",
@@ -119,7 +140,7 @@ def recent(repo: Path, limit: int = 10) -> list[Entry]:
 
 def outlines(repo: Path) -> dict[str, tuple[str, tuple[str, ...]]]:
     """Cached symbol outlines for a repository: path -> (stamp, outline)."""
-    with _connect() as conn:
+    with connect() as conn:
         rows = conn.execute(
             "SELECT path, stamp, outline FROM outlines WHERE repo = ?", (str(repo),)
         ).fetchall()
@@ -127,7 +148,7 @@ def outlines(repo: Path) -> dict[str, tuple[str, tuple[str, ...]]]:
 
 
 def save_outlines(repo: Path, fresh: dict[str, tuple[str, tuple[str, ...]]]) -> None:
-    with _connect() as conn:
+    with connect() as conn:
         conn.executemany(
             "INSERT OR REPLACE INTO outlines (repo, path, stamp, outline) VALUES (?, ?, ?, ?)",
             [(str(repo), p, stamp, json.dumps(o)) for p, (stamp, o) in fresh.items()],
@@ -135,7 +156,7 @@ def save_outlines(repo: Path, fresh: dict[str, tuple[str, tuple[str, ...]]]) -> 
 
 
 def save_evidence(repo: Path, compile_id: int, refuted: bool, bundle_json: str) -> int:
-    with _connect() as conn:
+    with connect() as conn:
         cur = conn.execute(
             "INSERT INTO evidence (at, repo, compile_id, refuted, bundle) VALUES (?, ?, ?, ?, ?)",
             (time.time(), str(repo), compile_id, int(refuted), bundle_json),
@@ -145,7 +166,7 @@ def save_evidence(repo: Path, compile_id: int, refuted: bool, bundle_json: str) 
 
 def evidence(repo: Path, limit: int = 10) -> list[str]:
     """Evidence bundles for a repository as JSON, newest first."""
-    with _connect() as conn:
+    with connect() as conn:
         rows = conn.execute(
             "SELECT bundle FROM evidence WHERE repo = ? ORDER BY at DESC LIMIT ?",
             (str(repo), limit),
@@ -155,7 +176,7 @@ def evidence(repo: Path, limit: int = 10) -> list[str]:
 
 def entry(repo: Path, compile_id: int) -> Entry | None:
     """One compile of this repository. Ids from another repository read as None."""
-    with _connect() as conn:
+    with connect() as conn:
         r = conn.execute(
             "SELECT id, at, backend, spec, seconds, cost_usd FROM compiles"
             " WHERE repo = ? AND id = ?",
@@ -183,7 +204,7 @@ def target(repo: Path, compile_id: int | None) -> Entry | None:
 
 def new_run(repo: Path) -> int:
     """Reserve a run id. The row holds no state until the first checkpoint."""
-    with _connect() as conn:
+    with connect() as conn:
         cur = conn.execute(
             "INSERT INTO runs (at, repo, status, state) VALUES (?, ?, 'running', '{}')",
             (time.time(), str(repo)),
@@ -192,7 +213,7 @@ def new_run(repo: Path) -> int:
 
 
 def save_run(run_id: int, status: str, state_json: str) -> None:
-    with _connect() as conn:
+    with connect() as conn:
         conn.execute(
             "UPDATE runs SET status = ?, state = ? WHERE id = ?", (status, state_json, run_id)
         )
@@ -200,7 +221,7 @@ def save_run(run_id: int, status: str, state_json: str) -> None:
 
 def load_run(repo: Path, run_id: int) -> str | None:
     """A run's last checkpoint as JSON. Ids from another repository read as None."""
-    with _connect() as conn:
+    with connect() as conn:
         r = conn.execute(
             "SELECT state FROM runs WHERE repo = ? AND id = ?", (str(repo), run_id)
         ).fetchone()
@@ -209,7 +230,7 @@ def load_run(repo: Path, run_id: int) -> str | None:
 
 def runs(repo: Path, limit: int = 10) -> list[str]:
     """Checkpoints of a repository's runs as JSON, newest first."""
-    with _connect() as conn:
+    with connect() as conn:
         rows = conn.execute(
             "SELECT state FROM runs WHERE repo = ? AND state != '{}' ORDER BY at DESC LIMIT ?",
             (str(repo), limit),

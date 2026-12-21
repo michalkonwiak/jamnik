@@ -21,6 +21,10 @@ JAMNIK reads a repository and sends parts of it to a model through an agent CLI.
 - In a headless run, the agent works in a separate git worktree. Codex runs with its `workspace-write` sandbox and no approval prompts. Claude runs with `acceptEdits` and may run only the repository's own check commands through Bash. The run commits to its own branch and never merges; merging is yours. Secret-looking files and dependency directories are left out of the commit and of the diff a reviewer sees.
 - It does not scan file contents for secrets. Outlines hold symbol names, parameter names, and type annotations, never default values or assigned values. `tests/test_repo.py` checks the default-value case. A secret in a file that is not secret-named can still reach the model if you ask the agent to read that file.
 
+## Memory stores your answers locally
+
+Answers to compiler questions and facts added with `jamnik memory add` are stored in the local SQLite file. A claim that looks like a credential is refused. Memories from one repository never appear in another repository's compiles; `--user` memories appear in all of them. `jamnik memory forget` takes a memory out of use, but the audit log keeps its text. Delete `$JAMNIK_HOME/jamnik.db` to erase everything.
+
 ## Verification runs repository commands
 
 `jamnik verify` executes the repository's own commands: the `test`, `lint`, `typecheck`, and `check` commands detected from `Makefile`, `justfile`, `package.json`, `pyproject.toml`, `Cargo.toml`, and `go.mod`, plus criterion commands that match one of them. Those are the same commands you would run by hand, and they can do anything a build script can. Run `verify` only in repositories whose build files you trust. It runs no command the repository does not define, uses no shell (so a spec cannot chain `&&` or `;`), and never sends output to a model. Output tails are stored in the local SQLite file. A secret-looking untracked file adds only its path to the diff hash, never its contents.

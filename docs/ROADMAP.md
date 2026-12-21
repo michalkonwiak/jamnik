@@ -53,4 +53,7 @@ Status (2026-12-21): built and tested with fake agent CLIs ([ADR 0008](adr/0008-
 - Answers to compiler questions become candidate repository facts. A fact is promoted only after the user confirms it or it recurs, and only if the compiler eval does not regress.
 - Personal preferences live apart from project facts. Queries never join across repository roots.
 - Every automatic change to policy or prompts is a versioned diff, gated on the evals, and revertible with one command. Nothing automatic may loosen a safety rule.
+
+Status (2026-12-21): memory is done ([ADR 0009](adr/0009-memory-candidates-audit-revert.md)). Answers become candidates; confirmation or a recurring answer promotes them; confirmed facts that match a request reach the compiler as `M` facts; every change is an event that `jamnik memory revert` undoes; facts pinned to a file go stale when it changes. Promotion of a fact is not eval-gated: the evals cannot see a user's facts. The eval gate applies to automatic changes to policy or prompts, and JAMNIK makes none yet.
+
 - Parallel attempts (competing implementations in separate worktrees) only for task kinds where M1 data shows a gain.

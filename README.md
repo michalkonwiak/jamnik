@@ -83,6 +83,20 @@ args = ["mcp"]
 
 The stdio server is tested with the MCP Python SDK client. Registration in each of the three clients is not tested yet.
 
+### Memory
+
+Answers you give to compiler questions are kept as candidate facts. Confirm the ones that are true for the project, and later compiles cite them:
+
+```sh
+jamnik memory list                     # candidates and confirmed facts, stale ones flagged
+jamnik memory confirm 3                # or: reject 3, forget 3
+jamnik memory add "Discounts round half up to whole cents" --source src/shop/cart.py
+jamnik memory log                      # every change, with event ids
+jamnik memory revert 12                # undo one event
+```
+
+A fact with `--source` goes stale when that file changes, and stale facts are left out. `--user` stores a personal preference that applies in every repository.
+
 ## What a spec contains
 
 | Section | Source | Checked by |

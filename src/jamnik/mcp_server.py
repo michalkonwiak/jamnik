@@ -13,7 +13,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from jamnik import store
+from jamnik import memory, store
 from jamnik.backends import make_backend
 from jamnik.compiler import compile_task
 from jamnik.render import Target, render
@@ -44,9 +44,12 @@ def compile(
 
     Returns the rendered prompt, open questions (blocking), the compile id for `verify`,
     and the full TaskSpec. `backend` is offline (default, no model call), claude, or codex.
-    `answers` maps each question's text to the user's answer.
+    `answers` maps each question's text to the user's answer. Each answer is kept as a
+    candidate memory; `jamnik memory` confirms or rejects it.
     """
     root = scan(Path(repo))
+    for question, answer in (answers or {}).items():
+        memory.propose(root, question, answer)
     engine = make_backend(backend, model)
     compiled = compile_task(request, root, engine, answers or {})
     spec = compiled.spec

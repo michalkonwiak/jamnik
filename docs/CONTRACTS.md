@@ -85,6 +85,15 @@ The hook exits 0 on every error.
 7. Exit codes: 0 for `verified`, 1 for any other final status, 2 when the run cannot start or the id is unknown.
 8. `jamnik run --resume <id>` continues from the last checkpoint. A phase that was cut off mid-call runs again.
 
+## Memory
+
+1. Rows belong to one scope: a repository root, or `user`. Every query reads its own repository's scope and `user`, never another repository's.
+2. An answer to a compiler question (CLI or MCP `answers`) becomes a `candidate`. A candidate reaches compiles only after `jamnik memory confirm` or when the identical answer to the identical question is proposed again. A `rejected` memory is not promoted by recurrence.
+3. Compiles get at most 5 confirmed memories that share a word with the request, as facts `M1` to `M5`, with the memory's file or `memory #<id> (<origin>)` as source. A constraint citing an `M` fact may use only numbers from that fact's claim (J008 otherwise).
+4. A memory with a `source` file stores the file's SHA-256. When the file's content no longer matches, the memory is stale and is left out until `jamnik memory repin`.
+5. Every change writes an event with the row before and after it. `jamnik memory revert <event>` restores the row before; reverting a creation forgets the memory.
+6. A claim that looks like a credential (provider key prefixes, or 32 or more unbroken token characters) is refused.
+
 ## MCP tools
 
 `jamnik mcp` serves over stdio.

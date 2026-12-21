@@ -1,0 +1,22 @@
+# 9. Memory: candidates, an audit log, and staleness by content hash
+
+Status: accepted, 2026-12-21.
+
+## Context
+
+A model compile asks questions when a request is ambiguous in a way that matters. The answers were used once and lost, so the next request about the same rule asked again. Learned facts can also go wrong: a fact can be mistaken, a file it describes can change, and an automatic system that changes what the compiler sees must stay auditable and reversible (product principle: memory with audit and versioning).
+
+## Decision
+
+- An answer becomes a candidate memory, never a fact directly. It reaches compiles after the user confirms it or when the identical answer to the identical question comes back. A rejected memory is not promoted by recurrence.
+- Confirmed memories that share a word with the request reach the compiler as facts `M1` to `M5`. They pass through the same grounding as repository facts. A constraint citing one may use only the numbers in its claim.
+- Every change is an event with the row before and after it. Any event can be reverted. Nothing is deleted through the CLI.
+- A memory may name a source file. Its SHA-256 is stored, and the memory is stale and left out once the file changes, until the user re-pins it.
+- Scopes: one repository root, or `user` for personal preferences. A query never reads another repository's scope.
+- A claim that looks like a credential is refused.
+
+## Consequences
+
+- The roadmap asked that promotion be gated on the compiler eval. It is not: the eval's fixture cases cannot see a user's memories, so the gate would always pass and prove nothing. The eval gate stays the rule for automatic changes to policy tables or prompts, which JAMNIK does not make.
+- Matching is lexical (`repo.query_terms`), so a memory phrased in different words from the request may not be selected. The cap of 5 keeps the cost to the spec small.
+- Verified with deterministic tests (`tests/test_memory.py`). No real session has used it yet.

@@ -115,7 +115,7 @@ def last_run(repo: Path) -> loop.RunState:
 
 def worktree_of(repo: Path) -> str:
     """The worktree the next run will use, so scripted steps can write into it."""
-    with store._connect() as conn:  # pyright: ignore[reportPrivateUsage]
+    with store.connect() as conn:
         next_id = (conn.execute("SELECT COALESCE(MAX(id), 0) FROM runs").fetchone()[0]) + 1
     return str(loop.worktree_root() / f"{repo.name}-{next_id}")
 

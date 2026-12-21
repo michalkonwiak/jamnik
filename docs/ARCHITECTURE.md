@@ -65,6 +65,8 @@ The model compile fills an 8,000-character budget with ranked doc sections. Unma
 
 `loop.py` is the headless run as a state machine over `Phase` (execute, verify, fix, review, finish). Each phase returns a new `RunState`, which `store.save_run` checkpoints, so `resume` continues from the last finished phase. A refuted check sends only the failing checks and their output tails back to the same agent session. A fresh-context review runs only for high-risk specs. Rounds, tokens, and cost are capped. The finish phase commits the changed files, minus secret-looking files and dependency directories, to the run's branch. `trace.py` writes one OpenTelemetry-shaped span per phase to a local JSON-lines file.
 
+`memory.py` keeps what JAMNIK learns from the user in two SQLite tables: `memory` rows (scoped to a repository root or to `user`) and append-only `memory_events` with each row before and after a change. Answers to compiler questions become candidates; a confirmation or a recurring identical answer promotes them. `memory.relevant` returns confirmed, fresh memories that share words with the request as facts `M1`, `M2`, ..., which `compile_task` adds to the repository facts. A memory pinned to a file stores the file's SHA-256 and is stale, and left out, once the file changes.
+
 `mcp_server.py` exposes `compile` and `verify` over MCP (stdio) with the same records as the CLI; `compile` defaults to the offline backend. `hook.py` is the Claude Code `UserPromptSubmit` hook. `cli.py` is the Typer shell. Neither holds logic that the other modules do not already own.
 
 ## Why these technologies

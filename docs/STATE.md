@@ -37,6 +37,8 @@ Start a session here. Update this file after each finished stage. Rules for mode
   - Cost on a synthetic 5,600-file repository with 1,400 test files: offline compile 0.45 to 0.49 s and 0.23 to 0.27 s for two requests (script in the session scratchpad, not committed; estimate-grade).
   - Fixed: the 6,000-file scan cap cut in path order, so on larger repositories whole directories late in the alphabet (often `tests/`) were invisible. Over the cap, code and docs now come before assets and data, and when code alone is over it every directory keeps files. On a synthetic 12,000-file repository the offline spec now lists the matching test; before, no test file was scanned.
 
+- **M5, memory: built, verified with deterministic tests.** `src/jamnik/memory.py`, `jamnik memory` (ADR 0009). Answers become candidates; confirmation or a recurring answer promotes them; confirmed memories matching a request reach compiles as `M` facts; an append-only event log with `revert`; staleness by file hash; repository and `user` scopes; credential-like claims refused. `tests/test_memory.py` (8 tests).
+
 ## What the measurements say
 
 - Every arm passes every completed task on Sonnet and on `gpt-6.2-sol`. The fixture tasks do not separate the arms on correctness.

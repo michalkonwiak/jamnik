@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -13,7 +14,7 @@ import typer
 from rich.console import Console
 from rich.prompt import Confirm, Prompt
 
-from jamnik import loop, store
+from jamnik import loop, memory, store
 from jamnik.agents import make_agent
 from jamnik.backends import Backend, BackendError, make_backend
 from jamnik.compiler import Compiled, compile_task
@@ -69,7 +70,10 @@ def _compile(
     for _ in range(MAX_ROUNDS):
         if not (compiled.spec.questions and interactive):
             break
-        answers |= _ask(compiled.spec)
+        asked = _ask(compiled.spec)
+        answers |= asked
+        for question, answer in asked.items():
+            memory.propose(repo, question, answer)
         with err.status("recompiling with your answers..."):
             compiled = compile_task(raw, repo, backend, answers)
     compile_id = store.record(
@@ -306,6 +310,105 @@ def verify_cmd(
             f"HEAD {bundle.head[:12] or '-'}[/dim]"
         )
     raise typer.Exit(1 if bundle.refuted else 0)
+
+
+memory_app = typer.Typer(help="Facts JAMNIK learned from your answers: review, confirm, revert.")
+app.add_typer(memory_app, name="memory")
+MEMORY_STYLE = {
+    memory.Status.CANDIDATE: "yellow",
+    memory.Status.CONFIRMED: "green",
+    memory.Status.REJECTED: "dim",
+    memory.Status.FORGOTTEN: "dim",
+}
+
+
+def _memory_call(action: Callable[[], memory.Memory]) -> None:
+    try:
+        m = action()
+    except memory.MemoryRefused as e:
+        err.print(f"[red]{e}[/red]")
+        raise typer.Exit(2) from e
+    err.print(f"#{m.id} [{MEMORY_STYLE[m.status]}]{m.status}[/] {m.claim}")
+
+
+@memory_app.command("list")
+def memory_list(
+    all_: Annotated[bool, typer.Option("--all", help="Include rejected and forgotten")] = False,
+    repo_root: RepoOpt = Path("."),
+) -> None:
+    """Show memories for this repository and your personal ones."""
+    repo = scan(repo_root)
+    for m in memory.listing(repo, include_inactive=all_):
+        stale = " [red](stale: source changed)[/red]" if memory.is_stale(repo, m) else ""
+        where = "user" if m.scope == memory.USER else "repo"
+        source = f" [dim][{m.source}][/dim]" if m.source else ""
+        err.print(
+            f"#{m.id} [{MEMORY_STYLE[m.status]}]{m.status:9}[/] {where} {m.claim}{source}{stale}"
+        )
+
+
+@memory_app.command("add")
+def memory_add(
+    claim: Annotated[str, typer.Argument(help="The fact, in one sentence")],
+    source: Annotated[
+        str | None,
+        typer.Option(help="Repository file the fact depends on; a change marks it stale"),
+    ] = None,
+    user: Annotated[
+        bool, typer.Option("--user", help="A personal preference for every repo")
+    ] = False,
+    repo_root: RepoOpt = Path("."),
+) -> None:
+    """Add a confirmed fact."""
+    repo = scan(repo_root)
+    _memory_call(lambda: memory.add(repo, claim, source, user))
+
+
+@memory_app.command("confirm")
+def memory_confirm(memory_id: int, repo_root: RepoOpt = Path(".")) -> None:
+    """Let a candidate reach later compiles."""
+    repo = scan(repo_root)
+    _memory_call(lambda: memory.confirm(repo, memory_id))
+
+
+@memory_app.command("reject")
+def memory_reject(memory_id: int, repo_root: RepoOpt = Path(".")) -> None:
+    """Keep a memory out of compiles; a recurring answer will not promote it again."""
+    repo = scan(repo_root)
+    _memory_call(lambda: memory.reject(repo, memory_id))
+
+
+@memory_app.command("forget")
+def memory_forget(memory_id: int, repo_root: RepoOpt = Path(".")) -> None:
+    """Remove a memory from use. The audit log keeps it, and `revert` restores it."""
+    repo = scan(repo_root)
+    _memory_call(lambda: memory.forget(repo, memory_id))
+
+
+@memory_app.command("repin")
+def memory_repin(memory_id: int, repo_root: RepoOpt = Path(".")) -> None:
+    """Mark a stale fact as still true for its source file as it is now."""
+    repo = scan(repo_root)
+    _memory_call(lambda: memory.repin(repo, memory_id))
+
+
+@memory_app.command("log")
+def memory_log(limit: int = 20, repo_root: RepoOpt = Path(".")) -> None:
+    """Show the audit log, newest first."""
+    for e in memory.events(scan(repo_root), limit):
+        when = datetime.fromtimestamp(e.at).strftime("%Y-%m-%d %H:%M")
+        was = f"{e.before.status} -> " if e.before else ""
+        err.print(
+            f"[dim]{when}[/dim] event #{e.id} memory #{e.memory_id} {e.action}: "
+            f"{was}{e.after.status} {e.after.claim[:80]}"
+        )
+
+
+@memory_app.command("revert")
+def memory_revert(event_id: int, repo_root: RepoOpt = Path(".")) -> None:
+    """Undo one event from `jamnik memory log`."""
+    repo = scan(repo_root)
+    _memory_call(lambda: memory.revert(repo, event_id))
 
 
 @app.command()

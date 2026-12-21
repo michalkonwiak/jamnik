@@ -1,0 +1,293 @@
+"""What JAMNIK learns from the user, kept auditable and reversible.
+
+An answer to a compiler question becomes a *candidate*. It reaches later compiles only once it
+is *confirmed*: by the user (`jamnik memory confirm`), or because the same answer to the same
+question came back. Every change is an event holding the row before and after it, so any
+change can be reverted. A fact pinned to a file records the file's hash and goes *stale* when
+the file changes, and a stale fact is not shown.
+
+Rows are scoped to one repository root, or to `user` for personal preferences that apply
+everywhere. A query reads its own repository and the user scope, never another repository.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import time
+from enum import StrEnum
+
+from jamnik import store
+from jamnik.ir import Fact, Model
+from jamnik.repo import Repo, query_terms
+
+USER = "user"
+RELEVANT = 5
+# Values that look like credentials: provider key prefixes and long unbroken tokens.
+SECRET_VALUE = re.compile(
+    r"\b(?:sk-|ghp_|gho_|github_pat_|xox[abp]-|AKIA|AIza)[A-Za-z0-9_-]{8,}|[A-Za-z0-9+/_=-]{32,}"
+)
+
+
+class Status(StrEnum):
+    CANDIDATE = "candidate"
+    CONFIRMED = "confirmed"
+    REJECTED = "rejected"
+    FORGOTTEN = "forgotten"
+
+
+class Memory(Model):
+    id: int
+    scope: str
+    claim: str
+    origin: str
+    source: str | None
+    pin: str | None
+    status: Status
+    seen: int
+    at: float
+
+
+class Event(Model):
+    id: int
+    at: float
+    memory_id: int
+    action: str
+    before: Memory | None
+    after: Memory
+
+
+class MemoryRefused(ValueError):
+    pass
+
+
+_COLUMNS = "id, scope, claim, origin, source, pin, status, seen, at"
+
+
+def _row(r: tuple[object, ...]) -> Memory:
+    return Memory.model_validate(dict(zip(_COLUMNS.split(", "), r, strict=True)))
+
+
+def _scope(repo: Repo, user: bool) -> str:
+    return USER if user else str(repo.root)
+
+
+def _get(memory_id: int, scopes: tuple[str, ...]) -> Memory:
+    with store.connect() as conn:
+        r = conn.execute(
+            f"SELECT {_COLUMNS} FROM memory WHERE id = ? AND scope IN ({','.join('?' * len(scopes))})",
+            (memory_id, *scopes),
+        ).fetchone()
+    if r is None:
+        raise MemoryRefused(f"no memory #{memory_id} for this repository")
+    return _row(r)
+
+
+def _write(action: str, before: Memory | None, after: Memory) -> Memory:
+    """Store `after` and log the change in one transaction."""
+    with store.connect() as conn:
+        if before is None:
+            cur = conn.execute(
+                "INSERT INTO memory (scope, claim, origin, source, pin, status, seen, at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    after.scope,
+                    after.claim,
+                    after.origin,
+                    after.source,
+                    after.pin,
+                    after.status,
+                    after.seen,
+                    after.at,
+                ),
+            )
+            after = after.model_copy(update={"id": cur.lastrowid or 0})
+        else:
+            conn.execute(
+                "UPDATE memory SET claim = ?, source = ?, pin = ?, status = ?, seen = ?"
+                " WHERE id = ?",
+                (after.claim, after.source, after.pin, after.status, after.seen, after.id),
+            )
+        conn.execute(
+            "INSERT INTO memory_events (at, scope, memory_id, action, before, after)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                time.time(),
+                after.scope,
+                after.id,
+                action,
+                before.model_dump_json() if before else None,
+                after.model_dump_json(),
+            ),
+        )
+    return after
+
+
+def _check(claim: str) -> str:
+    claim = " ".join(claim.split())
+    if not claim:
+        raise MemoryRefused("a memory needs a claim")
+    if SECRET_VALUE.search(claim):
+        raise MemoryRefused(
+            "the claim looks like it contains a credential; memories never store one"
+        )
+    return claim
+
+
+def _pin(repo: Repo, source: str | None) -> str | None:
+    if source is None:
+        return None
+    text = repo.text(source)
+    if text is None:
+        raise MemoryRefused(f"{source} is not a readable file in this repository")
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def add(repo: Repo, claim: str, source: str | None = None, user: bool = False) -> Memory:
+    """A fact the user states directly. It is confirmed at once."""
+    memory = Memory(
+        id=0,
+        scope=_scope(repo, user),
+        claim=_check(claim),
+        origin="stated by the user",
+        source=source,
+        pin=_pin(repo, source),
+        status=Status.CONFIRMED,
+        seen=1,
+        at=time.time(),
+    )
+    return _write("add", None, memory)
+
+
+def propose(repo: Repo, question: str, answer: str) -> Memory | None:
+    """Record an answer to a compiler question as a candidate. The same answer to the same
+    question a second time confirms it. Returns None for an answer that cannot be stored."""
+    try:
+        claim = _check(f"{question.rstrip('?')}? {answer}")
+    except MemoryRefused:
+        return None
+    scope = str(repo.root)
+    with store.connect() as conn:
+        r = conn.execute(
+            f"SELECT {_COLUMNS} FROM memory WHERE scope = ? AND claim = ? AND status != ?",
+            (scope, claim, Status.FORGOTTEN),
+        ).fetchone()
+    if r is None:
+        memory = Memory(
+            id=0,
+            scope=scope,
+            claim=claim,
+            origin=f"answer to: {question}",
+            source=None,
+            pin=None,
+            status=Status.CANDIDATE,
+            seen=1,
+            at=time.time(),
+        )
+        return _write("propose", None, memory)
+    before = _row(r)
+    if before.status is not Status.CANDIDATE:
+        return before
+    after = before.model_copy(update={"seen": before.seen + 1, "status": Status.CONFIRMED})
+    return _write("promote: the same answer recurred", before, after)
+
+
+def _set(repo: Repo, memory_id: int, status: Status) -> Memory:
+    before = _get(memory_id, (str(repo.root), USER))
+    if before.status is status:
+        return before
+    return _write(status.value, before, before.model_copy(update={"status": status}))
+
+
+def confirm(repo: Repo, memory_id: int) -> Memory:
+    return _set(repo, memory_id, Status.CONFIRMED)
+
+
+def reject(repo: Repo, memory_id: int) -> Memory:
+    return _set(repo, memory_id, Status.REJECTED)
+
+
+def forget(repo: Repo, memory_id: int) -> Memory:
+    return _set(repo, memory_id, Status.FORGOTTEN)
+
+
+def repin(repo: Repo, memory_id: int) -> Memory:
+    """Re-check a stale fact against its file as it is now."""
+    before = _get(memory_id, (str(repo.root), USER))
+    return _write("repin", before, before.model_copy(update={"pin": _pin(repo, before.source)}))
+
+
+def revert(repo: Repo, event_id: int) -> Memory:
+    """Undo one event: restore the row as it was before it. Reverting a creation forgets it."""
+    with store.connect() as conn:
+        r = conn.execute(
+            "SELECT before, after FROM memory_events WHERE id = ? AND scope IN (?, ?)",
+            (event_id, str(repo.root), USER),
+        ).fetchone()
+    if r is None:
+        raise MemoryRefused(f"no memory event #{event_id} for this repository")
+    after = Memory.model_validate_json(r[1])
+    current = _get(after.id, (str(repo.root), USER))
+    target = (
+        Memory.model_validate_json(r[0])
+        if r[0]
+        else current.model_copy(update={"status": Status.FORGOTTEN})
+    )
+    return _write(f"revert #{event_id}", current, target)
+
+
+def listing(repo: Repo, include_inactive: bool = False) -> list[Memory]:
+    with store.connect() as conn:
+        rows = conn.execute(
+            f"SELECT {_COLUMNS} FROM memory WHERE scope IN (?, ?) ORDER BY id",
+            (str(repo.root), USER),
+        ).fetchall()
+    out = [_row(r) for r in rows]
+    if include_inactive:
+        return out
+    return [m for m in out if m.status in (Status.CANDIDATE, Status.CONFIRMED)]
+
+
+def events(repo: Repo, limit: int = 20) -> list[Event]:
+    with store.connect() as conn:
+        rows = conn.execute(
+            "SELECT id, at, memory_id, action, before, after FROM memory_events"
+            " WHERE scope IN (?, ?) ORDER BY id DESC LIMIT ?",
+            (str(repo.root), USER, limit),
+        ).fetchall()
+    return [
+        Event(
+            id=r[0],
+            at=r[1],
+            memory_id=r[2],
+            action=r[3],
+            before=json.loads(r[4]) if r[4] else None,
+            after=json.loads(r[5]),
+        )
+        for r in rows
+    ]
+
+
+def is_stale(repo: Repo, memory: Memory) -> bool:
+    if memory.source is None:
+        return False
+    text = repo.text(memory.source)
+    return text is None or hashlib.sha256(text.encode()).hexdigest() != memory.pin
+
+
+def relevant(repo: Repo, raw: str, k: int = RELEVANT) -> list[Fact]:
+    """Confirmed, fresh memories that share words with the request, best first, as facts
+    `M1`, `M2`, ... A compile cites them like any other fact."""
+    query = set(query_terms(raw))
+    scored: list[tuple[int, Memory]] = []
+    for m in listing(repo):
+        if m.status is Status.CONFIRMED and not is_stale(repo, m):
+            overlap = len(query & set(query_terms(m.claim)))
+            if overlap:
+                scored.append((overlap, m))
+    scored.sort(key=lambda x: (-x[0], x[1].id))
+    return [
+        Fact(id=f"M{i}", claim=m.claim, source=m.source or f"memory #{m.id} ({m.origin})")
+        for i, (_, m) in enumerate(scored[:k], 1)
+    ]
