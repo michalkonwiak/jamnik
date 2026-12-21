@@ -473,3 +473,19 @@ def test_ctrl_c_keeps_the_checkpoint_and_says_how_to_continue(
     assert result.exit_code == 130
     assert f"jamnik run --resume {state.id}" in result.output
     assert last_run(repo).phase is loop.Phase.VERIFY
+
+
+def test_a_finished_run_can_be_shown_again(repo: Path, fake: Fake) -> None:
+    fake.steps({"write": {cart(worktree_of(repo)): FIXED}, "message": "Rounded half up."})
+    assert run(repo, "napraw rabat").exit_code == 0
+    state = last_run(repo)
+
+    shown = runs_cli(repo, "show", str(state.id)).output
+
+    assert "confirmed" in shown
+    assert "DoD-test" in shown
+    assert "agent: Rounded half up." in shown
+    assert "src/shop/cart.py" in shown
+    assert f"jamnik runs take {state.id}" in shown
+    assert str(trace_path(state.id)) in shown.replace("\n", "")
+    assert runs_cli(repo, "show", "99").exit_code == 2

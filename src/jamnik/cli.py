@@ -21,6 +21,7 @@ from jamnik.compiler import Compiled, compile_task
 from jamnik.ir import Severity, TaskSpec
 from jamnik.render import Target, estimate_tokens, render
 from jamnik.repo import Repo, scan
+from jamnik.trace import trace_path
 from jamnik.verify import TIMEOUT_S, Verdict, verify
 
 app = typer.Typer(
@@ -294,6 +295,16 @@ def _run_or_exit(repo_root: Path, run_id: int) -> loop.RunState:
         err.print(f"[red]No run #{run_id} for this repository.[/red]")
         raise typer.Exit(2)
     return state
+
+
+@runs_app.command("show")
+def runs_show(run_id: int, repo_root: RepoOpt = Path(".")) -> None:
+    """Print a run's report again: verdicts, the agent's reply, changed files, next steps."""
+    state = _run_or_exit(repo_root, run_id)
+    _report_run(state)
+    if state.bundle and state.bundle.changed_files:
+        err.print(f"[dim]changed: {', '.join(state.bundle.changed_files)}[/dim]")
+    err.print(f"[dim]trace: {trace_path(state.id)}[/dim]", soft_wrap=True)
 
 
 @runs_app.command("take")
