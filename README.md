@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/hero-dark.svg">
-    <img alt="JAMNIK. A smiling dachshund with a pixel tail and terminal prompt. Check agent changes with your own tests." src="assets/brand/hero-light.svg" width="900">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/hero-dark.svg?v=6ecc111">
+    <img alt="JAMNIK. An engineer sits on a step beside a dachshund with a pixel tail. Check agent changes with your own tests." src="assets/brand/hero-light.svg?v=6ecc111" width="900">
   </picture>
 </p>
 
@@ -15,7 +15,7 @@
 JAMNIK sits between you and the coding agent you already use. You write a short request, in any language. JAMNIK reads the repository and turns the request into a spec: the files to read, the facts it relied on, and the checks that will decide whether the work is done. Then it runs Claude Code or Codex on that spec in a separate git worktree, runs your own tests and linters before and after, and shows each criterion as **confirmed**, **refuted**, or **inconclusive**, with the evidence. Nothing reaches your branch until you take it.
 
 <p align="center">
-  <img alt="The JAMNIK desktop app: a compiled Python task with its agent prompt and repository permissions" src="assets/screenshots/new-task-dark.png" width="900">
+  <img alt="The JAMNIK desktop app: a compiled Python task with its agent prompt and repository permissions" src="assets/screenshots/new-task-dark.png?v=6ecc111" width="900">
 </p>
 
 ## Why
