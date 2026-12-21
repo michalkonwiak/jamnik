@@ -32,3 +32,11 @@ def test_read_only_work_never_gets_edit_steps() -> None:
 def test_high_risk_adds_a_stop_for_approval() -> None:
     assert any("stop for approval" in s for s in workflow(Kind.FEATURE, Risk.HIGH))
     assert not any("approval" in s for s in workflow(Kind.FEATURE, Risk.LOW))
+
+
+def test_agents_are_not_asked_to_prove_or_review_what_the_orchestrator_checks() -> None:
+    from jamnik.ir import Kind, Risk
+    from jamnik.policy import workflow
+
+    assert not any("review" in step for step in workflow(Kind.FEATURE, Risk.MEDIUM))
+    assert any("review" in step for step in workflow(Kind.FEATURE, Risk.HIGH))

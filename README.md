@@ -20,15 +20,16 @@ uv tool install .
 Compile a request and print the spec:
 
 ```sh
-jamnik compile -b codex -m gpt-6.2-sol "rabaty się źle liczą przy 33%, popraw"
+jamnik compile "rabaty się źle liczą przy 33%, popraw"                          # offline, no model call
+jamnik compile -b codex -m gpt-6.2-sol "rabaty się źle liczą przy 33%, popraw"  # model compile
 ```
 
-If the request is ambiguous in a way that matters, JAMNIK asks first and folds your answers into the spec. Add `--json` for the typed spec, `--copy` to put the prompt on the clipboard, or `-t claude` for XML-tagged output.
+The default compile is offline: it ranks the files and the doc sections with business rules that match the request, takes process and the Definition of Done from policy tables, and makes no model call. A model compile (`-b claude` or `-b codex`) adds paraphrased requirements, assumptions, and questions, at the cost of one agent-CLI call (about 19k input tokens and 10 to 35 s on Codex). [ADR 0007](docs/adr/0007-token-efficiency-offline-first.md) explains the choice. With a model compile, if the request is ambiguous in a way that matters, JAMNIK asks first and folds your answers into the spec. Add `--json` for the typed spec, `--copy` to put the prompt on the clipboard, or `-t claude` for XML-tagged output.
 
 Compile, review the spec, then start an agent session with it:
 
 ```sh
-jamnik run -b codex -m gpt-6.2-sol --agent codex "dodaj darmową dostawę dla większych zamówień"
+jamnik run --agent codex "dodaj darmową dostawę dla większych zamówień"
 ```
 
 Compile every prompt you type in Claude Code:

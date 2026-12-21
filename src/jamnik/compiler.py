@@ -47,6 +47,7 @@ DOC_CHARS = 6_000
 DOMAIN_CHARS = 8_000
 DOC_INDEX_LINES = 60
 OUTLINE_LINES = 12
+OFFLINE_DOC_SECTIONS = 3
 
 
 class DraftRequirement(Model):
@@ -437,13 +438,17 @@ def _offline(raw: str, repo: Repo, facts: list[Fact]) -> TaskSpec:
                 outline=repo.outline(path)[:OUTLINE_LINES],
             )
         )
+    rules = [
+        Fact(id=f"D{i}", claim=f'{s.path} "{s.heading}": {s.body}', source=f"{s.path}:{s.line}")
+        for i, s in enumerate(repo.doc_search(raw, matched_only=True)[:OFFLINE_DOC_SECTIONS], 1)
+    ]
     reqs = [Requirement(id="R1", text=raw, origin=Stated(quote=raw))]
     diag = Diagnostic(
         code="J000",
         severity=Severity.INFO,
         message="Offline compile: no model was used. Context is lexical matching only.",
     )
-    return _assemble(raw, raw, kind, repo, facts, reqs, [], (), [], [], files, [diag])
+    return _assemble(raw, raw, kind, repo, [*facts, *rules], reqs, [], (), [], [], files, [diag])
 
 
 def _assemble(

@@ -7,7 +7,7 @@ import pytest
 from jamnik.backends import BackendError, Usage
 from jamnik.compiler import compile_task, draft_schema
 from jamnik.ir import Answered, FromRepo, Kind, Risk, RunCommand, Stated
-from jamnik.render import render
+from jamnik.render import Target, render
 from jamnik.repo import scan
 
 RAW = "napraw rabat w koszyku, przy 33% zaokrągla źle. nie ruszaj API"
@@ -163,7 +163,7 @@ def test_prompt_carries_request_facts_agent_docs_and_ranked_map(shop: Path) -> N
 def test_process_comes_from_policy_not_from_the_model(shop: Path) -> None:
     spec = compile_task(RAW, scan(shop), FakeBackend(draft())).spec
     assert spec.workflow[0].startswith("Reproduce the defect")
-    assert "`uv run pytest` passes." in spec.done
+    assert "This passes, run as one command: `uv run pytest && uv run ruff check .`." in spec.done
 
 
 def test_offline_compile_uses_no_model_and_finds_context(shop: Path) -> None:
@@ -343,7 +343,7 @@ def test_business_rules_from_docs_ground_constraints_and_reach_the_spec(shop: Pa
     )
     rendered = render(spec)
     assert rule in rendered
-    assert "D1: [docs/domain.md:3]" in rendered
+    assert 'D1: rule in "Shipping" [docs/domain.md:3]' in rendered
     assert "Orders of 20000 cents or more ship free." not in rendered
 
 
@@ -392,3 +392,17 @@ def test_a_small_tree_lists_every_path(shop: Path) -> None:
     repo_map = backend.prompts[0].split("<repo_map>\n")[1].split("\n</repo_map>")[0]
     assert "\nsrc/shop/auth.py" in repo_map
     assert "(" not in repo_map.split("\n")[-1]
+
+
+def test_offline_compile_points_to_the_business_rules_without_copying_them(shop: Path) -> None:
+    (shop / "docs").mkdir()
+    (shop / "docs" / "domain.md").write_text(
+        "## Shipping\n\nOrders of 20000 cents or more ship free.\n\n## Unrelated\n\nNothing.\n"
+    )
+    spec = compile_task("darmowa dostawa w order_total_cents", scan(shop), None).spec
+    assert [(f.id, f.source) for f in spec.facts if f.id.startswith("D")] == [
+        ("D1", "docs/domain.md:1")
+    ]
+    text = render(spec, Target.CLAUDE)
+    assert '- D1: rule in "Shipping" [docs/domain.md:1]' in text
+    assert "20000" not in text

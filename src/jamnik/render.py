@@ -53,6 +53,12 @@ def estimate_tokens(text: str) -> int:
     return (len(text) + 3) // 4
 
 
+def _doc_title(claim: str) -> str:
+    """The section heading of a doc fact, whose claim starts with `path "heading": `."""
+    head = claim.split('": ', 1)[0]
+    return head[head.find('"') :] + '"' if '"' in head else head
+
+
 def _origin(r: object) -> str:
     match r:
         case Stated(quote=q):
@@ -136,7 +142,7 @@ def sections(spec: TaskSpec, outline_lines: int, max_files: int) -> list[Section
                 "repo_facts",
                 "Repository facts",
                 [
-                    f"- {f.id}: [{f.source}]"
+                    f"- {f.id}: rule in {_doc_title(f.claim)} [{f.source}]"
                     if f.id.startswith("D")
                     else f"- {f.id}: {f.claim} [{f.source}]"
                     for f in spec.facts

@@ -45,7 +45,8 @@ ROOT = Path(__file__).parent / "outcome"
 RUNS = ROOT / "runs"
 PROJECT = ROOT.parents[1]
 HIDDEN_DIR = ".bench_hidden"
-ARMS = ("raw", "jamnik", "pstack", "jamnik+pstack")
+ARMS = ("raw", "jamnik", "pstack", "jamnik+pstack", "jamnik-offline")
+MODEL_COMPILE_ARMS = ("jamnik", "jamnik+pstack")
 MODEL = "gpt-6.2-sol"
 PSTACK_SKILL = Path.home() / ".agents/skills/poteto-mode/SKILL.md"
 IGNORED_IN_DIFF = (".venv", "uv.lock", "__pycache__", ".pytest_cache", HIDDEN_DIR)
@@ -285,8 +286,10 @@ def absorb(result: Result, turn: CodexTurn) -> None:
     result.final_message = turn.message[-1500:]
 
 
-def spec_prompt(task: Task, workdir: Path, compile_model: str, result: Result) -> str:
-    backend = CodexCli(model=compile_model, reasoning_effort="medium")
+def spec_prompt(
+    task: Task, workdir: Path, compile_model: str, result: Result, offline: bool = False
+) -> str:
+    backend = None if offline else CodexCli(model=compile_model, reasoning_effort="medium")
     repo = scan(workdir)
     start = time.monotonic()
 
@@ -333,7 +336,9 @@ def execute(
             workdir = prepare(task, Path(tmp) / task.repo)
             baseline = sh(["git", "rev-parse", "HEAD"], workdir, check=True).stdout.strip()
             text = (
-                spec_prompt(task, workdir, compile_model, result) if "jamnik" in arm else task.raw
+                spec_prompt(task, workdir, compile_model, result, offline=arm == "jamnik-offline")
+                if "jamnik" in arm
+                else task.raw
             )
             prompt = (
                 "Work only on this synthetic fixture. Leave edits in the working tree. "
@@ -465,7 +470,7 @@ def run(
                 if (task.id, arm, i) not in done
             )
     # Upper bound per run: the agent and one clarification resume, plus two compiles for JAMNIK arms.
-    planned = sum(4 if "jamnik" in arm else 2 for _, arm, _ in jobs)
+    planned = sum(4 if arm in MODEL_COMPILE_ARMS else 2 for _, arm, _ in jobs)
     try:
         require_budget(planned, workers, dict(os.environ))
     except BudgetError as e:
@@ -598,11 +603,15 @@ def report(
             cells.append(f"{(sum(rs) / len(rs)) if rs else float('nan'):>14.2f}")
         typer.echo(f"{t:28} " + " ".join(cells))
     if expected_repeats is not None:
+        manifest_path = path.with_suffix(".manifest.json")
+        manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
+        planned_arms = manifest.get("arms", list(ARMS[:4]))
+        planned_tasks = set(manifest.get("tasks", [t.id for t in load_tasks()]))
         expected = {
             (task.id, arm, repeat)
             for task in load_tasks()
-            if split is None or task.split == split
-            for arm in ARMS
+            if (split is None or task.split == split) and task.id in planned_tasks
+            for arm in planned_arms
             for repeat in range(expected_repeats)
         }
         missing = expected - trials.keys()

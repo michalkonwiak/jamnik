@@ -97,7 +97,7 @@ def compile_cmd(
     request: Annotated[
         list[str] | None, typer.Argument(help="The request; '-' reads stdin")
     ] = None,
-    backend: BackendOpt = "claude",
+    backend: BackendOpt = "offline",
     model: ModelOpt = None,
     target: Annotated[Target, typer.Option("--target", "-t")] = Target.MARKDOWN,
     as_json: Annotated[bool, typer.Option("--json", help="Print the TaskSpec as JSON")] = False,
@@ -127,7 +127,7 @@ AGENTS = {"claude": Target.CLAUDE, "codex": Target.CODEX}
 def run(
     request: Annotated[list[str] | None, typer.Argument()] = None,
     agent: Annotated[str, typer.Option("--agent", "-a", help="claude or codex")] = "claude",
-    backend: BackendOpt = "claude",
+    backend: BackendOpt = "offline",
     model: ModelOpt = None,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip the confirmation")] = False,
     repo_root: RepoOpt = Path("."),

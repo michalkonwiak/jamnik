@@ -22,8 +22,8 @@ from typing import Annotated
 
 import typer
 
-from jamnik.compiler import SYSTEM, build_prompt, domain_facts, draft_schema
-from jamnik.render import estimate_tokens
+from jamnik.compiler import SYSTEM, build_prompt, compile_task, domain_facts, draft_schema
+from jamnik.render import Target, estimate_tokens, render
 from jamnik.repo import scan
 
 ROOT = Path(__file__).parent
@@ -46,6 +46,8 @@ def measure(raw: str, root: Path) -> dict[str, int]:
         sizes[name] = sizes.get(name, 0) + estimate_tokens(body)
     sizes["system+schema"] = estimate_tokens(SYSTEM + json.dumps(draft_schema()))
     sizes["total"] = estimate_tokens(prompt) + sizes["system+schema"]
+    offline = compile_task(raw, repo, None).spec
+    sizes["offline_spec"] = estimate_tokens(render(offline, Target.CLAUDE))
     return sizes
 
 
@@ -84,7 +86,8 @@ def main(
         for job_id, repo_name, raw in jobs:
             rows.append({"id": job_id, "repo": repo_name, **measure(raw, roots[repo_name])})
     keys = sorted(
-        {k for r in rows for k in r if k not in ("id", "repo")}, key=lambda k: k == "total"
+        {k for r in rows for k in r if k not in ("id", "repo")},
+        key=lambda k: (k == "offline_spec", k == "total"),
     )
     typer.echo(f"{'request':28} {'repo':15} " + " ".join(f"{k[:13]:>13}" for k in keys))
     for r in rows:

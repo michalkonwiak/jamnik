@@ -199,9 +199,12 @@ _WORKFLOW: dict[Kind, tuple[str, ...]] = {
     Kind.CHORE: ("Make the change.", "Run the checks under Definition of Done."),
 }
 
+# Review and proof of the checks belong to the orchestrator (`jamnik verify`, the review loop),
+# which runs them once and only when needed. Asking the agent for them costs a full context
+# resend per extra turn (ADR 0007). Only high risk keeps a review the agent must request.
 _RISK_STEPS: dict[Risk, tuple[str, ...]] = {
     Risk.LOW: (),
-    Risk.MEDIUM: ("Get an independent review of the diff before you report done.",),
+    Risk.MEDIUM: (),
     Risk.HIGH: (
         "Before editing, write a plan with a rollback path and stop for approval.",
         "Keep every step reversible: a flag, a down migration, or a revert-ready commit.",
@@ -230,10 +233,12 @@ def definition_of_done(kind: Kind, repo: Repo) -> tuple[str, ...]:
             "Every question in the request has an answer backed by file:line evidence.",
             "No file in the repository was modified.",
         )
-    checks = [f"`{c.command}` passes." for role in CHECK_ROLES if (c := repo.command(role))]
+    commands = [c.command for role in CHECK_ROLES if (c := repo.command(role))]
+    checks = (f"This passes, run as one command: `{' && '.join(commands)}`.",) if commands else ()
     return (
-        "Each acceptance criterion is met, with the command output or observation as proof.",
+        "Each acceptance criterion is met.",
         *checks,
         "The diff touches only what the request needs. No unrelated edits.",
-        "The final report lists the commands you ran and what they printed.",
+        "Report in a few lines what changed and whether the checks passed. "
+        "The checks are re-run independently, so do not paste their output.",
     )

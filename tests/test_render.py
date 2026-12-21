@@ -10,7 +10,7 @@ def test_request_opens_and_definition_of_done_closes_the_prompt(shop: Path) -> N
     spec = compile_task("fix discount rounding in the cart", scan(shop), None).spec
     for target, first, last in [
         (Target.CLAUDE, "<request>", "</done>"),
-        (Target.MARKDOWN, "## Request", "The final report lists"),
+        (Target.MARKDOWN, "## Request", "do not paste their output"),
     ]:
         text = render(spec, target)
         assert text.startswith(first)

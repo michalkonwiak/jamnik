@@ -1,6 +1,6 @@
 # 6. Default compile model is Claude Sonnet
 
-Status: accepted, 2026-12-19
+Status: accepted, 2026-12-19. The default backend is now offline (ADR 0007); Sonnet remains the default model when `-b claude` is chosen.
 
 ## Context
 

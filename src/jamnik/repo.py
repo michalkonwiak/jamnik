@@ -230,7 +230,7 @@ class Repo:
     def _doc_index(self) -> _Bm25:
         return _Bm25([terms(s.heading) * 2 + terms(s.body or "") for s in self.doc_sections])
 
-    def doc_search(self, query: str) -> list[DocSection]:
+    def doc_search(self, query: str, matched_only: bool = False) -> list[DocSection]:
         """Every doc section, those matching the request first. The query is widened with the
         symbols of the best-matching code files, so a Polish request about `order_total_cents`
         still ranks an English section about shipping first. Sections with no match follow in
@@ -241,7 +241,7 @@ class Repo:
                 q += terms(" ".join(self.outline(path)))
         scores = self._doc_index.score(q)
         order = sorted(range(len(scores)), key=lambda i: (-scores[i], i))
-        return [self.doc_sections[i] for i in order]
+        return [self.doc_sections[i] for i in order if scores[i] > 0 or not matched_only]
 
     def exists(self, path: str) -> bool:
         return path in self._file_set
