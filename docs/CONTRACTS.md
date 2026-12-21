@@ -88,7 +88,7 @@ The hook exits 0 on every error.
 ## Memory
 
 1. Rows belong to one scope: a repository root, or `user`. Every query reads its own repository's scope and `user`, never another repository's.
-2. An answer to a compiler question (CLI or MCP `answers`) becomes a `candidate`. A candidate reaches compiles only after `jamnik memory confirm` or when the identical answer to the identical question is proposed again. A `rejected` memory is not promoted by recurrence.
+2. An answer to a compiler question (CLI or MCP `answers`) becomes a `candidate`, and so does a claim sent through the MCP `remember` tool. A candidate reaches compiles only after `jamnik memory confirm` or when the identical answer to the identical question is proposed again. A `rejected` memory is not promoted by recurrence.
 3. Compiles get at most 5 confirmed memories that share a word with the request, as facts `M1` to `M5`, with the memory's file or `memory #<id> (<origin>)` as source. A constraint citing an `M` fact may use only numbers from that fact's claim (J008 otherwise).
 4. A memory with a `source` file stores the file's SHA-256. When the file's content no longer matches, the memory is stale and is left out until `jamnik memory repin`.
 5. Every change writes an event with the row before and after it. `jamnik memory revert <event>` restores the row before; reverting a creation forgets the memory.
@@ -100,6 +100,7 @@ The hook exits 0 on every error.
 
 - `compile(request, repo=".", backend="offline", model=None, answers=None, target="markdown")` returns `compile_id`, `ready`, `questions`, `prompt` (rendered for `target`), and `spec` (the `TaskSpec` as JSON). Every call is recorded like `jamnik compile`.
 - `verify(repo=".", compile_id=None, timeout=600)` returns the `verify.Bundle` fields plus `refuted`, and stores the bundle. With no compile for the repository it fails with an error.
+- `remember(claim, repo=".", source=None)` stores the claim as a candidate memory and returns `id`, `status`, and `confirm_with` (the CLI command that confirms it). A refused claim returns `error` instead. Nothing an agent sends this way reaches a compile until the user confirms it.
 
 ## Model output
 

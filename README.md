@@ -63,7 +63,7 @@ A headless run creates a git worktree on a branch `jamnik/run-<id>`, runs the ag
 
 ### From any MCP client
 
-`jamnik mcp` serves two tools over stdio: `compile` (request, optional `answers`, `backend` defaulting to `offline`) and `verify` (the latest or a given compile). The client is already a model, so `compile` makes no model call unless you pass `backend="claude"` or `"codex"`.
+`jamnik mcp` serves three tools over stdio: `compile` (request, optional `answers`, `backend` defaulting to `offline`), `verify` (the latest or a given compile), and `remember` (an agent suggests a project fact; it stays a candidate until you run `jamnik memory confirm`). The client is already a model, so `compile` makes no model call unless you pass `backend="claude"` or `"codex"`.
 
 ```sh
 claude mcp add jamnik -- jamnik mcp                                    # Claude Code

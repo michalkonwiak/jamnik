@@ -26,7 +26,8 @@ server = MCPServer(
         "Call `compile` with the user's request before starting a coding task and follow the "
         "returned prompt. If `questions` is not empty, ask the user, then call `compile` again "
         "with `answers`. When the work is done, call `verify` and report its verdicts; an "
-        "`inconclusive` verdict says what still needs evidence."
+        "`inconclusive` verdict says what still needs evidence. When the user explains a lasting "
+        "project rule, call `remember`; the user confirms it before compiles use it."
     ),
 )
 
@@ -61,6 +62,19 @@ def compile(
         "prompt": render(spec, Target(target)),
         "spec": spec.model_dump(mode="json"),
     }
+
+
+@server.tool()
+def remember(claim: str, repo: str = ".", source: str | None = None) -> dict[str, Any]:
+    """Suggest a fact about this project for later compiles, such as a business rule the user
+    explained. It is stored as a candidate; it reaches compiles only after the user runs
+    `jamnik memory confirm <id>`. Give `source` when the fact describes one file: a change to
+    that file marks the fact stale. Never pass credentials; they are refused."""
+    try:
+        m = memory.suggest(scan(Path(repo)), claim, source)
+    except memory.MemoryRefused as e:
+        return {"error": str(e)}
+    return {"id": m.id, "status": m.status.value, "confirm_with": f"jamnik memory confirm {m.id}"}
 
 
 @server.tool(name="verify")

@@ -3,7 +3,9 @@ import json
 from pathlib import Path
 from typing import Any
 
+from jamnik import memory
 from jamnik.mcp_server import server
+from jamnik.repo import scan
 
 
 def call(name: str, **arguments: Any) -> dict[str, Any]:
@@ -15,9 +17,29 @@ def call(name: str, **arguments: Any) -> dict[str, Any]:
     return json.loads(result.content[0].text)  # type: ignore[union-attr]
 
 
-def test_the_server_offers_compile_and_verify() -> None:
+def test_the_server_offers_compile_verify_and_remember() -> None:
     tools = asyncio.run(server.list_tools())
-    assert {t.name for t in tools} == {"compile", "verify"}
+    assert {t.name for t in tools} == {"compile", "verify", "remember"}
+
+
+def test_a_remembered_fact_reaches_compiles_only_after_the_user_confirms(shop: Path) -> None:
+    claim = "Wholesale orders never get the loyalty discount"
+    request = "add a wholesale order discount"
+
+    suggested = call("remember", claim=claim, repo=str(shop))
+    assert suggested["status"] == "candidate"
+    assert suggested["confirm_with"] == f"jamnik memory confirm {suggested['id']}"
+    facts = [f["claim"] for f in call("compile", request=request, repo=str(shop))["spec"]["facts"]]
+    assert claim not in facts
+
+    memory.confirm(scan(shop), suggested["id"])
+    facts = [f["claim"] for f in call("compile", request=request, repo=str(shop))["spec"]["facts"]]
+    assert claim in facts
+
+
+def test_remember_refuses_credentials(shop: Path) -> None:
+    refused = call("remember", claim="The API key is sk-abcdef1234567890abcdef", repo=str(shop))
+    assert "error" in refused
 
 
 def test_compile_then_verify_through_mcp(shop_git: Path) -> None:

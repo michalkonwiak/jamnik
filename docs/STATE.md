@@ -38,6 +38,7 @@ Start a session here. Update this file after each finished stage. Rules for mode
   - Fixed: the 6,000-file scan cap cut in path order, so on larger repositories whole directories late in the alphabet (often `tests/`) were invisible. Over the cap, code and docs now come before assets and data, and when code alone is over it every directory keeps files. On a synthetic 12,000-file repository the offline spec now lists the matching test; before, no test file was scanned.
 
 - **M5, memory: built, verified with deterministic tests.** `src/jamnik/memory.py`, `jamnik memory` (ADR 0009). Answers become candidates; confirmation or a recurring answer promotes them; confirmed memories matching a request reach compiles as `M` facts; an append-only event log with `revert`; staleness by file hash; repository and `user` scopes; credential-like claims refused. `tests/test_memory.py` (8 tests).
+  - MCP clients can suggest memories with `remember`; they stay candidates until `jamnik memory confirm` (`tests/test_mcp.py`, verified with the MCP SDK in-process, not in a real client).
 
 ## What the measurements say
 

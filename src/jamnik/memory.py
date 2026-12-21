@@ -144,20 +144,29 @@ def _pin(repo: Repo, source: str | None) -> str | None:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def add(repo: Repo, claim: str, source: str | None = None, user: bool = False) -> Memory:
-    """A fact the user states directly. It is confirmed at once."""
+def _new(repo: Repo, claim: str, source: str | None, user: bool, origin: str, status: Status):
     memory = Memory(
         id=0,
         scope=_scope(repo, user),
         claim=_check(claim),
-        origin="stated by the user",
+        origin=origin,
         source=source,
         pin=_pin(repo, source),
-        status=Status.CONFIRMED,
+        status=status,
         seen=1,
         at=time.time(),
     )
-    return _write("add", None, memory)
+    return _write("add" if status is Status.CONFIRMED else "suggest", None, memory)
+
+
+def add(repo: Repo, claim: str, source: str | None = None, user: bool = False) -> Memory:
+    """A fact the user states directly. It is confirmed at once."""
+    return _new(repo, claim, source, user, "stated by the user", Status.CONFIRMED)
+
+
+def suggest(repo: Repo, claim: str, source: str | None = None, by: str = "an agent") -> Memory:
+    """A fact someone other than the user proposes. It waits as a candidate for the user."""
+    return _new(repo, claim, source, False, f"suggested by {by}", Status.CANDIDATE)
 
 
 def propose(repo: Repo, question: str, answer: str) -> Memory | None:
