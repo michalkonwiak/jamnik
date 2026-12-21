@@ -248,7 +248,7 @@ def _report_run(state: loop.RunState) -> None:
     if state.commit:
         err.print(f"[dim]review it: git diff {state.base[:12]} {state.branch}[/dim]")
         err.print(f"[dim]take it:   git merge {state.branch}[/dim]")
-    elif state.status is not loop.Status.VERIFIED:
+    else:
         err.print(f"[dim]the uncommitted work is in {state.worktree}[/dim]")
 
 

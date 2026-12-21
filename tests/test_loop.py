@@ -262,6 +262,34 @@ def test_low_risk_work_that_passes_costs_one_agent_turn(repo: Path, fake: Fake) 
     assert spans == ["jamnik.baseline", "jamnik.execute", "jamnik.verify", "jamnik.finish"]
 
 
+def test_a_missing_git_identity_leaves_the_work_staged_instead_of_crashing(
+    repo: Path, fake: Fake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in (
+        "GIT_AUTHOR_NAME",
+        "GIT_AUTHOR_EMAIL",
+        "GIT_COMMITTER_NAME",
+        "GIT_COMMITTER_EMAIL",
+    ):
+        monkeypatch.delenv(name)
+    config = tmp_path / "gitconfig"
+    config.write_text("[user]\n\tuseConfigOnly = true\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    worktree = worktree_of(repo)
+    fake.steps({"write": {cart(worktree): FIXED}})
+
+    result = run(repo, "napraw rabat")
+
+    assert result.exit_code == 0, result.output
+    state = last_run(repo)
+    assert state.status is loop.Status.VERIFIED
+    assert state.commit is None
+    assert "not committed" in result.output
+    staged = loop.git(worktree, "diff", "--cached", "--name-only")
+    assert "src/shop/cart.py" in staged.splitlines()
+
+
 def test_an_agent_that_changes_nothing_is_not_verified(repo: Path, fake: Fake) -> None:
     fake.steps({"message": "Which rounding mode do you want?"})
 

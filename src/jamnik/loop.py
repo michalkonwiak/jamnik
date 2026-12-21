@@ -323,13 +323,19 @@ def _finish(state: RunState, spec: TaskSpec) -> RunState:
     _stage(state)
     changed = git(state.worktree, "diff", "--cached", "--name-only", state.base).splitlines()
     commit = None
+    note = state.note
     if git(state.worktree, "diff", "--cached", "--name-only"):
         title = spec.raw.splitlines()[0][:60] if spec.raw else "task"
-        git(state.worktree, "commit", "-q", "-m", f"jamnik run {state.id}: {title}")
-        commit = git(state.worktree, "rev-parse", "HEAD")
+        try:
+            git(state.worktree, "commit", "-q", "-m", f"jamnik run {state.id}: {title}")
+            commit = git(state.worktree, "rev-parse", "HEAD")
+        except subprocess.CalledProcessError as e:
+            # Commonly no git identity. The verdict does not depend on the commit, and JAMNIK
+            # does not invent an author: the work stays staged for the user to commit.
+            reason = (e.stderr or "").strip().splitlines()[-1:] or ["git commit failed"]
+            note = f"the work is staged but not committed: {reason[0]}"
     findings = (*state.bundle.criteria, *state.bundle.checks) if state.bundle else ()
     status = Status.INCONCLUSIVE
-    note = state.note
     if not changed and not policy.is_read_only(spec.kind):
         note = f"the agent changed no file. Its last message: {state.note or '(none)'}"
     elif any(f.verdict is Verdict.CONFIRMED for f in findings):
