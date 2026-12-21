@@ -1,0 +1,308 @@
+{
+  "summary": {
+    "dev": {
+      "tasks": 9,
+      "recall": 0.667,
+      "top1": 0.556,
+      "listed": 1.67
+    },
+    "holdout": {
+      "tasks": 6,
+      "recall": 0.611,
+      "top1": 0.333,
+      "listed": 2
+    },
+    "v2": {
+      "tasks": 10,
+      "recall": 0.45,
+      "top1": 0,
+      "listed": 2.2
+    },
+    "all": {
+      "tasks": 25,
+      "recall": 0.567,
+      "top1": 0.28,
+      "listed": 1.96
+    }
+  },
+  "tasks": [
+    {
+      "id": "shop_discount_rounding",
+      "split": "dev",
+      "kind": "feature",
+      "recall": 1.0,
+      "top1": true,
+      "listed": 3,
+      "missed": [],
+      "new_files": []
+    },
+    {
+      "id": "shop_free_shipping",
+      "split": "dev",
+      "kind": "feature",
+      "recall": 1.0,
+      "top1": true,
+      "listed": 3,
+      "missed": [],
+      "new_files": []
+    },
+    {
+      "id": "shop_quantity_validation",
+      "split": "dev",
+      "kind": "feature",
+      "recall": 1.0,
+      "top1": true,
+      "listed": 1,
+      "missed": [],
+      "new_files": []
+    },
+    {
+      "id": "shop_login_case",
+      "split": "holdout",
+      "kind": "bugfix",
+      "recall": 1.0,
+      "top1": false,
+      "listed": 2,
+      "missed": [],
+      "new_files": []
+    },
+    {
+      "id": "shop_vat",
+      "split": "dev",
+      "kind": "feature",
+      "recall": 1.0,
+      "top1": true,
+      "listed": 3,
+      "missed": [],
+      "new_files": []
+    },
+    {
+      "id": "ledger_invoice_number",
+      "split": "dev",
+      "kind": "docs",
+      "recall": 0.0,
+      "top1": false,
+      "listed": 0,
+      "missed": [
+        "src/ledger/invoices.py"
+      ],
+      "new_files": [
+        "src/ledger/migrations/002_invoice_number.sql"
+      ]
+    },
+    {
+      "id": "ledger_overdue",
+      "split": "dev",
+      "kind": "feature",
+      "recall": 1.0,
+      "top1": false,
+      "listed": 2,
+      "missed": [],
+      "new_files": []
+    },
+    {
+      "id": "ledger_partial_payments",
+      "split": "dev",
+      "kind": "feature",
+      "recall": 1.0,
+      "top1": true,
+      "listed": 3,
+      "missed": [],
+      "new_files": []
+    },
+    {
+      "id": "ledger_currency_migration",
+      "split": "holdout",
+      "kind": "feature",
+      "recall": 0.0,
+      "top1": false,
+      "listed": 0,
+      "missed": [
+        "src/ledger/invoices.py"
+      ],
+      "new_files": [
+        "src/ledger/migrations/002_currency.sql"
+      ]
+    },
+    {
+      "id": "ledger_late_fee",
+      "split": "holdout",
+      "kind": "feature",
+      "recall": 1.0,
+      "top1": false,
+      "listed": 3,
+      "missed": [],
+      "new_files": []
+    },
+    {
+      "id": "booking_back_to_back",
+      "split": "dev",
+      "kind": "feature",
+      "recall": 0.0,
+      "top1": false,
+      "listed": 0,
+      "missed": [
+        "src/booking/service.py"
+      ],
+      "new_files": []
+    },
+    {
+      "id": "booking_refund",
+      "split": "holdout",
+      "kind": "feature",
+      "recall": 1.0,
+      "top1": true,
+      "listed": 5,
+      "missed": [],
+      "new_files": []
+    },
+    {
+      "id": "booking_rename",
+      "split": "holdout",
+      "kind": "refactor",
+      "recall": 0.6666666666666666,
+      "top1": true,
+      "listed": 2,
+      "missed": [
+        "src/booking/service.py"
+      ],
+      "new_files": []
+    },
+    {
+      "id": "booking_season",
+      "split": "dev",
+      "kind": "feature",
+      "recall": 0.0,
+      "top1": false,
+      "listed": 0,
+      "missed": [
+        "src/booking/service.py"
+      ],
+      "new_files": []
+    },
+    {
+      "id": "booking_capacity",
+      "split": "holdout",
+      "kind": "feature",
+      "recall": 0.0,
+      "top1": false,
+      "listed": 0,
+      "missed": [
+        "src/booking/service.py"
+      ],
+      "new_files": []
+    },
+    {
+      "id": "rental_days",
+      "split": "v2",
+      "kind": "feature",
+      "recall": 0.0,
+      "top1": false,
+      "listed": 2,
+      "missed": [
+        "src/rental/pricing.py"
+      ],
+      "new_files": []
+    },
+    {
+      "id": "rental_young_driver",
+      "split": "v2",
+      "kind": "feature",
+      "recall": 1.0,
+      "top1": false,
+      "listed": 2,
+      "missed": [],
+      "new_files": []
+    },
+    {
+      "id": "rental_long_discount",
+      "split": "v2",
+      "kind": "feature",
+      "recall": 0.0,
+      "top1": false,
+      "listed": 0,
+      "missed": [
+        "src/rental/pricing.py"
+      ],
+      "new_files": []
+    },
+    {
+      "id": "rental_delete",
+      "split": "v2",
+      "kind": "feature",
+      "recall": 1.0,
+      "top1": false,
+      "listed": 6,
+      "missed": [],
+      "new_files": []
+    },
+    {
+      "id": "rental_late_fee",
+      "split": "v2",
+      "kind": "feature",
+      "recall": 1.0,
+      "top1": false,
+      "listed": 6,
+      "missed": [],
+      "new_files": []
+    },
+    {
+      "id": "rental_one_way",
+      "split": "v2",
+      "kind": "feature",
+      "recall": 0.0,
+      "top1": false,
+      "listed": 0,
+      "missed": [
+        "src/rental/pricing.py"
+      ],
+      "new_files": []
+    },
+    {
+      "id": "subs_proration",
+      "split": "v2",
+      "kind": "feature",
+      "recall": 1.0,
+      "top1": false,
+      "listed": 3,
+      "missed": [],
+      "new_files": []
+    },
+    {
+      "id": "subs_coupon_floor",
+      "split": "v2",
+      "kind": "feature",
+      "recall": 0.0,
+      "top1": false,
+      "listed": 0,
+      "missed": [
+        "src/coupons.ts"
+      ],
+      "new_files": []
+    },
+    {
+      "id": "subs_money_format",
+      "split": "v2",
+      "kind": "feature",
+      "recall": 0.0,
+      "top1": false,
+      "listed": 0,
+      "missed": [
+        "src/money.ts"
+      ],
+      "new_files": []
+    },
+    {
+      "id": "subs_rename",
+      "split": "v2",
+      "kind": "refactor",
+      "recall": 0.5,
+      "top1": false,
+      "listed": 3,
+      "missed": [
+        "src/index.ts"
+      ],
+      "new_files": []
+    }
+  ]
+}
