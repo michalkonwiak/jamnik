@@ -370,3 +370,25 @@ def test_oversized_doc_section_cannot_supply_a_partial_number(shop: Path) -> Non
     assert "<domain_docs>" not in backend.prompts[0]
     assert not any(isinstance(r.origin, FromRepo) for r in spec.requirements)
     assert any(d.code == "J002" for d in spec.diagnostics)
+
+
+def test_a_large_tree_is_summarized_by_directory_after_the_ranked_outlines(shop: Path) -> None:
+    for i in range(300):
+        d = shop / "modules" / f"pkg{i % 30}"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"module_with_a_long_name_{i}.txt").write_text("x")
+    backend = FakeBackend(draft())
+    compile_task("fix the discount rounding in apply_discount", scan(shop), backend)
+    repo_map = backend.prompts[0].split("<repo_map>\n")[1].split("\n</repo_map>")[0]
+    assert repo_map.startswith("src/shop/cart.py\n  ")
+    assert "modules/pkg0/ (10 files)" in repo_map
+    assert "module_with_a_long_name" not in repo_map
+    assert len(repo_map) <= 16_000
+
+
+def test_a_small_tree_lists_every_path(shop: Path) -> None:
+    backend = FakeBackend(draft())
+    compile_task("fix the discount rounding in apply_discount", scan(shop), backend)
+    repo_map = backend.prompts[0].split("<repo_map>\n")[1].split("\n</repo_map>")[0]
+    assert "\nsrc/shop/auth.py" in repo_map
+    assert "(" not in repo_map.split("\n")[-1]

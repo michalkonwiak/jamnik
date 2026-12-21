@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal, cast
 
 from pydantic import ValidationError
@@ -39,7 +41,8 @@ from jamnik.ir import (
 )
 from jamnik.repo import Repo, terms
 
-MAP_CHARS = 24_000
+MAP_CHARS = 16_000
+PATHS_CHARS = 4_000
 DOC_CHARS = 6_000
 DOMAIN_CHARS = 8_000
 DOC_INDEX_LINES = 60
@@ -205,25 +208,30 @@ def build_prompt(
 
 
 def repo_map(raw: str, repo: Repo, budget: int = MAP_CHARS) -> str:
-    """Files ranked by relevance to the request: outlines for the best matches, then bare paths."""
-    hits = [p for p, _ in repo.search(raw, k=25)]
+    """Outlines of the files that best match the request, then the rest of the tree: every path
+    when the paths fit in `PATHS_CHARS`, otherwise one line per directory with its file count."""
     lines: list[str] = []
+    shown: set[str] = set()
     used = 0
-    for path in hits:
+    for path, _ in repo.search(raw, k=25):
         block = "\n".join([path, *(f"  {s}" for s in repo.outline(path)[:OUTLINE_LINES])])
-        if used + len(block) > budget // 2:
+        if used + len(block) > budget - PATHS_CHARS:
             break
         lines.append(block)
+        shown.add(path)
         used += len(block) + 1
-    seen = set(hits)
-    for path in repo.files:
-        if path in seen:
-            continue
-        if used + len(path) > budget:
-            lines.append(f"... {len(repo.files) - len(lines)} more files not shown")
+    rest = [f for f in repo.files if f not in shown]
+    if sum(len(f) + 1 for f in rest) <= PATHS_CHARS:
+        return "\n".join([*lines, *rest])
+    dirs = Counter(str(Path(f).parent) for f in rest)
+    used = 0
+    for i, (d, n) in enumerate(sorted(dirs.items())):
+        line = f"{'.' if d == '.' else d}/ ({n} file{'s' if n > 1 else ''})"
+        if used + len(line) > PATHS_CHARS:
+            lines.append(f"... {len(dirs) - i} more directories")
             break
-        lines.append(path)
-        used += len(path) + 1
+        lines.append(line)
+        used += len(line) + 1
     return "\n".join(lines)
 
 
