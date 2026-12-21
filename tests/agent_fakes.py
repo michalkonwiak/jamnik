@@ -32,6 +32,9 @@ step = steps[min(len(calls), len(steps) - 1)]
 if step.get("sleep"):
     import time
     time.sleep(step["sleep"])
+if step.get("fail"):
+    sys.stderr.write(step["fail"])
+    sys.exit(1)
 for path, text in step.get("write", {{}}).items():
     Path(path).write_text(text)
 if "-o" in args:

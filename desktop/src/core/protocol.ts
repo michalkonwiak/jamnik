@@ -86,6 +86,13 @@ export interface Fact {
   source: string;
 }
 
+export interface Failure {
+  kind: FailureKind;
+  advice: string;
+}
+
+export type FailureKind = "limit" | "auth" | "missing" | "timeout" | "other";
+
 export interface FileRef {
   path: string;
   why: string;
@@ -247,6 +254,8 @@ export interface RunView {
   closed: Closed | null;
   /** Running, but no live process is driving it */
   interrupted: boolean;
+  /** Why the agent failed, when it did */
+  failure: Failure | null;
 }
 
 export type Severity = "error" | "warning" | "info";

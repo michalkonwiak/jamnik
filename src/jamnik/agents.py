@@ -44,7 +44,7 @@ class Agent(Protocol):
 
 def _call(cmd: list[str], stdin: str, cwd: str) -> tuple[subprocess.CompletedProcess[str], float]:
     if not shutil.which(cmd[0]):
-        raise FileNotFoundError(f"`{cmd[0]}` is not on PATH")
+        return subprocess.CompletedProcess(cmd, 127, "", f"`{cmd[0]}` is not on PATH"), 0.0
     start = time.monotonic()
     try:
         out = subprocess.run(

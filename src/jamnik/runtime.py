@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from jamnik import doctor, loop, memory, store
 from jamnik.backends import BackendError, make_backend
 from jamnik.compiler import compile_task
+from jamnik.failures import Failure, classify
 from jamnik.ir import Model, TaskSpec
 from jamnik.render import Target, estimate_tokens, render
 from jamnik.repo import Repo, scan
@@ -125,6 +126,7 @@ class Started(Model):
 
 class RunView(loop.RunState):
     interrupted: bool = Field(description="Running, but no live process is driving it")
+    failure: Failure | None = Field(description="Why the agent failed, when it did")
 
 
 class TakeResult(Model):
@@ -282,7 +284,11 @@ class Server:
             and not self._alive(state.id)
             and loop.holder(state.id) is None
         )
-        return RunView(**state.model_dump(), interrupted=interrupted)
+        failure = None
+        prefix = f"{state.agent} failed: "
+        if state.status is loop.Status.FAILED and state.note and state.note.startswith(prefix):
+            failure = classify(state.note.removeprefix(prefix), state.agent)
+        return RunView(**state.model_dump(), interrupted=interrupted, failure=failure)
 
     def _watch(self) -> None:
         while not self._stop.wait(self._poll):

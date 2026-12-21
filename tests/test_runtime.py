@@ -144,6 +144,23 @@ def test_a_cancelled_run_resumes_from_its_checkpoint(
     assert refused["error"]["code"] == -32001
 
 
+def test_a_run_stopped_by_the_provider_limit_says_so(
+    client: Client, repo: Path, fake: Fake
+) -> None:
+    fake.steps({"fail": "ERROR: You've hit your usage limit. Try again later."})
+    compiled = client.call("compile", repo=str(repo), request="napraw rabat")
+    run_id = client.call(
+        "runs.start", repo=str(repo), compile_id=compiled["compile_id"], agent="codex"
+    )["run_id"]
+
+    client.wait(
+        lambda: client.call("runs.show", repo=str(repo), run_id=run_id)["status"] != "running"
+    )
+    shown = client.call("runs.show", repo=str(repo), run_id=run_id)
+    assert shown["status"] == "failed"
+    assert shown["failure"]["kind"] == "limit"
+
+
 def test_the_typescript_contract_matches_the_core_models() -> None:
     assert PROTOCOL_TS.read_text() == runtime.typescript(), (
         "desktop/src/core/protocol.ts is stale: run `jamnik serve --typescript > "

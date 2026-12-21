@@ -118,6 +118,7 @@ The hook exits 0 on every error.
 4. `runs.start` creates the run, starts `jamnik run --resume <id>` in its own process group, and returns `run_id` at once. A run outlives the server.
 5. While a run is watched, every change of phase, status, tokens, or closed state sends a `run.event` notification with the run. `interrupted` is true when the run is `running` but no live process drives it.
 6. `runs.cancel` sends SIGINT to the run's process group; the run keeps its last checkpoint and can be resumed. `runs.resume` starts a new child for an interrupted run only; a live, finished, or closed run is refused.
+7. A run whose agent call failed carries `failure`: `limit`, `auth`, `missing`, `timeout`, or `other`, with advice (`src/jamnik/failures.py`). The markers are matched in the CLI's error text; an unrecognized error is `other` and the note keeps the original text. A missing agent CLI fails the run instead of crashing its process.
 
 ## Model output
 
