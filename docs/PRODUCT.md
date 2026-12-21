@@ -2,7 +2,7 @@
 
 ## Who it is for
 
-One engineer, Michał Konwiak, who works with Claude Code and Codex every day, in Polish and English, across several repositories. Anyone with the same setup can use it.
+Software engineers and tech leads who work with coding agents such as Claude Code and Codex every day, across several repositories, and who write requests in English or in their own language.
 
 ## The problem
 

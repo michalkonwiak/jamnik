@@ -1,16 +1,16 @@
 # Model resource policy
 
-Model calls spend the owner's OpenAI and Anthropic subscription limits. Benchmarks drained both limits in December 2026 and stopped all work. Since then, model calls are a budget the owner approves. Agents do not spend them by default.
+Model calls spend the maintainer's OpenAI and Anthropic subscription limits. Benchmarks drained both limits in December 2026 and stopped all work. Since then, model calls are a budget the maintainer approves. Agents do not spend them by default.
 
 ## Rules
 
-1. **No model-backed benchmark or eval without the owner's approval.** This covers `evals.bench run`, `evals.compiler_eval` with a model backend, `evals.adversarial`, and any script that calls `claude` or `codex`. The approval names a number of calls.
+1. **No model-backed benchmark or eval without the maintainer's approval.** This covers `evals.bench run`, `evals.compiler_eval` with a model backend, `evals.adversarial`, and any script that calls `claude` or `codex`. The approval names a number of calls.
 2. **No parallel model calls.** Model-backed evals run with `--workers 1`. Agents do not start subagents or delegates on their own.
 3. **No repeats at this stage.** Run an eval once. Repeats (`--repeats` above 1) need explicit approval.
 4. **Reuse results.** Do not rerun a finished experiment. Read the records in `evals/results/` and the summaries in `docs/OUTCOME-BENCHMARK.md`.
 5. **Deterministic work runs locally and freely:** unit and integration tests, ruff, pyright, `evals.bench validate`, `evals.bench report`, and `evals.compiler_eval` with the offline backend.
 6. **When a check needs a model, use the smallest representative set,** such as one or two cases that exercise the change. Report which cases ran and why they represent the change.
-7. **Full comparative benchmarks are a separate stage** that starts after the owner accepts its plan and call budget.
+7. **Full comparative benchmarks are a separate stage** that starts after the maintainer accepts its plan and call budget.
 8. **Read selectively.** Start from `docs/STATE.md` and the doc for the area you are changing. Read the parts of a file you need, not the whole tree.
 9. **Leave a resumable state.** After each finished stage, update `docs/STATE.md`: what is done, the measured results with their commands, the decisions taken, and the next tasks.
 

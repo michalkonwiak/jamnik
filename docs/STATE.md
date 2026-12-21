@@ -6,7 +6,7 @@ Start a session here. Update this file after each finished stage. Rules for mode
 
 - **M0, prompt compiler: done.** `jamnik compile`, `run`, `log`, `install`, and the Claude Code hook. `TaskSpec` IR with grounding diagnostics J000 to J008.
 - **Business context: done.** Doc sections (`docs/*.md`, ADRs, README) reach the compiler as citable facts `D1`, `D2`, .... Numbers in a doc-backed rule must come from the cited section. Fact citations may carry their source (`F5 (AGENTS.md)`).
-- **M1, outcome benchmark: tooling done, full run deferred.** `evals/bench.py` runs 5 arms (raw, jamnik, jamnik-offline, pstack, jamnik+pstack) on 25 validated tasks in 5 fixture repos. Partial results are in [OUTCOME-BENCHMARK.md](OUTCOME-BENCHMARK.md). The full run waits for the owner's approval and call budget.
+- **M1, outcome benchmark: tooling done, full run deferred.** `evals/bench.py` runs 5 arms (raw, jamnik, jamnik-offline, pstack, jamnik+pstack) on 25 validated tasks in 5 fixture repos. Partial results are in [OUTCOME-BENCHMARK.md](OUTCOME-BENCHMARK.md). The full run waits for the maintainer's approval and call budget.
 - **Resource policy: in force.** `evals/quota.py` gates model-backed evals on `JAMNIK_LLM_BUDGET` and refuses more than one worker.
 - **M2, verification and evidence: done, one model check pending.**
   - `jamnik verify` runs the repository's own Definition of Done commands and known criterion commands, gives each check a confirmed, refuted, or inconclusive verdict, and stores an evidence bundle (`src/jamnik/verify.py`).
@@ -22,9 +22,9 @@ Start a session here. Update this file after each finished stage. Rules for mode
   - `Repo.search` widens Polish requests with `repo.GLOSSARY` (Polish stems to English identifier words, verb prefixes stripped) and ranks files that contain an exact identifier from the request first.
   - `evals/context_eval.py` (free) scores file recall against the benchmark's reference solutions. All 25 tasks: 0.567 before, 0.88 after; holdout 0.611 to 1.0; v2 0.45 to 0.70. In-sample: the rules were added after reading misses from every split.
   - Compiler eval offline: kind accuracy 0.778 to 1.0, file recall 0.60 to 1.0, spec 285 to 315 estimated tokens (`evals/results/compiler-offline-20261221-search.json`). Those 12 cases were the tuning set.
-  - The model-backed compiler eval that AGENTS.md asks for after a `repo.search` change is deferred: no model calls for evals until the owner approves a budget.
+  - The model-backed compiler eval that AGENTS.md asks for after a `repo.search` change is deferred: no model calls for evals until the maintainer approves a budget.
 
-- **Approved model checks (2026-12-21): done, 6 of 6 calls used.** The owner approved at most 6 sequential calls, no repeats, no full benchmark.
+- **Approved model checks (2026-12-21): done, 6 of 6 calls used.** The maintainer approved at most 6 sequential calls, no repeats, no full benchmark.
   - Compiler eval after the `repo.search` change, Codex, `--cases vat,free-shipping` (2 calls, `evals/results/compiler-codex-6.2-sol-medium-20261221-search.json`): kind 1.0, file recall 1.0, question precision 1.0, recall 1.0 on both, the same as the earlier run (`compiler-codex-6.2-sol-medium-after.json`). Spec tokens 734 and 712 against 681 to 696 and 588 to 742 before: free-shipping is 38 above its earlier maximum, one observation.
   - Compile cost of `7df40fe` (2 calls, `evals/compile_cost.py`): 19,420 to 16,842 input tokens (13% fewer); 14.0 s to 16.8 s, one observation each, so no time claim.
   - Real headless runs (2 calls, `evals/results/headless-real-20261221.json`): Codex `gpt-6.2-sol` and Claude Code `sonnet` each verified the discount-rounding bugfix in one turn; the hidden test passes on both diffs. Codex 140,810 tokens, 30 s; Claude 154,948 tokens, $0.19, 17 s.
@@ -65,7 +65,7 @@ Start a session here. Update this file after each finished stage. Rules for mode
 
 ## Decisions
 
-- Agent CLIs are the model backends (ADR 0002). The benchmark executor is Codex. The owner barred Claude for benchmark runs on 2026-12-20.
+- Agent CLIs are the model backends (ADR 0002). The benchmark executor is Codex.
 - Hidden tests and reference solutions live outside the agent's repository. `evals.bench validate` checks that each hidden test fails on the base repo and passes on the reference.
 - An agent run that changes no file counts as a clarification, which is one intervention.
 
@@ -73,8 +73,8 @@ Start a session here. Update this file after each finished stage. Rules for mode
 
 1. **M4, continued (no model calls):** stale-fact detection by content hash; run only the tests that cover the changed files when the full suite is slow. Measure with `evals/context_eval.py` and the offline compiler eval.
 2. **Model checks waiting for a budget:** one high-risk headless run with the unattended workflow (about 2 calls) to confirm the agent now carries the task out; one isolated Claude headless run on `shop_discount_rounding` (1 call) to compare its tokens with the 154,948 of the non-isolated run in `evals/results/headless-real-20261221.json`. The 2026-12-21 budgets (6 + 6 calls) are spent.
-3. **Client registration:** try `jamnik mcp` in Claude Code, Codex, and Cursor (the owner's sessions, no extra eval calls).
-4. **Benchmark stage (needs approval):** the full run with the `jamnik-offline` arm, and harder tasks that separate the arms. Plan and call budget go to the owner first.
+3. **Client registration:** try `jamnik mcp` in Claude Code, Codex, and Cursor (the maintainer's sessions, no extra eval calls).
+4. **Benchmark stage (needs approval):** the full run with the `jamnik-offline` arm, and harder tasks that separate the arms. Plan and call budget go to the maintainer first.
 
 ## Commands
 

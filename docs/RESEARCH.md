@@ -51,28 +51,25 @@ Decision. The compile call runs with every tool disabled (`--tools ""` for Claud
 
 Decision. `repo.py` ranks files against the request with BM25 over identifier-split path and symbol tokens, then sends outlines of the best matches and bare paths for the rest. Tree-sitter parsing and graph ranking are deferred to M4, when an eval shows lexical ranking failing. Update 2026-12-21: `evals/context_eval.py` scores offline file selection against the outcome benchmark's reference solutions. Polish requests missed English code (recall 0.567 over 25 tasks); a Polish-to-English glossary and exact-identifier matching raised it to 0.88 (`evals/results/context-offline-20261221-{before,after}.json`). The remaining misses need meaning, not words ("dłuższe wynajmy powinny być tańsze" for `pricing.py`).
 
-## pstack, the reference point
+## Prior work: skill-based agent workflows
 
-pstack by Lauren Tan is a set of Markdown skills: about 24 short principles, 22 playbooks, workflow skills such as `/interrogate`, `/arena`, and `/swarm`, and two subagents. Sources are the installed skills in `~/.claude/skills` (read directly) and Flavio Copes, ["A deep dive into pstack"](https://flaviocopes.com/pstack/). JAMNIK's author uses pstack daily, and JAMNIK was built under its `poteto-mode`.
+pstack (Lauren Tan) is a set of Markdown skills for coding agents: short principles, playbooks, and workflow skills such as `/interrogate`, `/arena`, and `/swarm`. Sources: the published skills and Flavio Copes, ["A deep dive into pstack"](https://flaviocopes.com/pstack/).
 
-What pstack gets right, and JAMNIK keeps:
+Ideas JAMNIK shares with it:
 
-- Verification before "done", against the real artifact.
+- Verification against the real artifact before calling work done.
 - Short principles with clear triggers instead of one long system prompt.
 - Isolated worktrees for parallel writers.
-- Proposed skill edits need human approval.
+- Human approval for changes to the agent's own rules.
 
-Where pstack stops, and what JAMNIK does about it:
+Where JAMNIK takes a different design path:
 
-| Limitation | Evidence | JAMNIK response |
-| --- | --- | --- |
-| Rules are prose the model must remember and obey. | `poteto-mode` states "No long-dash character anywhere" as an instruction. Its own `principle-encode-lessons-in-structure` says structure beats instructions. | Grounding rules are code. An ungrounded requirement cannot reach the spec (`compiler.ground`). |
-| The user's raw request goes straight to the model. Nothing checks what the agent thinks was asked. | No typed task representation exists in the skill set. | `TaskSpec` with origins. Every requirement quotes the request or cites a repository fact. |
-| Routing depends on the model reading skill descriptions. | Playbook choice is a model judgment in `poteto-mode`. | Kind, risk, and workflow come from `policy.py` tables. The same input always gets the same process. |
-| No published evaluation. | The only figure in the sources is usage: 9,000 runs in one week (Copes). | `evals/` ships with the code. Results are committed as JSON. |
-| Ceremony and token cost on small tasks. | Copes: "more ceremony than plenty of tasks need" and "token usage adds up fast". | One compile call (measured: $0.013 with Sonnet, $0.0015 with Haiku). The offline hook makes no model call. |
+- Rules live in code where they can. Grounding is a check in `compiler.ground`, not an instruction to the model.
+- The request becomes a typed `TaskSpec` with an origin on every requirement before any agent sees it.
+- Kind, risk, and workflow come from `policy.py` tables, so the same input gets the same process.
+- Evaluations ship with the code and their results are committed as JSON.
 
-JAMNIK does not replace pstack's execution-time discipline today. The two compose. A JAMNIK spec can be the input to a `poteto-mode` session. Milestone M1 measures raw, JAMNIK, pstack, and both together on the same tasks.
+The two approaches compose: a JAMNIK spec can be the input to a skill-driven session. The outcome benchmark includes that skill set alone and combined with JAMNIK as reference conditions, alongside the raw prompt.
 
 ## Open questions this research does not settle
 

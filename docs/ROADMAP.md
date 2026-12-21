@@ -13,7 +13,7 @@ Each milestone ships a working command, tests that fail without it, a measured r
 
 ## M1. Outcome benchmark
 
-The question is whether a JAMNIK spec makes an agent ship correct code more often, for less, than the raw prompt or pstack.
+The question is whether a JAMNIK spec makes an agent ship correct code more often, and at what cost, than the raw prompt. An established skill set (pstack), alone and combined with JAMNIK, runs as a reference condition.
 
 - 15 or more tasks across 3 fixture repositories (Python, TypeScript, and one with a database), each with hidden acceptance tests and an existing suite for regression checks.
 - `evals/bench.py` runs each arm with `codex exec` in a fresh, temporary Git repository. The grader copies in hidden tests after the agent finishes and runs the fixture's original tests for regressions.
@@ -23,7 +23,7 @@ The question is whether a JAMNIK spec makes an agent ship correct code more ofte
 
 Exit: a committed report with all planned repeats. The [partial report](OUTCOME-BENCHMARK.md) records where the provider quota interrupted the run. If JAMNIK does not beat raw prompts on pass rate or cost, M2 starts with compiler improvements.
 
-Status (2026-12-21): the harness, 25 validated tasks in 5 fixture repositories (4 Python, 1 TypeScript, 1 with SQLite), and the adversarial set are done. The full run is deferred to a benchmark stage the owner approves, with its call budget ([resource policy](RESOURCE-POLICY.md)). The partial Sonnet and Codex runs show every arm tied on pass rate. On Codex, JAMNIK cost more tokens and time than raw because of the compile call. M2 therefore starts by cutting compile cost.
+Status (2026-12-21): the harness, 25 validated tasks in 5 fixture repositories (4 Python, 1 TypeScript, 1 with SQLite), and the adversarial set are done. The full run is deferred to a benchmark stage the maintainer approves, with its call budget ([resource policy](RESOURCE-POLICY.md)). The partial Sonnet and Codex runs show every arm tied on pass rate. On Codex, JAMNIK cost more tokens and time than raw because of the compile call. M2 therefore starts by cutting compile cost.
 
 ## M2. Verification and evidence
 
