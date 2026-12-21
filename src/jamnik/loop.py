@@ -27,7 +27,7 @@ from jamnik.backends import Backend, BackendError
 from jamnik.compiler import strict_schema
 from jamnik.ir import Kind, Model, Risk, TaskSpec
 from jamnik.render import Target, render
-from jamnik.repo import Repo, scan
+from jamnik.repo import SECRET, SKIP_DIRS, Repo, scan
 from jamnik.trace import Tracer
 from jamnik.verify import Bundle, Verdict, verify
 
@@ -389,6 +389,31 @@ def _diff(state: RunState) -> str:
     _stage(state, "-N")
     text = git(state.worktree, "diff", state.base)
     return text if len(text) <= DIFF_CHARS else text[:DIFF_CHARS] + "\n... diff truncated"
+
+
+def peek(state: RunState, limit: int = 400_000) -> tuple[str, bool]:
+    """The run's change against its base, committed or not, without touching the index, so it
+    is safe while the agent works. New files are included; secret-looking files and dependency
+    or build directories are left out, as when staging. Returns the diff and whether it was cut."""
+    wt = state.worktree
+
+    def keep(path: str) -> bool:
+        return not SECRET.search(path) and not set(Path(path).parts) & SKIP_DIRS
+
+    tracked = [p for p in git(wt, "diff", "--name-only", state.base).splitlines() if keep(p)]
+    parts = [git(wt, "diff", state.base, "--", *tracked)] if tracked else []
+    for path in git(wt, "ls-files", "--others", "--exclude-standard").splitlines():
+        if keep(path):
+            new = subprocess.run(  # exits 1 when the files differ, which they always do
+                ["git", "diff", "--no-index", "--", "/dev/null", path],
+                cwd=wt,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            parts.append(new.stdout.strip())
+    text = "\n".join(p for p in parts if p)
+    return text[:limit], len(text) > limit
 
 
 def _finish(state: RunState, spec: TaskSpec) -> RunState:

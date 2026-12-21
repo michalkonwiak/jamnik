@@ -127,6 +127,12 @@ class Started(Model):
 class RunView(loop.RunState):
     interrupted: bool = Field(description="Running, but no live process is driving it")
     failure: Failure | None = Field(description="Why the agent failed, when it did")
+    intent: str | None = Field(description="What the run's spec asks for")
+
+
+class Diff(Model):
+    text: str = Field(description="Unified diff of the run against its base")
+    truncated: bool
 
 
 class TakeResult(Model):
@@ -163,6 +169,7 @@ METHODS: dict[str, tuple[type[BaseModel], Any]] = {
     "runs.show": (RunParams, RunView),
     "runs.cancel": (RunParams, Ok),
     "runs.resume": (ResumeParams, RunView),
+    "runs.diff": (RunParams, Diff),
     "runs.take": (RunParams, TakeResult),
     "runs.drop": (RunParams, RunView),
     "memory.list": (RepoParams, list[memory.Memory]),
@@ -288,7 +295,11 @@ class Server:
         prefix = f"{state.agent} failed: "
         if state.status is loop.Status.FAILED and state.note and state.note.startswith(prefix):
             failure = classify(state.note.removeprefix(prefix), state.agent)
-        return RunView(**state.model_dump(), interrupted=interrupted, failure=failure)
+        entry = store.entry(Path(state.repo), state.compile_id)
+        intent = entry.spec.intent if entry else None
+        return RunView(
+            **state.model_dump(), interrupted=interrupted, failure=failure, intent=intent
+        )
 
     def _watch(self) -> None:
         while not self._stop.wait(self._poll):
@@ -426,6 +437,13 @@ class Server:
             raise RpcError(REFUSED, f"run #{state.id} is {now}; only an interrupted run resumes")
         self._spawn(state, p.review)
         return self._view(state)
+
+    def runs_diff(self, p: RunParams) -> Diff:
+        state = self._load(p)
+        if state.closed or not Path(state.worktree).is_dir():
+            raise RpcError(REFUSED, f"run #{state.id} has no worktree any more")
+        text, truncated = loop.peek(state)
+        return Diff(text=text, truncated=truncated)
 
     def runs_take(self, p: RunParams) -> TakeResult:
         try:

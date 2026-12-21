@@ -29,6 +29,7 @@ const METHODS: &[&str] = &[
     "runs.show",
     "runs.cancel",
     "runs.resume",
+    "runs.diff",
     "runs.take",
     "runs.drop",
     "memory.list",

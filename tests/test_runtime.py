@@ -113,6 +113,25 @@ def test_a_started_run_streams_its_phases_until_it_is_verified(
     shown = client.call("runs.show", repo=str(repo), run_id=run_id)
     assert shown["status"] == "verified"
     assert [r["id"] for r in client.call("runs.list", repo=str(repo))] == [run_id]
+    assert shown["intent"]
+
+
+def test_the_diff_shows_the_change_but_no_secrets(client: Client, repo: Path, fake: Fake) -> None:
+    worktree = worktree_of(repo)
+    fake.steps({"write": {cart(worktree): FIXED, str(Path(worktree) / ".env"): "TOKEN=x\n"}})
+    compiled = client.call("compile", repo=str(repo), request="napraw rabat")
+    run_id = client.call(
+        "runs.start", repo=str(repo), compile_id=compiled["compile_id"], agent="codex"
+    )["run_id"]
+    client.wait(
+        lambda: client.call("runs.show", repo=str(repo), run_id=run_id)["status"] != "running"
+    )
+
+    diff = client.call("runs.diff", repo=str(repo), run_id=run_id)
+
+    assert "+# fixed" in diff["text"]
+    assert ".env" not in diff["text"]
+    assert diff["truncated"] is False
 
 
 def test_a_cancelled_run_resumes_from_its_checkpoint(

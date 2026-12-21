@@ -63,6 +63,12 @@ export interface Diagnostic {
   message: string;
 }
 
+export interface Diff {
+  /** Unified diff of the run against its base */
+  text: string;
+  truncated: boolean;
+}
+
 export interface DoctorFinding {
   name: string;
   level: Level;
@@ -256,6 +262,8 @@ export interface RunView {
   interrupted: boolean;
   /** Why the agent failed, when it did */
   failure: Failure | null;
+  /** What the run's spec asks for */
+  intent: string | null;
 }
 
 export type Severity = "error" | "warning" | "info";
@@ -329,6 +337,7 @@ export interface Methods {
   "runs.show": { params: RunParams; result: RunView };
   "runs.cancel": { params: RunParams; result: Ok };
   "runs.resume": { params: ResumeParams; result: RunView };
+  "runs.diff": { params: RunParams; result: Diff };
   "runs.take": { params: RunParams; result: TakeResult };
   "runs.drop": { params: RunParams; result: RunView };
   "memory.list": { params: RepoParams; result: Memory[] };
