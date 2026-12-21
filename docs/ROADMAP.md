@@ -63,7 +63,7 @@ The shortest path through the whole product in one window: onboarding, repositor
 
 1. Core protocol: `jamnik serve` (JSON-RPC over stdio), typed and versioned, with generated TypeScript types. Runs execute in child processes; progress arrives as `run.event` notifications; cancel keeps the checkpoint.
 2. Tauri shell: finds and supervises Core, forwards allow-listed calls, native folder picker.
-3. UI: onboarding from `doctor`, projects, a composer with the live offline spec, the run view driven by real events, verification and take or drop.
+3. UI: onboarding from `doctor`, projects, a composer that compiles offline on request (each compile is recorded, so it does not run on every keystroke), the run view driven by real events, verification and take or drop.
 4. Design system: tokens, type, color in light and dark, the components the slice uses, keyboard-first navigation.
 5. Verified in the running app at several window sizes, with long specs and a long run history.
 
