@@ -2,7 +2,7 @@
 
 The dachshund faces right. Its stepped pixel tail, long body, rounded paws, and hanging ear share a 128 by 64 grid. The terminal prompt cut into the flank matches the prompt on the laptop. Preserve the transparent eye, smile, ear, and prompt at all sizes. Keep the original aspect ratio. Leave at least one paw height of clear space around the silhouette.
 
-The custom uppercase wordmark uses paths on a 290 by 56 grid. Both the wordmark and the dog work as CSS masks. Use the same color for both. Use graphite `#191919` on light backgrounds and chalk `#f7f7f6` on dark backgrounds.
+The custom uppercase wordmark uses paths on a 290 by 56 grid. Both the wordmark and the dog work as CSS masks. Use the same color for both. Keep every illustration in grayscale, including hair, skin, and gradient stops. Each RGB triplet must have three equal channels. Use graphite `#191919` on light backgrounds and chalk `#f7f7f7` on dark backgrounds.
 
 | Asset | Use |
 | --- | --- |

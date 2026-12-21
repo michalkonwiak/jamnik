@@ -4,7 +4,7 @@ import subprocess
 from pathlib import Path
 
 HERE = Path(__file__).parent
-INK, PAPER = "#191919", "#f7f7f6"
+INK, PAPER = "#191919", "#f7f7f7"
 
 DOG = (
     "M2 8h6v6H2z M8 14h6v6H8z M14 20h6v6h5 Q28 25 32 25 H80 "
