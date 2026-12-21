@@ -86,6 +86,37 @@ def test_typescript_tests_reach_code_through_an_index_file(shop: Path) -> None:
     assert scan(shop).tests_for("web/money.ts") == ["web/app.test.ts"]
 
 
+def test_a_capped_scan_keeps_code_before_assets(
+    shop: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (shop / "assets").mkdir()
+    for i in range(20):
+        (shop / "assets" / f"img{i}.png").write_bytes(b"x")
+    (shop / "zz_tests").mkdir()
+    (shop / "zz_tests" / "test_late.py").write_text("def test_it():\n    pass\n")
+    monkeypatch.setattr("jamnik.repo.MAX_FILES", 12)
+
+    files = scan(shop).files
+
+    assert len(files) == 12
+    assert "zz_tests/test_late.py" in files
+    assert "src/shop/cart.py" in files
+
+
+def test_a_capped_scan_keeps_every_code_directory(
+    shop: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (shop / "aaa").mkdir()
+    for i in range(30):
+        (shop / "aaa" / f"m{i}.py").write_text("x = 1\n")
+    monkeypatch.setattr("jamnik.repo.MAX_FILES", 10)
+
+    files = scan(shop).files
+
+    assert len(files) == 10
+    assert {"tests/test_cart.py", "src/shop/cart.py"} <= set(files)
+
+
 def test_outline_lists_python_symbols_with_line_numbers(shop: Path) -> None:
     outline = scan(shop).outline("src/shop/cart.py")
     assert "class Cart [add, subtotal_cents] :12" in outline

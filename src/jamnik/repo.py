@@ -22,6 +22,8 @@ from jamnik import store
 from jamnik.ir import Fact
 
 MAX_FILES = 6000
+# Outside git, stop walking here; `_within_cap` then picks MAX_FILES from what was found.
+WALK_LIMIT = 60_000
 MAX_BYTES = 200_000
 OUTLINE_FORMAT = 2
 AGENT_DOCS = (
@@ -530,16 +532,43 @@ def scan(root: Path) -> Repo:
     )
     is_git = listed.returncode == 0
     candidates = listed.stdout.split("\0") if is_git else _walk(root)
-    files = [f for f in candidates if f and _listable(root, f)][:MAX_FILES]
+    named = [f for f in candidates if f and not _skipped(f)]
+    files = [f for f in _within_cap(named, MAX_FILES) if _listable(root, f)]
     repo = Repo(root=root, files=sorted(files), commands=[], agent_docs={}, is_git=is_git)
     repo.agent_docs = {p: t for p in AGENT_DOCS if repo.exists(p) and (t := repo.text(p))}
     repo.commands = _commands(repo)
     return repo
 
 
+def _skipped(rel: str) -> bool:
+    return bool(SECRET.search(rel) or set(Path(rel).parts) & SKIP_DIRS)
+
+
+def _within_cap(paths: list[str], cap: int) -> list[str]:
+    """At most `cap` paths. Code and docs come before assets, data, and lockfiles, and when
+    code alone is over the cap every directory keeps some files: a cut in path order would
+    drop whole directories late in the alphabet, often `tests/`."""
+    if len(paths) <= cap:
+        return paths
+    primary = [p for p in paths if Path(p).suffix in LANG or p.lower().endswith(DOC_SUFFIXES)]
+    if len(primary) >= cap:
+        by_dir: dict[str, list[str]] = {}
+        for p in sorted(primary):
+            by_dir.setdefault(p.rpartition("/")[0], []).append(p)
+        groups = list(by_dir.values())
+        picked: list[str] = []
+        for i in range(max(map(len, groups))):
+            picked += [g[i] for g in groups if i < len(g)]
+            if len(picked) >= cap:
+                break
+        return sorted(picked[:cap])
+    chosen = set(primary)
+    return sorted(primary + [p for p in paths if p not in chosen][: cap - len(primary)])
+
+
 def _listable(root: Path, rel: str) -> bool:
     """A regular file inside the repository that is neither secret-looking nor in a skipped dir."""
-    if SECRET.search(rel) or set(Path(rel).parts) & SKIP_DIRS:
+    if _skipped(rel):
         return False
     p = root / rel
     try:
@@ -554,7 +583,7 @@ def _walk(root: Path) -> list[str]:
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
         base = Path(current).relative_to(root)
         out += [(base / n).as_posix() for n in sorted(names)]
-        if len(out) >= MAX_FILES * 2:
+        if len(out) >= WALK_LIMIT:
             break
     return out
 
