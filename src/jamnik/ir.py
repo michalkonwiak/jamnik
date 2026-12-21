@@ -100,10 +100,13 @@ class Observe(Model):
 
 
 class StayIn(Model):
-    """Only these paths may change: a limit the user stated, checked against the diff."""
+    """Limits the user stated on what may change, checked against the diff. Empty `allowed`
+    means any path not otherwise excluded."""
 
     kind: Literal["scope"] = "scope"
-    paths: tuple[str, ...]
+    allowed: tuple[str, ...] = ()
+    forbidden: tuple[str, ...] = ()
+    keep_tests: bool = False
 
 
 Check = Annotated[RunCommand | AddTest | Observe | StayIn, Field(discriminator="kind")]

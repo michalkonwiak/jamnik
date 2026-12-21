@@ -145,11 +145,26 @@ def _test_added(
     return verdict, f"{shown} changed; `{command.command}`: {reason}"
 
 
-def _within(changed: tuple[str, ...], allowed: tuple[str, ...]) -> tuple[Verdict, str]:
-    """A scope the user stated holds when every changed path is one of, or under, `allowed`."""
-    outside = [p for p in changed if not any(p == a or p.startswith(f"{a}/") for a in allowed)]
-    if outside:
-        return Verdict.REFUTED, f"changed outside the stated scope: {', '.join(outside[:5])}"
+def _within(
+    changed: tuple[str, ...], limit: StayIn, tests_at_head: set[str]
+) -> tuple[Verdict, str]:
+    """A scope the user stated holds when no changed path breaks any of its limits. Frozen tests
+    are the test files that existed before the change; adding a new test is allowed."""
+
+    def under(path: str, roots: tuple[str, ...]) -> bool:
+        return any(path == r or path.startswith(f"{r}/") for r in roots)
+
+    broken = [
+        *(
+            f"outside the stated scope: {p}"
+            for p in changed
+            if limit.allowed and not under(p, limit.allowed)
+        ),
+        *(f"protected path changed: {p}" for p in changed if under(p, limit.forbidden)),
+        *(f"test file changed: {p}" for p in changed if p in tests_at_head),
+    ]
+    if broken:
+        return Verdict.REFUTED, "; ".join(broken[:5])
     return Verdict.CONFIRMED, f"changed only {', '.join(changed)}" if changed else "no file changed"
 
 
@@ -212,8 +227,12 @@ def verify(spec: TaskSpec, compile_id: int, repo: Repo, timeout: int = TIMEOUT_S
                 criteria.append(
                     Finding(id=c.id, statement=c.statement, verdict=verdict, reason=reason)
                 )
-            case StayIn(paths=ps):
-                verdict, reason = _within(changed, ps)
+            case StayIn() as limit:
+                tests = [p for p in changed if limit.keep_tests and is_test(p)]
+                at_head = (
+                    repo.git("ls-tree", "-r", "--name-only", "HEAD", "--", *tests) if tests else ""
+                )
+                verdict, reason = _within(changed, limit, set(at_head.splitlines()))
                 criteria.append(
                     Finding(id=c.id, statement=c.statement, verdict=verdict, reason=reason)
                 )

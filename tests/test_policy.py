@@ -48,7 +48,7 @@ def test_agents_are_not_asked_to_prove_or_review_what_the_orchestrator_checks() 
 
 
 @pytest.mark.parametrize(
-    ("raw", "paths"),
+    ("raw", "allowed"),
     [
         ("popraw rabat, zmien tylko src/shop/cart.py", ("src/shop/cart.py",)),
         ("napraw to, edytuj wyłącznie src/shop/cart.py i tests/", ("src/shop/cart.py", "tests")),
@@ -57,14 +57,43 @@ def test_agents_are_not_asked_to_prove_or_review_what_the_orchestrator_checks() 
             "change only src/shop/orders.py, src/shop/cart.py",
             ("src/shop/orders.py", "src/shop/cart.py"),
         ),
-        ("zmien tylko src/shop/nope.py", ()),
-        ("popraw rabat w src/shop/cart.py", ()),
     ],
 )
 def test_a_request_that_limits_the_files_gets_a_scope(
-    shop: Path, raw: str, paths: tuple[str, ...]
+    shop: Path, raw: str, allowed: tuple[str, ...]
 ) -> None:
-    assert scope(raw, scan(shop)) == paths
+    limit = scope(raw, scan(shop))
+    assert limit is not None
+    assert limit.allowed == allowed
+
+
+def test_a_request_that_protects_files_or_tests_gets_a_scope(shop: Path) -> None:
+    repo = scan(shop)
+    polish = scope("popraw rabat, nie ruszaj testów ani src/shop/auth.py", repo)
+    english = scope("fix the discount but don't touch src/shop/orders.py", repo)
+
+    assert polish is not None
+    assert (polish.allowed, polish.forbidden, polish.keep_tests) == (
+        (),
+        ("src/shop/auth.py",),
+        True,
+    )
+    assert english is not None
+    assert english.forbidden == ("src/shop/orders.py",)
+    assert not english.keep_tests
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "zmien tylko src/shop/nope.py",
+        "popraw rabat w src/shop/cart.py",
+        "popraw rabat, testow nie odpalaj",
+        "nie ruszaj tego jeszcze",
+    ],
+)
+def test_requests_without_a_real_limit_get_no_scope(shop: Path, raw: str) -> None:
+    assert scope(raw, scan(shop)) is None
 
 
 def test_unattended_high_risk_work_reports_its_plan_instead_of_stopping() -> None:

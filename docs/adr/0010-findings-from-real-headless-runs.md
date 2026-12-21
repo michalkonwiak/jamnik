@@ -20,5 +20,5 @@ The owner approved 6 model calls to check two mechanisms on real agent CLIs: res
 ## Consequences
 
 - All four rules are deterministic and tested on fakes (`tests/test_loop.py`, `tests/test_verify.py`, `tests/test_policy.py`). Whether the unattended wording gets a real agent to carry out a high-risk task has not been run again: that needs another approved call.
-- Scope detection is lexical. "Don't touch X" (a forbidden path) and scopes named only by module or function are not recognized yet.
+- Scope detection is lexical. It reads "only X", "don't touch X", and "don't touch the tests" (existing test files frozen, new tests allowed). Scopes named only by module or function are not recognized.
 - Resumed turns are not cheap: on Codex the fix turn cost 66.6k tokens against 49.3k for the first turn, and on Claude Code 117.7k against 112.1k, because the session's context is sent again. A refuted check costs about one more full turn, which is why the loop sends only the failing output and caps rounds, and why, outside bugfixes, a check that was already red before the run gets no fix turn at all.

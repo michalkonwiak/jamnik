@@ -80,7 +80,7 @@ def _check(c: object) -> str:
         case Observe(how=h):
             return f"observe: {h}"
         case StayIn():
-            return "JAMNIK checks the diff stays within these paths"
+            return "JAMNIK checks the diff against it"
         case _:
             return ""
 

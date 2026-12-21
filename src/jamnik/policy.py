@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from jamnik.ir import Kind, Risk
+from jamnik.ir import Kind, Risk, StayIn
 from jamnik.repo import Repo
 
 _KIND_PATTERNS: dict[Kind, tuple[str, ...]] = {
@@ -230,20 +230,44 @@ _UNATTENDED_RISK_STEPS: dict[Risk, tuple[str, ...]] = {
 _EDIT = r"(?:zmie[nń]\w*|edytuj|modyfikuj|ruszaj|dotykaj|change|edit|touch|modify)"
 _ONLY = r"(?:tylko|wy[lł][aą]cznie|only)"
 _SCOPE = re.compile(rf"\b(?:{_EDIT}\s+{_ONLY}|{_ONLY}\s+{_EDIT})\s+(.*)", re.IGNORECASE)
-_JOINERS = {"i", "oraz", "lub", "and", "or", "w", "the", "plik", "pliki", "file", "files"}
+_KEEP_OUT = re.compile(
+    r"\b(?:nie\s+(?:ruszaj|zmieniaj|edytuj|dotykaj|modyfikuj)|(?:don'?t|do\s+not|never)\s+"
+    r"(?:touch|change|edit|modify))\s+(.*)",
+    re.IGNORECASE,
+)
+_TESTS_WORD = re.compile(r"^(?:test(?:s|y|[oó]w)?|test\s+files)$", re.IGNORECASE)
+_JOINERS = frozenset(
+    {
+        "i",
+        "oraz",
+        "lub",
+        "ani",
+        "and",
+        "or",
+        "nor",
+        "w",
+        "the",
+        "any",
+        "plik",
+        "pliki",
+        "file",
+        "files",
+    }
+)
 
 
-def scope(raw: str, repo: Repo) -> tuple[str, ...]:
-    """Paths the request limits the change to ("zmień tylko src/x.py", "only touch src/x.py").
-    Only paths that exist inside the repository count; a request naming none gets no scope."""
-    m = _SCOPE.search(raw)
-    if not m:
-        return ()
+def _paths(clause: str, repo: Repo) -> tuple[list[str], bool]:
+    """Existing repository paths listed at the start of `clause`, and whether it names the
+    tests. Reading stops at the first word that is neither."""
     root = repo.root.resolve()
     paths: list[str] = []
-    for token in re.split(r"[\s,]+", m.group(1)):
+    tests = False
+    for token in re.split(r"[\s,]+", clause):
         word = token.strip("`'\"").rstrip(".;:!?)")
         if word.lower() in _JOINERS or not word:
+            continue
+        if _TESTS_WORD.match(word):
+            tests = True
             continue
         if "/" not in word and "." not in word:
             break
@@ -251,7 +275,32 @@ def scope(raw: str, repo: Repo) -> tuple[str, ...]:
         target = (root / path).resolve()
         if target.is_relative_to(root) and target.exists():
             paths.append(path)
-    return tuple(paths)
+    return paths, tests
+
+
+def scope(raw: str, repo: Repo) -> StayIn | None:
+    """What the request limits the change to ("zmień tylko src/x.py", "only touch src/x.py") or
+    keeps out of it ("nie ruszaj testów", "don't touch src/y.py"). Only paths that exist inside
+    the repository count; a request that names none gets no scope."""
+    allowed = _paths(m.group(1), repo)[0] if (m := _SCOPE.search(raw)) else []
+    forbidden, keep_tests = (
+        _paths(k.group(1), repo) if (k := _KEEP_OUT.search(raw)) else ([], False)
+    )
+    if not (allowed or forbidden or keep_tests):
+        return None
+    return StayIn(allowed=tuple(allowed), forbidden=tuple(forbidden), keep_tests=keep_tests)
+
+
+def describe(limit: StayIn) -> str:
+    parts: list[str] = []
+    if limit.allowed:
+        parts.append(f"Change only {', '.join(limit.allowed)}")
+    if limit.forbidden:
+        parts.append(f"leave {', '.join(limit.forbidden)} unchanged")
+    if limit.keep_tests:
+        parts.append("leave existing test files unchanged (new tests are fine)")
+    text = "; ".join(parts)
+    return f"{text[0].upper()}{text[1:]}, as the request says."
 
 
 _READ_ONLY = (Kind.INVESTIGATE, Kind.REVIEW)

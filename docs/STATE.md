@@ -38,6 +38,7 @@ Start a session here. Update this file after each finished stage. Rules for mode
   - Checkpoints in the `runs` table after every phase; `jamnik run --resume <id>`, `jamnik runs`. Spans in `$JAMNIK_HOME/traces/run-<id>.jsonl`.
   - Verified on fakes: `tests/test_loop.py` (9 tests, fake `codex` and `claude` executables) covers the fix round, round cap, token cap, resume, review, secret filtering, the no-change case, and Claude's permission flags.
   - `jamnik runs take <id>` applies a finished run's change to your tree, uncommitted, and removes its worktree and branch; `jamnik runs drop <id>` discards it. Tested on fakes (`tests/test_loop.py`) and used on the two real runs' worktrees.
+  - `Scope` also covers "nie ruszaj X" / "don't touch X" and frozen tests ("nie ruszaj testów": existing test files may not change, new ones may be added). Re-verifying Claude's real worktree with that wording refutes `Scope`.
   - Adaptive fix turns: outside bugfixes, a run whose only failures were already red at baseline spends no fix turn (one measured fix turn cost 50k to 118k tokens) and ends `inconclusive` with a note. Tested on fakes.
   - Interrupted sessions: one process per run (pid lock, stale locks taken over), interrupted runs listed with their resume command, Ctrl-C exits 130 with the checkpoint kept. Tested on fakes.
   - Verified in a real session: the first-turn and resume flags of both CLIs, and the Codex review call.

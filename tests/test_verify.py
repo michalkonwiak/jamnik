@@ -142,3 +142,22 @@ def test_a_request_scoped_to_one_file_is_refuted_by_edits_elsewhere(shop_git: Pa
     bundle = json.loads(run(shop_git, "--json").stdout)
     scope = next(f for f in bundle["criteria"] if f["id"] == "Scope")
     assert scope["verdict"] == "confirmed"
+
+
+def test_a_request_that_freezes_the_tests_is_refuted_by_a_test_edit(shop_git: Path) -> None:
+    repo = scan(shop_git)
+    spec = compile_task("dodaj kody rabatowe, nie ruszaj testów", repo, None).spec
+    store.record(repo.root, "offline", None, spec, None)
+    (shop_git / "tests/test_cart.py").write_text("def test_nothing():\n    pass\n")
+
+    bundle = json.loads(run(shop_git, "--json").stdout)
+
+    scope = next(f for f in bundle["criteria"] if f["id"] == "Scope")
+    assert scope["verdict"] == "refuted"
+    assert "test file changed: tests/test_cart.py" in scope["reason"]
+
+    (shop_git / "tests/test_cart.py").write_text((FIXTURE / "tests/test_cart.py").read_text())
+    (shop_git / "tests/test_codes.py").write_text("def test_codes():\n    pass\n")
+    bundle = json.loads(run(shop_git, "--json").stdout)
+    scope = next(f for f in bundle["criteria"] if f["id"] == "Scope")
+    assert scope["verdict"] == "confirmed"
