@@ -64,11 +64,6 @@ class Bundle(Model):
         return any(f.verdict is Verdict.REFUTED for f in (*self.criteria, *self.checks))
 
 
-def changed_files(repo: Repo) -> tuple[str, ...]:
-    out = repo.git("status", "--porcelain", "--untracked-files=all")
-    return tuple(sorted(line[3:] for line in out.splitlines() if line))
-
-
 def diff_sha256(repo: Repo, changed: tuple[str, ...]) -> str:
     """Hash of the tracked diff against HEAD plus untracked file contents. Secret-looking
     files contribute their path only, so their contents are never read."""
@@ -80,7 +75,9 @@ def diff_sha256(repo: Repo, changed: tuple[str, ...]) -> str:
         h.update(path.encode())
         p = repo.root / path
         if not SECRET.search(path) and p.is_file():
-            h.update(p.read_bytes())
+            with p.open("rb") as f:
+                for chunk in iter(lambda: f.read(1 << 20), b""):
+                    h.update(chunk)
     return h.hexdigest()
 
 
@@ -136,7 +133,7 @@ def verify(spec: TaskSpec, compile_id: int, repo: Repo, timeout: int = TIMEOUT_S
             runs[command] = run_command(command, repo, timeout)
         return runs[command]
 
-    changed = changed_files(repo)
+    changed = tuple(repo.changed())
     checks: list[Finding] = []
     if policy.is_read_only(spec.kind):
         verdict = Verdict.REFUTED if changed else Verdict.CONFIRMED

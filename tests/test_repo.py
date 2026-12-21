@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -197,3 +198,13 @@ def test_doc_headings_inside_a_longer_code_fence_stay_literal(shop: Path) -> Non
         "```\n````\n\n## Shipping\n\nUse the configured tariff.\n"
     )
     assert [s.heading for s in scan(shop).doc_sections] == ["Examples", "Shipping"]
+
+
+def test_changed_paths_keep_leading_dots_spaces_and_renames(shop_git: Path) -> None:
+    (shop_git / "AGENTS.md").write_text("changed\n")
+    (shop_git / "my notes.txt").write_text("x")
+    subprocess.run(["git", "mv", "pyproject.toml", "project.toml"], cwd=shop_git, check=True)
+    (shop_git / ".env").write_text("TOKEN=x")
+    repo = scan(shop_git)
+    assert repo.changed() == [".env", "AGENTS.md", "my notes.txt", "project.toml"]
+    assert repo.dirty() == ["AGENTS.md", "my notes.txt", "project.toml"]

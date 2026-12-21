@@ -20,6 +20,10 @@ JAMNIK reads a repository and sends parts of it to a model through an agent CLI.
 - It does not sandbox the agent that executes the spec. That agent runs with its own permissions.
 - It does not scan file contents for secrets. Outlines hold symbol names, parameter names, and type annotations, never default values or assigned values. `tests/test_repo.py` checks the default-value case. A secret in a file that is not secret-named can still reach the model if you ask the agent to read that file.
 
+## Verification runs repository commands
+
+`jamnik verify` executes the repository's own commands: the `test`, `lint`, `typecheck`, and `check` commands detected from `Makefile`, `justfile`, `package.json`, `pyproject.toml`, `Cargo.toml`, and `go.mod`, plus criterion commands that match one of them. Those are the same commands you would run by hand, and they can do anything a build script can. Run `verify` only in repositories whose build files you trust. It runs no command the repository does not define, uses no shell (so a spec cannot chain `&&` or `;`), and never sends output to a model. Output tails are stored in the local SQLite file. A secret-looking untracked file adds only its path to the diff hash, never its contents.
+
 ## Reporting
 
 Open a private security advisory on the GitHub repository.

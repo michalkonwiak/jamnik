@@ -264,9 +264,37 @@ class Repo:
         log = self.git("log", f"-n{n}", "--format=%h %as %s", "--", *paths)
         return log.splitlines()
 
+    def changed(self) -> list[str]:
+        """Paths that differ from HEAD, untracked files included, exactly as git names them."""
+        if not self.is_git:
+            return []
+        out = subprocess.run(
+            ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if out.returncode != 0:
+            return []
+        fields = out.stdout.split("\0")
+        paths: list[str] = []
+        i = 0
+        while i < len(fields):
+            entry = fields[i]
+            i += 1
+            if len(entry) < 4:
+                continue
+            paths.append(entry[3:])
+            if entry[0] in "RC":  # a rename or copy is followed by its source path
+                i += 1
+        return sorted(paths)
+
     def dirty(self) -> list[str]:
-        changed = [line[3:] for line in self.git("status", "--porcelain").splitlines()]
-        return [p for p in changed if not SECRET.search(p) and not set(Path(p).parts) & SKIP_DIRS]
+        return [
+            p for p in self.changed() if not SECRET.search(p) and not set(Path(p).parts) & SKIP_DIRS
+        ]
 
     def facts(self) -> list[Fact]:
         out: list[Fact] = []
