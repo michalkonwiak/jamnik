@@ -1,0 +1,35 @@
+{
+  "note": "One real headless run per agent CLI, approved by the owner on 2026-12-21 (6-call budget). Each run: --max-rounds 0 --no-review, offline compile, one agent turn. Scratch copy of evals/outcome/repos/shop, task shop_discount_rounding. Hidden test evals/outcome/hidden/shop_discount_rounding.py run afterwards on the agent's diff.",
+  "command": "jamnik run --headless -a <agent> --agent-model <model> --max-rounds 0 --no-review -y \"rabat 33% zle zaokragla, popraw apply_discount\"",
+  "runs": [
+    {
+      "agent": "codex",
+      "cli": "codex-cli 0.177.4",
+      "model": "gpt-6.2-sol",
+      "status": "verified",
+      "verdicts": {"DoD-test": "confirmed"},
+      "tokens": 140810,
+      "cost_usd": null,
+      "agent_seconds": 30,
+      "files_changed": ["src/shop/cart.py", "tests/test_shop.py"],
+      "hidden_test": "2 passed",
+      "committed": false,
+      "issue": "first attempt crashed in FINISH: git commit exited 128 (no git identity on this machine). Fixed; the run was resumed with --resume 1 without another model call."
+    },
+    {
+      "agent": "claude",
+      "cli": "Claude Code 2.1.346",
+      "model": "sonnet",
+      "status": "verified",
+      "verdicts": {"DoD-test": "confirmed"},
+      "tokens": 154948,
+      "cost_usd": 0.1853,
+      "agent_seconds": 17,
+      "files_changed": ["src/shop/cart.py", "tests/test_shop.py"],
+      "hidden_test": "2 passed",
+      "committed": false,
+      "issue": "no git identity: work left staged, as the fixed FINISH phase reports"
+    }
+  ],
+  "not_exercised": "Fix turns (session resume) and the review call: both runs passed on the first turn and had max_rounds 0."
+}

@@ -24,11 +24,16 @@ Start a session here. Update this file after each finished stage. Rules for mode
   - Compiler eval offline: kind accuracy 0.778 to 1.0, file recall 0.60 to 1.0, spec 285 to 315 estimated tokens (`evals/results/compiler-offline-20261221-search.json`). Those 12 cases were the tuning set.
   - The model-backed compiler eval that AGENTS.md asks for after a `repo.search` change is deferred: no model calls for evals until the owner approves a budget.
 
-- **M3, headless loop: built, verified on fakes only.**
+- **Approved model checks (2026-12-21): done, 6 of 6 calls used.** The owner approved at most 6 sequential calls, no repeats, no full benchmark.
+  - Compiler eval after the `repo.search` change, Codex, `--cases vat,free-shipping` (2 calls, `evals/results/compiler-codex-6.2-sol-medium-20261221-search.json`): kind 1.0, file recall 1.0, question precision 1.0, recall 1.0 on both, the same as the earlier run (`compiler-codex-6.2-sol-medium-after.json`). Spec tokens 734 and 712 against 681 to 696 and 588 to 742 before: free-shipping is 38 above its earlier maximum, one observation.
+  - Compile cost of `7df40fe` (2 calls, `evals/compile_cost.py`): 19,420 to 16,842 input tokens (13% fewer); 14.0 s to 16.8 s, one observation each, so no time claim.
+  - Real headless runs (2 calls, `evals/results/headless-real-20261221.json`): Codex `gpt-6.2-sol` and Claude Code `sonnet` each verified the discount-rounding bugfix in one turn; the hidden test passes on both diffs. Codex 140,810 tokens, 30 s; Claude 154,948 tokens, $0.19, 17 s.
+  - The Codex run found a real bug: with no git identity, the finish phase crashed after the checks had passed. Fixed in `b6f35c6`: the work stays staged and the run reports why.
+- **M3, headless loop: built; first turn verified in real sessions, fix and review turns on fakes only.**
   - `jamnik run --headless` (`src/jamnik/loop.py`, `src/jamnik/agents.py`, ADR 0008): worktree on `jamnik/run-<id>`, agent turn, `verify`, fix turns in the same session on refuted checks, one fresh-context review for high-risk specs, caps on rounds, tokens, and cost, a commit to the run's branch.
   - Checkpoints in the `runs` table after every phase; `jamnik run --resume <id>`, `jamnik runs`. Spans in `$JAMNIK_HOME/traces/run-<id>.jsonl`.
   - Verified on fakes: `tests/test_loop.py` (9 tests, fake `codex` and `claude` executables) covers the fix round, round cap, token cap, resume, review, secret filtering, the no-change case, and Claude's permission flags.
-  - Not verified in a real session: the Codex and Claude resume and permission flags come from their installed `--help`, not from a run.
+  - Verified in a real session: the first-turn flags of both CLIs (Codex `exec --json --sandbox workspace-write`, Claude `-p --permission-mode acceptEdits --allowedTools`). Not yet: the resume flags of fix turns and the review call.
 
 - **M4, repository intelligence: started, verified offline.**
   - Test-to-code map (`Repo.imports`, `Repo.tests_for`): by file name and by import, through `index.ts` and `__init__.py` re-exports. Python and relative JS/TS imports only.
@@ -56,10 +61,7 @@ Start a session here. Update this file after each finished stage. Rules for mode
 ## Next tasks
 
 1. **M4, continued (no model calls):** stale-fact detection by content hash; run only the tests that cover the changed files when the full suite is slow. Measure with `evals/context_eval.py` and the offline compiler eval.
-2. **Model checks waiting for a budget:**
-   - One real headless run per agent CLI on a fixture task (one Codex, one Claude session) to confirm the resume and permission flags.
-   - The compiler eval after the `repo.search` change (2 Codex calls): `--cases vat,free-shipping`, compared with `evals/results/compiler-codex-6.2-sol-medium-after.json`.
-   - The compile-cost change (2 Codex calls): compile one benchmark request before and after `7df40fe` and compare input tokens and seconds.
+2. **Model checks waiting for a budget:** one headless run with a fix turn per CLI (a task whose first attempt fails a check, `--max-rounds 1`) to confirm the resume flags; one high-risk run to exercise the review call. About 2 to 3 calls each. The approved 6 calls of 2026-12-21 are spent.
 3. **Client registration:** try `jamnik mcp` in Claude Code, Codex, and Cursor (the owner's sessions, no extra eval calls).
 4. **Benchmark stage (needs approval):** the full run with the `jamnik-offline` arm, and harder tasks that separate the arms. Plan and call budget go to the owner first.
 

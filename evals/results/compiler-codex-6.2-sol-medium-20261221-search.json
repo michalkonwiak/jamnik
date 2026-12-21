@@ -1,0 +1,109 @@
+{
+  "backend": "codex",
+  "model": "gpt-6.2-sol",
+  "repeats": 1,
+  "cases": "vat,free-shipping",
+  "complete": 2,
+  "planned": 2,
+  "summary": {
+    "cases": {
+      "mean": 2.0,
+      "min": 2,
+      "max": 2
+    },
+    "errors": {
+      "mean": 0.0,
+      "min": 0,
+      "max": 0
+    },
+    "kind_accuracy": {
+      "mean": 1.0,
+      "min": 1.0,
+      "max": 1.0
+    },
+    "file_recall": {
+      "mean": 1.0,
+      "min": 1.0,
+      "max": 1.0
+    },
+    "extra_files_mean": {
+      "mean": 2.0,
+      "min": 2.0,
+      "max": 2.0
+    },
+    "question_precision": {
+      "mean": 1.0,
+      "min": 1.0,
+      "max": 1.0
+    },
+    "question_recall": {
+      "mean": 1.0,
+      "min": 1.0,
+      "max": 1.0
+    },
+    "demoted_share": {
+      "mean": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "tokens_mean": {
+      "mean": 723.0,
+      "min": 723.0,
+      "max": 723.0
+    },
+    "seconds_mean": {
+      "mean": 16.267,
+      "min": 16.267,
+      "max": 16.267
+    }
+  },
+  "runs": [
+    {
+      "summary": {
+        "cases": 2,
+        "errors": 0,
+        "kind_accuracy": 1.0,
+        "file_recall": 1.0,
+        "extra_files_mean": 2.0,
+        "question_precision": 1.0,
+        "question_recall": 1.0,
+        "demoted_share": 0.0,
+        "tokens_mean": 723.0,
+        "seconds_mean": 16.267,
+        "cost_usd_total": null
+      },
+      "cases": [
+        {
+          "id": "free-shipping",
+          "kind": "feature",
+          "kind_ok": true,
+          "file_recall": 1.0,
+          "extra_files": 2,
+          "asked": true,
+          "ambiguous": true,
+          "grounded": 1,
+          "demoted": 0,
+          "tokens": 734,
+          "seconds": 15.9893504169886,
+          "cost_usd": null,
+          "error": null
+        },
+        {
+          "id": "vat",
+          "kind": "feature",
+          "kind_ok": true,
+          "file_recall": 1.0,
+          "extra_files": 2,
+          "asked": true,
+          "ambiguous": true,
+          "grounded": 1,
+          "demoted": 0,
+          "tokens": 712,
+          "seconds": 16.545020457997452,
+          "cost_usd": null,
+          "error": null
+        }
+      ]
+    }
+  ]
+}

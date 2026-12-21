@@ -39,7 +39,7 @@ Status (2026-12-21): the harness, 25 validated tasks in 5 fixture repositories (
 - Checkpoints in SQLite so a run resumes after a crash. Every step is idempotent.
 - OpenTelemetry spans for each phase, exported locally.
 
-Status (2026-12-21): built and tested with fake agent CLIs ([ADR 0008](adr/0008-headless-loop-orchestrator-owns-proof.md)). `jamnik run --headless` runs the agent in a worktree, verifies, resumes the same session on refuted checks, reviews only high-risk specs, caps rounds, tokens, and cost, checkpoints every phase (`--resume`), and writes OpenTelemetry-shaped spans to a local file. Not yet run against a real Codex or Claude session. The reviewer uses the same CLI as the agent by default, not a different model.
+Status (2026-12-21): built and tested with fake agent CLIs ([ADR 0008](adr/0008-headless-loop-orchestrator-owns-proof.md)). `jamnik run --headless` runs the agent in a worktree, verifies, resumes the same session on refuted checks, reviews only high-risk specs, caps rounds, tokens, and cost, checkpoints every phase (`--resume`), and writes OpenTelemetry-shaped spans to a local file. Real sessions: one real session per CLI on 2026-12-21 (Codex `gpt-6.2-sol`, Claude Code `sonnet`): both passed the checks and the benchmark's hidden test on the first turn (`evals/results/headless-real-20261221.json`). Fix turns (session resume) and the review call have run only against fakes. The reviewer uses the same CLI as the agent by default, not a different model.
 
 ## M4. Repository intelligence
 

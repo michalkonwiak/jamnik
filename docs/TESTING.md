@@ -38,6 +38,14 @@ uv run python -m evals.compiler_eval -b codex -m gpt-6.2-sol --repeats 3
 
 Each run writes `evals/results/compiler-<backend>-<model>-x<repeats>-<time>.json` with a summary per repeat and the mean, minimum, and maximum of each metric. Commit result files that a decision depends on.
 
+## Compile cost
+
+```sh
+JAMNIK_LLM_BUDGET=2 uv run python -m evals.compile_cost -m gpt-6.2-sol
+```
+
+Two Codex calls on one outcome-benchmark request with the same prompt: with the user's Codex config loaded and with `--ignore-user-config --ignore-rules`. Reports the provider's input and output tokens and seconds per call. One call per arm, so treat the seconds as one observation each.
+
 Use `--out` with the same model, repeat count, and compiler revision to resume an interrupted run. The eval keeps successful cases and retries incomplete ones. Check the completed count before comparing summary metrics.
 
 ### Results, 2026-12-19

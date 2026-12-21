@@ -20,6 +20,6 @@ ADR 0007 moved verification from the agent to `jamnik verify`. M3 needs the rest
 ## Consequences
 
 - The best case costs one agent turn and zero extra model calls: the agent edits, the checks pass, and the result is committed.
-- Every behavior above is tested with fake `codex` and `claude` executables (`tests/test_loop.py`). The real CLIs' resume and permission flags were taken from their installed `--help` output (codex-cli 0.177.4), but no real session has run the loop. That needs the owner's approval under the resource policy.
+- Every behavior above is tested with fake `codex` and `claude` executables (`tests/test_loop.py`). The real CLIs' resume and permission flags were taken from their installed `--help` output (codex-cli 0.177.4), and the first-turn flags have since run in one real session per CLI on 2026-12-21 (Codex `gpt-6.2-sol`, Claude Code `sonnet`): both passed the checks and the benchmark's hidden test on the first turn (`evals/results/headless-real-20261221.json`). Fix turns (session resume) and the review call have run only against fakes. The first real run found a crash when git had no identity; the finish phase now leaves the work staged.
 - The worktree starts from HEAD without ignored files, so a check that needs installed dependencies (`node_modules`, a virtualenv) must be able to create them, or its verdict will be refuted or inconclusive for environmental reasons.
 - A different reviewer model, as the roadmap first planned, is possible through `backends.py` but not the default. The same CLI is the one the user is known to have.

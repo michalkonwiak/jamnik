@@ -1,0 +1,21 @@
+{
+  "task": "shop_discount_rounding",
+  "model": "gpt-6.2-sol",
+  "effort": "medium",
+  "runs": [
+    {
+      "isolated": false,
+      "input_tokens": 19420,
+      "output_tokens": 504,
+      "seconds": 14.03,
+      "ready": true
+    },
+    {
+      "isolated": true,
+      "input_tokens": 16842,
+      "output_tokens": 610,
+      "seconds": 16.8,
+      "ready": true
+    }
+  ]
+}
