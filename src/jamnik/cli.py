@@ -19,6 +19,7 @@ from jamnik.compiler import Compiled, compile_task
 from jamnik.ir import Severity, TaskSpec
 from jamnik.render import Target, estimate_tokens, render
 from jamnik.repo import Repo, scan
+from jamnik.verify import TIMEOUT_S, Verdict, verify
 
 app = typer.Typer(
     help="JAMNIK compiles rough requests into grounded, verifiable task specs for coding agents.",
@@ -159,6 +160,53 @@ def log(limit: int = 10, repo_root: RepoOpt = Path(".")) -> None:
         when = datetime.fromtimestamp(e.at).strftime("%Y-%m-%d %H:%M")
         cost = f" ${e.cost_usd:.4f}" if e.cost_usd is not None else ""
         err.print(f"[dim]{when} #{e.id} {e.backend}{cost}[/dim] {e.spec.kind}: {e.spec.raw[:90]}")
+
+
+VERDICT_STYLE = {
+    Verdict.CONFIRMED: "green",
+    Verdict.REFUTED: "red",
+    Verdict.INCONCLUSIVE: "yellow",
+}
+
+
+@app.command("verify")
+def verify_cmd(
+    repo_root: RepoOpt = Path("."),
+    compile_id: Annotated[
+        int | None, typer.Option("--id", help="Compile to verify (default: the latest)")
+    ] = None,
+    timeout: Annotated[int, typer.Option(help="Seconds per command")] = TIMEOUT_S,
+    as_json: Annotated[bool, typer.Option("--json", help="Print the evidence bundle")] = False,
+) -> None:
+    """Check the working tree against a compiled spec and record the evidence.
+
+    Exit code: 0 when nothing is refuted, 1 when a check is refuted, 2 when there is no spec.
+    """
+    repo = scan(repo_root)
+    if compile_id is None:
+        latest = store.recent(repo.root, limit=1)
+        target = latest[0] if latest else None
+    else:
+        target = store.entry(repo.root, compile_id)
+    if target is None:
+        err.print("[red]No compiled spec for this repository.[/red] Run `jamnik compile` first.")
+        raise typer.Exit(2)
+    bundle = verify(target.spec, target.id, repo, timeout)
+    store.save_evidence(repo.root, target.id, bundle.refuted, bundle.model_dump_json())
+    if as_json:
+        print(bundle.model_dump_json(indent=2))
+    else:
+        err.print(f"[dim]spec #{target.id}: {target.spec.raw[:90]}[/dim]")
+        for f in (*bundle.checks, *bundle.criteria):
+            style = VERDICT_STYLE[f.verdict]
+            err.print(
+                f"[{style}]{f.verdict:12}[/{style}] {f.id:13} {f.statement}  [dim]{f.reason}[/dim]"
+            )
+        err.print(
+            f"[dim]{len(bundle.changed_files)} changed files, diff {bundle.diff_sha256[:12]}, "
+            f"HEAD {bundle.head[:12] or '-'}[/dim]"
+        )
+    raise typer.Exit(1 if bundle.refuted else 0)
 
 
 @app.command(hidden=True)

@@ -27,6 +27,15 @@ CREATE TABLE IF NOT EXISTS compiles (
     cost_usd REAL
 );
 CREATE INDEX IF NOT EXISTS compiles_repo_at ON compiles (repo, at);
+CREATE TABLE IF NOT EXISTS evidence (
+    id INTEGER PRIMARY KEY,
+    at REAL NOT NULL,
+    repo TEXT NOT NULL,
+    compile_id INTEGER NOT NULL REFERENCES compiles (id),
+    refuted INTEGER NOT NULL,
+    bundle TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS evidence_repo_at ON evidence (repo, at);
 CREATE TABLE IF NOT EXISTS outlines (
     repo TEXT NOT NULL,
     path TEXT NOT NULL,
@@ -115,3 +124,42 @@ def save_outlines(repo: Path, fresh: dict[str, tuple[str, tuple[str, ...]]]) -> 
             "INSERT OR REPLACE INTO outlines (repo, path, stamp, outline) VALUES (?, ?, ?, ?)",
             [(str(repo), p, stamp, json.dumps(o)) for p, (stamp, o) in fresh.items()],
         )
+
+
+def save_evidence(repo: Path, compile_id: int, refuted: bool, bundle_json: str) -> int:
+    with _connect() as conn:
+        cur = conn.execute(
+            "INSERT INTO evidence (at, repo, compile_id, refuted, bundle) VALUES (?, ?, ?, ?, ?)",
+            (time.time(), str(repo), compile_id, int(refuted), bundle_json),
+        )
+        return cur.lastrowid or 0
+
+
+def evidence(repo: Path, limit: int = 10) -> list[str]:
+    """Evidence bundles for a repository as JSON, newest first."""
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT bundle FROM evidence WHERE repo = ? ORDER BY at DESC LIMIT ?",
+            (str(repo), limit),
+        ).fetchall()
+    return [r[0] for r in rows]
+
+
+def entry(repo: Path, compile_id: int) -> Entry | None:
+    """One compile of this repository. Ids from another repository read as None."""
+    with _connect() as conn:
+        r = conn.execute(
+            "SELECT id, at, backend, spec, seconds, cost_usd FROM compiles"
+            " WHERE repo = ? AND id = ?",
+            (str(repo), compile_id),
+        ).fetchone()
+    if r is None:
+        return None
+    return Entry(
+        id=r[0],
+        at=r[1],
+        backend=r[2],
+        spec=TaskSpec.model_validate_json(r[3]),
+        seconds=r[4],
+        cost_usd=r[5],
+    )

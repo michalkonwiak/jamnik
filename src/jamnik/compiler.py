@@ -259,7 +259,7 @@ def _quoted(quote: str, source: str) -> bool:
     return bool(q) and f" {q} " in f" {src} " and (len(q.split()) >= 2 or q == src)
 
 
-def _known(command: str, repo: Repo) -> bool:
+def is_known_command(command: str, repo: Repo) -> bool:
     """The command is one the repository defines, optionally with extra arguments, and no chaining."""
     if _SHELL_CHAIN.search(command):
         return False
@@ -372,7 +372,7 @@ def ground(
         check: Check
         match c.check.kind:
             case "command":
-                known = _known(c.check.detail, repo)
+                known = is_known_command(c.check.detail, repo)
                 check = RunCommand(command=c.check.detail, known=known)
                 if not known:
                     diag(

@@ -210,6 +210,12 @@ _RISK_STEPS: dict[Risk, tuple[str, ...]] = {
 }
 
 _READ_ONLY = (Kind.INVESTIGATE, Kind.REVIEW)
+CHECK_ROLES = ("test", "lint", "typecheck", "check")
+
+
+def is_read_only(kind: Kind) -> bool:
+    """Task kinds that must leave the working tree unchanged."""
+    return kind in _READ_ONLY
 
 
 def workflow(kind: Kind, risk: Risk) -> tuple[str, ...]:
@@ -224,11 +230,7 @@ def definition_of_done(kind: Kind, repo: Repo) -> tuple[str, ...]:
             "Every question in the request has an answer backed by file:line evidence.",
             "No file in the repository was modified.",
         )
-    checks = [
-        f"`{c.command}` passes."
-        for role in ("test", "lint", "typecheck", "check")
-        if (c := repo.command(role))
-    ]
+    checks = [f"`{c.command}` passes." for role in CHECK_ROLES if (c := repo.command(role))]
     return (
         "Each acceptance criterion is met, with the command output or observation as proof.",
         *checks,

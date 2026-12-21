@@ -44,7 +44,9 @@ The model compile fills an 8,000-character budget with ranked doc sections. Unma
 
 `backends.py` runs `claude -p` or `codex exec` with a strict JSON schema, tools disabled, in a temporary directory. It sets `JAMNIK_INNER=1` so JAMNIK's own hook does not fire inside the call.
 
-`store.py` keeps compile history and the symbol-outline cache in one SQLite file (`~/.local/state/jamnik/jamnik.db`, or `$JAMNIK_HOME`). Every row is keyed by repository root.
+`verify.py` checks a stored `TaskSpec` against the working tree. It runs the Definition of Done commands (`policy.CHECK_ROLES`) and the criterion commands that `compiler.is_known_command` accepts, each once, through `shlex.split` without a shell. Verdicts come from exit codes and git only. It returns an evidence `Bundle`, which `cli.py` stores.
+
+`store.py` keeps compile history, evidence bundles, and the symbol-outline cache in one SQLite file (`~/.local/state/jamnik/jamnik.db`, or `$JAMNIK_HOME`). Every row is keyed by repository root.
 
 `hook.py` is the Claude Code `UserPromptSubmit` hook. `cli.py` is the Typer shell. Neither holds logic that the other modules do not already own.
 

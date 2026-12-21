@@ -27,9 +27,9 @@ Status (2026-12-21): the harness, 25 validated tasks in 5 fixture repositories (
 
 ## M2. Verification and evidence
 
-- Compile cost first: shrink the compile prompt (repository map and doc budget sized to the request and repository) and measure it offline, in estimated tokens, on the fixture repositories. A model check runs only on a minimal approved set.
-- `jamnik verify` reads the last `TaskSpec` for the repository, runs its known commands and the Definition of Done checks, and records an evidence bundle: command, exit code, output tail, diff hash, and time.
-- Each acceptance criterion gets a verdict of `confirmed`, `refuted`, or `inconclusive`. Agent claims count as `inconclusive`.
+- Compile cost first (done offline, model check pending): `evals/prompt_size.py` measures the compile prompt without a model. The Codex compile call no longer loads the user's plugins and MCP servers, and the repository map summarizes large trees by directory (−12% total prompt on this repository).
+- `jamnik verify` (done): reads the last `TaskSpec` for the repository, runs its known commands and the Definition of Done checks, and records an evidence bundle: commands, exit codes, output tails, HEAD, diff hash, and time.
+- Each acceptance criterion gets a verdict of `confirmed`, `refuted`, or `inconclusive` (done). Agent claims count as `inconclusive`.
 - MCP server exposing `compile` and `verify`, so Cursor and other MCP clients get the same contract.
 
 ## M3. Execute and review loop

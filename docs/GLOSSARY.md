@@ -37,3 +37,7 @@ Each term has one meaning in code and docs.
 **Target.** The agent a spec is rendered for (`claude`, `codex`, or `markdown`).
 
 **Hook.** The Claude Code `UserPromptSubmit` command that compiles each prompt.
+
+**Verdict.** The result of one verification check: `confirmed` or `refuted` from an exit code or git, or `inconclusive` with the reason a check could not decide.
+
+**Evidence bundle.** What `jamnik verify` records: the commands it ran with exit codes and output tails, the verdicts, HEAD, and a hash of the diff.

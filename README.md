@@ -42,6 +42,14 @@ The hook adds an offline spec (no model call) to each prompt. It took 0.1 to 0.2
 
 `jamnik log` lists recent compiles for the current repository.
 
+When the agent says it is done, check its work against the spec:
+
+```sh
+jamnik verify           # the latest spec for this repository; --id N for another, --json for the bundle
+```
+
+`verify` runs only commands the repository defines (the Definition of Done checks and known criterion commands), each once and without a shell. Each check and criterion gets a verdict: `confirmed` or `refuted` from an exit code or from git, or `inconclusive` with the reason, for a test to add, something to observe, or a command the repository does not define. The evidence bundle (commands, exit codes, output tails, HEAD, and a hash of the diff) is stored with the compile. The exit code is 1 when anything is refuted.
+
 ## What a spec contains
 
 | Section | Source | Checked by |
