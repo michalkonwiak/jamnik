@@ -204,6 +204,9 @@ def _resume_headless(repo: Repo, run_id: int, review: bool) -> None:
     if state is None or entry is None:
         err.print(f"[red]No run #{run_id} for this repository.[/red]")
         raise typer.Exit(2)
+    if state.closed:
+        err.print(f"[red]run #{run_id} was {state.closed}; its worktree is gone.[/red]")
+        raise typer.Exit(2)
     if state.status is not loop.Status.RUNNING:
         err.print(f"[dim]run #{run_id} already ended: {state.status}[/dim]")
     _drive(state, entry.spec, review)
@@ -247,21 +250,65 @@ def _report_run(state: loop.RunState) -> None:
     )
     if state.commit:
         err.print(f"[dim]review it: git diff {state.base[:12]} {state.branch}[/dim]")
-        err.print(f"[dim]take it:   git merge {state.branch}[/dim]")
     else:
         err.print(f"[dim]the uncommitted work is in {state.worktree}[/dim]")
+    if state.phase is loop.Phase.DONE:
+        err.print(f"[dim]take it:   jamnik runs take {state.id}[/dim]")
+        err.print(f"[dim]drop it:   jamnik runs drop {state.id}[/dim]")
 
 
-@app.command()
-def runs(limit: int = 10, repo_root: RepoOpt = Path(".")) -> None:
+runs_app = typer.Typer(help="Headless runs: list them, take a run's change, or drop it.")
+app.add_typer(runs_app, name="runs")
+
+
+@runs_app.callback(invoke_without_command=True)
+def runs(ctx: typer.Context, limit: int = 10, repo_root: RepoOpt = Path(".")) -> None:
     """Show recent headless runs for this repository."""
+    if ctx.invoked_subcommand:
+        return
     for raw in store.runs(scan(repo_root).root, limit):
         s = loop.RunState.model_validate_json(raw)
         style = RUN_STYLE[s.status]
+        where = s.closed or s.branch
         err.print(
             f"#{s.id} [{style}]{s.status:12}[/{style}] {s.agent:6} {s.phase:8} "
-            f"rounds {s.rounds} tokens {s.tokens} {s.branch}"
+            f"rounds {s.rounds} tokens {s.tokens} {where}"
         )
+
+
+def _run_or_exit(repo_root: Path, run_id: int) -> loop.RunState:
+    state = loop.load(scan(repo_root).root, run_id)
+    if state is None:
+        err.print(f"[red]No run #{run_id} for this repository.[/red]")
+        raise typer.Exit(2)
+    return state
+
+
+@runs_app.command("take")
+def runs_take(run_id: int, repo_root: RepoOpt = Path(".")) -> None:
+    """Apply a finished run's change to your working tree, uncommitted, and remove the run's
+    worktree and branch. Refuses, changing nothing, when the change does not apply."""
+    state = _run_or_exit(repo_root, run_id)
+    if state.closed:
+        err.print(f"[red]run #{run_id} was already {state.closed}[/red]")
+        raise typer.Exit(2)
+    try:
+        _, files = loop.take(state)
+    except loop.TakeRefused as e:
+        err.print(f"[red]{e}[/red]")
+        raise typer.Exit(1) from e
+    if not files:
+        err.print(f"run #{run_id} changed nothing; its worktree is removed")
+        return
+    err.print(f"[green]run #{run_id} taken[/green]: {', '.join(files)} changed in your tree")
+    err.print("[dim]review with `git diff`, then commit[/dim]")
+
+
+@runs_app.command("drop")
+def runs_drop(run_id: int, repo_root: RepoOpt = Path(".")) -> None:
+    """Remove a run's worktree and branch without touching your tree."""
+    state = loop.drop(_run_or_exit(repo_root, run_id))
+    err.print(f"run #{run_id} {state.closed}")
 
 
 @app.command()

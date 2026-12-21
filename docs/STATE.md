@@ -33,6 +33,7 @@ Start a session here. Update this file after each finished stage. Rules for mode
   - `jamnik run --headless` (`src/jamnik/loop.py`, `src/jamnik/agents.py`, ADR 0008): worktree on `jamnik/run-<id>`, agent turn, `verify`, fix turns in the same session on refuted checks, one fresh-context review for high-risk specs, caps on rounds, tokens, and cost, a commit to the run's branch.
   - Checkpoints in the `runs` table after every phase; `jamnik run --resume <id>`, `jamnik runs`. Spans in `$JAMNIK_HOME/traces/run-<id>.jsonl`.
   - Verified on fakes: `tests/test_loop.py` (9 tests, fake `codex` and `claude` executables) covers the fix round, round cap, token cap, resume, review, secret filtering, the no-change case, and Claude's permission flags.
+  - `jamnik runs take <id>` applies a finished run's change to your tree, uncommitted, and removes its worktree and branch; `jamnik runs drop <id>` discards it. Tested on fakes (`tests/test_loop.py`) and used on the two real runs' worktrees.
   - Verified in a real session: the first-turn flags of both CLIs (Codex `exec --json --sandbox workspace-write`, Claude `-p --permission-mode acceptEdits --allowedTools`). Not yet: the resume flags of fix turns and the review call.
 
 - **M4, repository intelligence: started, verified offline.**

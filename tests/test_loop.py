@@ -151,7 +151,7 @@ def test_a_refuted_check_goes_back_to_the_same_session_until_it_passes(
     )
     assert not scan(repo).changed()
     assert "verified" in result.output
-    assert f"git merge {state.branch}" in result.output
+    assert f"jamnik runs take {state.id}" in result.output
 
 
 def test_secrets_and_dependency_folders_never_reach_the_branch(repo: Path, fake: Fake) -> None:
@@ -288,6 +288,8 @@ def test_a_missing_git_identity_leaves_the_work_staged_instead_of_crashing(
     assert "not committed" in result.output
     staged = loop.git(worktree, "diff", "--cached", "--name-only")
     assert "src/shop/cart.py" in staged.splitlines()
+    assert runs_cli(repo, "take", str(state.id)).exit_code == 0
+    assert "# fixed" in (repo / "src/shop/cart.py").read_text()
 
 
 def test_an_agent_that_changes_nothing_is_not_verified(repo: Path, fake: Fake) -> None:
@@ -315,3 +317,61 @@ def test_claude_sessions_may_run_only_the_repository_checks(tmp_path: Path, fake
     assert "Bash" not in start_argv
     assert resume_argv[-2:] == ["--resume", "sess-1"]
     assert again.session == "sess-1"
+
+
+def runs_cli(repo: Path, *args: str):
+    return CliRunner().invoke(app, ["runs", *args, "-C", str(repo)])
+
+
+def branches(repo: Path) -> str:
+    return loop.git(repo, "branch", "--list", "jamnik/*")
+
+
+def test_taking_a_run_puts_its_change_in_your_tree_and_cleans_up(repo: Path, fake: Fake) -> None:
+    worktree = worktree_of(repo)
+    fake.steps({"write": {cart(worktree): FIXED}})
+    assert run(repo, "napraw rabat").exit_code == 0
+    state = last_run(repo)
+
+    result = runs_cli(repo, "take", str(state.id))
+
+    assert result.exit_code == 0, result.output
+    assert "# fixed" in (repo / "src/shop/cart.py").read_text()
+    assert "src/shop/cart.py" in scan(repo).changed()
+    assert loop.git(repo, "rev-parse", "HEAD") == state.base
+    assert not Path(worktree).exists()
+    assert not branches(repo)
+    assert "taken" in runs_cli(repo).output
+    assert runs_cli(repo, "take", str(state.id)).exit_code == 2
+
+
+def test_a_run_that_conflicts_with_your_edits_is_not_taken(repo: Path, fake: Fake) -> None:
+    worktree = worktree_of(repo)
+    fake.steps({"write": {cart(worktree): FIXED}})
+    assert run(repo, "napraw rabat").exit_code == 0
+    mine = "def apply_discount(total_cents: int, percent: int) -> int:\n    return 0\n"
+    (repo / "src/shop/cart.py").write_text(mine)
+
+    result = runs_cli(repo, "take", str(last_run(repo).id))
+
+    assert result.exit_code == 1
+    assert "src/shop/cart.py" in result.output
+    assert (repo / "src/shop/cart.py").read_text() == mine
+    assert Path(worktree).exists()
+    assert last_run(repo).closed is None
+
+
+def test_dropping_a_run_removes_its_worktree_and_branch(repo: Path, fake: Fake) -> None:
+    worktree = worktree_of(repo)
+    fake.steps({"write": {cart(worktree): BROKEN}})
+    run(repo, "napraw rabat", "--max-rounds", "0")
+    state = last_run(repo)
+
+    result = runs_cli(repo, "drop", str(state.id))
+
+    assert result.exit_code == 0, result.output
+    assert not Path(worktree).exists()
+    assert not branches(repo)
+    assert not scan(repo).changed()
+    assert run(repo, "--resume", str(state.id)).exit_code == 2
+    assert runs_cli(repo, "drop", str(state.id)).exit_code == 0

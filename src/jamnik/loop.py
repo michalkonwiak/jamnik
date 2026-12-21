@@ -58,6 +58,13 @@ class Limits(Model):
     max_usd: float | None = None
 
 
+class Closed(StrEnum):
+    """What the user did with a finished run. A closed run has no worktree or branch."""
+
+    TAKEN = "taken"
+    DROPPED = "dropped"
+
+
 class ReviewFinding(Model):
     file: str
     problem: str
@@ -93,6 +100,7 @@ class RunState(Model):
     note: str | None = None
     evidence_ids: list[int] = Field(default_factory=list[int])
     preexisting: list[str] = Field(default_factory=list[str])
+    closed: Closed | None = None
 
 
 REVIEW_SYSTEM = """You review a change made by a coding agent against its task spec.
@@ -343,3 +351,50 @@ def _finish(state: RunState, spec: TaskSpec) -> RunState:
     return state.model_copy(
         update={"phase": Phase.DONE, "status": status, "commit": commit, "note": note}
     )
+
+
+class TakeRefused(Exception):
+    """The run's change cannot go into the user's tree; the run is left as it was."""
+
+
+def take(state: RunState) -> tuple[RunState, list[str]]:
+    """Apply a finished run's change to the user's working tree, uncommitted, then drop the run.
+
+    The change is applied as a patch, not merged, so it works when HEAD has moved, when the run
+    could not commit, and without adding the run's commit to the user's history."""
+    if state.closed:
+        raise TakeRefused(f"run #{state.id} was already {state.closed}")
+    if state.phase is not Phase.DONE:
+        raise TakeRefused(f"run #{state.id} has not finished; resume it or drop it")
+    _stage(state)
+    patch = git(state.worktree, "diff", "--cached", "--binary", state.base) + "\n"
+    files = git(state.worktree, "diff", "--cached", "--name-only", state.base).splitlines()
+    if files:
+        # `git apply` changes nothing unless every hunk applies.
+        applied = subprocess.run(
+            ["git", "apply", "-"],
+            cwd=state.repo,
+            input=patch,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if applied.returncode:
+            raise TakeRefused(f"the change does not apply to your tree:\n{applied.stderr.strip()}")
+    return _close(state, Closed.TAKEN), files
+
+
+def drop(state: RunState) -> RunState:
+    """Remove the run's worktree and branch. Dropping a dropped run changes nothing."""
+    return state if state.closed else _close(state, Closed.DROPPED)
+
+
+def _close(state: RunState, how: Closed) -> RunState:
+    if Path(state.worktree).exists():
+        git(state.repo, "worktree", "remove", "--force", state.worktree)
+    git(state.repo, "worktree", "prune")
+    if git(state.repo, "branch", "--list", state.branch):
+        git(state.repo, "branch", "-D", state.branch)
+    closed = state.model_copy(update={"closed": how})
+    save(closed)
+    return closed

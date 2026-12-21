@@ -83,7 +83,9 @@ The hook exits 0 on every error.
 5. The finish phase commits the changed files to the run's branch, leaving out secret-looking paths and dependency or build directories (`repo.SECRET`, `repo.SKIP_DIRS`). If git cannot commit, for example because no git identity is configured, the files stay staged in the worktree, the run's note gives git's reason, and the status still follows the verdicts. JAMNIK never sets an author for you.
 6. Final status: `verified` when something was confirmed and nothing refuted; `refuted` at the round cap; `inconclusive` when no check could decide or the agent changed no file; `over_budget`; or `failed` when the agent CLI failed.
 7. Exit codes: 0 for `verified`, 1 for any other final status, 2 when the run cannot start or the id is unknown.
-8. `jamnik run --resume <id>` continues from the last checkpoint. A phase that was cut off mid-call runs again.
+8. `jamnik run --resume <id>` continues from the last checkpoint. A phase that was cut off mid-call runs again. A taken or dropped run cannot be resumed (exit 2).
+9. `jamnik runs take <id>` applies a finished run's change (base to worktree, committed or staged) to your working tree as uncommitted edits, then removes the run's worktree and branch. If any hunk does not apply, nothing changes and the run stays (exit 1). Taking a run twice exits 2.
+10. `jamnik runs drop <id>` removes the run's worktree and branch and leaves your tree alone. Dropping twice changes nothing.
 
 ## Memory
 
