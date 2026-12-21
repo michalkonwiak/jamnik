@@ -8,13 +8,11 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
-import subprocess
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
-from jamnik import loop, store, trust
+from jamnik import capabilities, failures, loop, store, trust
 from jamnik.repo import Repo
 
 
@@ -32,16 +30,30 @@ class Finding:
     fix: str = ""
 
 
-def _version(cli: str) -> str | None:
-    if not shutil.which(cli):
-        return None
-    try:
-        out = subprocess.run(
-            [cli, "--version"], capture_output=True, text=True, timeout=10, check=False
+def _agent_finding(cap: capabilities.Capability) -> Finding:
+    name = f"{cap.name} CLI"
+    if not cap.installed:
+        return Finding(
+            name,
+            Level.WARN,
+            f"not on PATH: `jamnik run -a {cap.name}` and `-b {cap.name}` will not work",
+            f"install the {cap.name} CLI and sign in",
         )
-    except (OSError, subprocess.TimeoutExpired):
-        return "installed, version unknown"
-    return (out.stdout or out.stderr).strip().splitlines()[0] if out.returncode == 0 else None
+    version = cap.version or "version unknown"
+    if cap.missing:
+        return Finding(
+            name,
+            Level.WARN,
+            f"{version} does not list {', '.join(cap.missing)}, which JAMNIK passes; "
+            "runs with it will likely fail",
+            f"update the {cap.name} CLI, or JAMNIK if the CLI is newer",
+        )
+    if cap.signed_in is False:
+        return Finding(
+            name, Level.WARN, f"{version}, not signed in", failures.login_command(cap.name)
+        )
+    how = f", signed in with {cap.sign_in}" if cap.sign_in else ""
+    return Finding(name, Level.OK, version + how)
 
 
 def _hook_installed(repo: Repo) -> Path | None:
@@ -103,8 +115,8 @@ def checks(repo: Repo) -> list[Finding]:
     else:
         found.append(Finding("git", Level.OK, f"identity {repo.git('config', 'user.email')}"))
 
-    agents = {cli: _version(cli) for cli in ("claude", "codex")}
-    if not any(agents.values()):
+    agents = {cli: capabilities.probe(cli) for cli in ("claude", "codex")}
+    if not any(a.installed for a in agents.values()):
         found.append(
             Finding(
                 "agent CLIs",
@@ -113,17 +125,8 @@ def checks(repo: Repo) -> list[Finding]:
                 "install the Claude Code or Codex CLI and sign in",
             )
         )
-    for cli, version in agents.items() if any(agents.values()) else ():
-        found.append(
-            Finding(f"{cli} CLI", Level.OK, version)
-            if version
-            else Finding(
-                f"{cli} CLI",
-                Level.WARN,
-                f"not on PATH: `jamnik run -a {cli}` and `-b {cli}` will not work",
-                f"install the {cli} CLI and sign in",
-            )
-        )
+    else:
+        found += [_agent_finding(a) for a in agents.values()]
 
     workspace = trust.status(repo)
     found.append(

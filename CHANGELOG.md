@@ -19,7 +19,8 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 - Workspace trust (`jamnik trust`, `trust.*` protocol methods, the desktop trust card): JAMNIK runs no check command and starts no agent in a repository the user has not trusted, or whose check commands or agent configuration changed since. Inside a run, only trusted check commands run, and a run stops if the agent writes agent configuration into its worktree (ADR 0015, `docs/SECURITY-MODEL.md`).
 - `providers.launch`: provider CLIs start only through it, and it refuses flags that bypass permissions, sandboxes, hook trust, or settings sources.
 - Claude Code agents get deny rules for edits to `.claude/`, `.codex/`, `.mcp.json`, and `.git/`.
-- `jamnik doctor` reports workspace trust.
+- `jamnik doctor` reports workspace trust, and for each agent CLI whether it is signed in and whether it lists every flag JAMNIK passes (`capabilities.probe`, from the CLI's own `--help` and sign-in status commands; ADR 0016).
+- Failure kind `unsupported`: the agent CLI rejected an option JAMNIK passes.
 
 ### Changed
 

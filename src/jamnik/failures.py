@@ -19,6 +19,7 @@ class FailureKind(StrEnum):
     MISSING = "missing"
     TIMEOUT = "timeout"
     UNTRUSTED = "untrusted"
+    UNSUPPORTED = "unsupported"
     OTHER = "other"
 
 
@@ -50,8 +51,9 @@ def rate_limited(text: str) -> bool:
     return any(m in _flat(text) for m in _LIMIT)
 
 
-def _login(agent: str) -> str:
-    return "claude, then /login" if agent == "claude" else "codex login"
+def login_command(agent: str) -> str:
+    """The CLI's own sign-in command. JAMNIK never signs in for the user (ADR 0012)."""
+    return "claude auth login" if agent == "claude" else "codex login"
 
 
 # (matches the error text, kind, advice for the agent). The first rule that matches wins.
@@ -81,12 +83,21 @@ _RULES: list[tuple[Callable[[str], bool], FailureKind, Callable[[str], str]]] = 
     (
         lambda e: any(m in _flat(e) for m in _AUTH),
         FailureKind.AUTH,
-        lambda a: f"{a} is not signed in. Run `{_login(a)}` in a terminal, then retry.",
+        lambda a: f"{a} is not signed in. Run `{login_command(a)}` in a terminal, then retry.",
     ),
     (
         lambda e: "isnotonpath" in _flat(e),
         FailureKind.MISSING,
         lambda a: f"The {a} CLI was not found. Install it and sign in, then retry.",
+    ),
+    (
+        # clap (Codex) and commander (Claude Code) wording for an option the CLI does not know.
+        lambda e: any(m in _flat(e) for m in ("unexpectedargument", "unknownoption")),
+        FailureKind.UNSUPPORTED,
+        lambda a: (
+            f"The installed {a} CLI does not accept an option JAMNIK passes. Run "
+            "`jamnik doctor` to see which one, then update the CLI, or JAMNIK if the CLI is newer."
+        ),
     ),
     (
         lambda e: "timedout" in _flat(e),

@@ -97,7 +97,7 @@ export interface Failure {
   advice: string;
 }
 
-export type FailureKind = "limit" | "auth" | "missing" | "timeout" | "untrusted" | "other";
+export type FailureKind = "limit" | "auth" | "missing" | "timeout" | "untrusted" | "unsupported" | "other";
 
 export interface FileRef {
   path: string;

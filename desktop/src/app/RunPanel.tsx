@@ -297,6 +297,7 @@ const FAILURE_TITLE: Record<Failure["kind"], string> = {
   missing: "The agent CLI was not found",
   timeout: "The agent ran out of time",
   untrusted: "The repository is not trusted for this run",
+  unsupported: "The agent CLI version does not fit this JAMNIK",
   other: "The agent stopped with an error",
 };
 

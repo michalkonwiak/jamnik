@@ -15,6 +15,8 @@ from jamnik.failures import FailureKind, classify
         ('{"is_error":true,"error":"authentication_failed"}', FailureKind.AUTH),
         ("`codex` is not on PATH", FailureKind.MISSING),
         ("timed out after 1800s", FailureKind.TIMEOUT),
+        ("error: unexpected argument '--ignore-user-config' found", FailureKind.UNSUPPORTED),
+        ("error: unknown option '--strict-mcp-config'", FailureKind.UNSUPPORTED),
         ("panicked at src/main.rs:401", FailureKind.OTHER),
     ],
 )

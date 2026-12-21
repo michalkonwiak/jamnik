@@ -135,7 +135,7 @@ These facts come from the code. Other findings refer back to them.
 - Source: [Codex App Server](https://developers.openai.com/codex/app-server), verified 2026-12-21. The App Server "is the interface Codex uses to power rich clients". It offers managed login modes (`apiKey`, `chatgpt`, `chatgptDeviceCode`). It also offers an experimental `chatgptAuthTokens` mode, "intended for host apps that already own the user's ChatGPT auth lifecycle", in which the host supplies and refreshes the tokens itself.
 - Rule for adoption (ADR 0012): JAMNIK may use only the managed login modes, in which Codex runs the sign-in. It never uses `chatgptAuthTokens`, because that would make JAMNIK hold ChatGPT tokens (P-01).
 - Enforcement: the compliance test forbids the string `chatgptAuthTokens` in shipped code.
-- Note: the App Server documentation itself points automation and CI at the Codex SDK.
+- Note: the App Server documentation itself points automation and CI at the Codex SDK. Codex CLI 0.177.4 labels `codex app-server` experimental in its help (checked 2026-12-21). ADR 0016 records when and how JAMNIK would adopt it.
 
 **P-10. Claude Agent SDK.**
 - Type: Terms.
