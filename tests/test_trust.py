@@ -54,7 +54,7 @@ def test_the_cli_refuses_to_verify_an_untrusted_repository(shop_git: Path, tmp_p
     result = runner.invoke(app, ["verify", "-C", str(shop_git)])
 
     assert result.exit_code == 3
-    assert "not trusted" in result.output
+    assert "is not trusted" in " ".join(result.output.split())
     assert not marker.exists()
     trusted = runner.invoke(app, ["trust", "-C", str(shop_git), "--yes"])
     assert trusted.exit_code == 0
