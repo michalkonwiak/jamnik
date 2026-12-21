@@ -40,4 +40,5 @@ strict = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 norecursedirs = ["fixtures"]

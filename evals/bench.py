@@ -35,7 +35,7 @@ from typing import Annotated, Any
 
 import typer
 
-from evals.quota import RateLimited, check_limit
+from evals.quota import BudgetError, RateLimited, check_limit, require_budget
 from jamnik.backends import INNER_ENV, BackendError, CodexCli, CodexTurn, read_codex_turn
 from jamnik.compiler import compile_task
 from jamnik.render import Target, render
@@ -392,7 +392,7 @@ def validate() -> None:
 def run(
     arms: Annotated[str, typer.Option(help="Comma-separated arms")] = ",".join(ARMS),
     repeats: int = 1,
-    workers: int = 4,
+    workers: int = 1,
     model: Annotated[str, typer.Option(help="Codex executor model")] = MODEL,
     compile_model: str = MODEL,
     split: Annotated[str | None, typer.Option(help="Only tasks in this split")] = None,
@@ -437,7 +437,9 @@ def run(
         "workers": workers,
     }
     if manifest_path.exists():
-        if json.loads(manifest_path.read_text()) != manifest:
+        stored = json.loads(manifest_path.read_text())
+        stored.pop("workers", None)
+        if stored != {k: v for k, v in manifest.items() if k != "workers"}:
             raise typer.BadParameter("protocol changed; use a new output file", param_hint="--out")
     elif path.exists() and path.stat().st_size:
         raise typer.BadParameter("run has no protocol manifest", param_hint="--out")
@@ -462,6 +464,12 @@ def run(
                 for arm in rng.sample(chosen, len(chosen))
                 if (task.id, arm, i) not in done
             )
+    # Upper bound per run: the agent and one clarification resume, plus two compiles for JAMNIK arms.
+    planned = sum(4 if "jamnik" in arm else 2 for _, arm, _ in jobs)
+    try:
+        require_budget(planned, workers, dict(os.environ))
+    except BudgetError as e:
+        raise typer.BadParameter(str(e)) from e
     typer.echo(f"{len(jobs)} runs -> {path}")
     stop = threading.Event()
     write_lock = threading.Lock()

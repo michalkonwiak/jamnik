@@ -9,6 +9,7 @@ evals/results/ as JSON so runs can be compared.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -22,7 +23,7 @@ from typing import Annotated, Any
 
 import typer
 
-from evals.quota import rate_limited
+from evals.quota import BudgetError, rate_limited, require_budget
 from jamnik.backends import Backend, BackendError, CodexCli, make_backend
 from jamnik.compiler import compile_task
 from jamnik.ir import Answered, Stated
@@ -154,11 +155,19 @@ def main(
     repeats: Annotated[
         int, typer.Option("--repeats", "-n", min=1, help="Runs of the whole set")
     ] = 1,
-    workers: Annotated[int, typer.Option(min=1)] = 4,
+    workers: Annotated[int, typer.Option(min=1)] = 1,
     out: Annotated[Path | None, typer.Option(help="Write or resume this results file")] = None,
+    only: Annotated[
+        str | None, typer.Option("--cases", help="Comma-separated case ids (default: all)")
+    ] = None,
 ) -> None:
     cases: list[dict[str, Any]] = json.loads((ROOT / "compiler" / "cases.json").read_text())
-    settings = {"backend": backend, "model": model, "repeats": repeats}
+    if only:
+        wanted = [c.strip() for c in only.split(",")]
+        if unknown := set(wanted) - {c["id"] for c in cases}:
+            raise typer.BadParameter(f"unknown cases {sorted(unknown)}", param_hint="--cases")
+        cases = [c for c in cases if c["id"] in wanted]
+    settings = {"backend": backend, "model": model, "repeats": repeats, "cases": only}
     seen: dict[tuple[int, str], Score] = {}
     if out and out.exists():
         existing = json.loads(out.read_text())
@@ -180,6 +189,11 @@ def main(
             else make_backend(backend, model)
         )
         jobs = [(i, c) for i in range(repeats) for c in cases if (i, c["id"]) not in seen]
+        if engine is not None:
+            try:
+                require_budget(len(jobs), workers, dict(os.environ))
+            except BudgetError as e:
+                raise typer.BadParameter(str(e)) from e
 
         def evaluate(job: tuple[int, dict[str, Any]]) -> tuple[int, Score] | None:
             if stopped.is_set():

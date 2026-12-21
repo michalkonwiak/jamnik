@@ -10,11 +10,22 @@ A change is done when all of these pass and the docs that describe the changed b
 uv run ruff format . && uv run ruff check . && uv run pyright && uv run pytest
 ```
 
-A change to `compiler.SYSTEM`, `compiler.Draft`, `repo.search`, or `policy.py` also needs a compiler eval before and after, with the two summaries compared in the commit message. Model output varies between runs, so use 3 repeats:
+A change to `compiler.SYSTEM`, `compiler.Draft`, `repo.search`, or `policy.py` also needs a compiler eval before and after, with the two summaries compared in the commit message. Run the offline eval every time. A model run covers only the cases the change targets, runs once, and needs an approved budget (see below):
 
 ```sh
-uv run python -m evals.compiler_eval -b codex -m gpt-6.2-sol --repeats 3
+uv run python -m evals.compiler_eval
+JAMNIK_LLM_BUDGET=2 uv run python -m evals.compiler_eval -b codex -m gpt-6.2-sol --cases vat,free-shipping
 ```
+
+## Model calls are an approved budget
+
+Read `docs/RESOURCE-POLICY.md` before running anything that calls `claude` or `codex`. In short:
+
+- No model-backed benchmark or eval without the owner's approval. `evals/quota.py` refuses to start one unless `JAMNIK_LLM_BUDGET` covers its planned calls.
+- No parallel model calls (`--workers 1`), no subagents or delegates on your own, no repeats.
+- Reuse the results in `evals/results/` and `docs/OUTCOME-BENCHMARK.md`. Do not rerun finished experiments.
+- Tests, linters, type checks, `evals.bench validate` and `report`, and the offline eval are free. Run them as often as needed.
+- Start a session from `docs/STATE.md`. Update it after each finished stage.
 
 ## Rules the code cannot enforce
 

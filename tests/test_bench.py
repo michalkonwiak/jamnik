@@ -3,6 +3,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
+from evals.quota import BudgetError, require_budget
+
 
 def row(task: str, arm: str, repeat: int, passed: bool, cost: float) -> dict:
     return {
@@ -54,3 +58,13 @@ def test_comparison_uses_only_matching_repeats(tmp_path: Path) -> None:
         "ci95": None,
     }
     assert report["jamnik"]["cost_usd_vs_raw"]["diff"] == 0.0
+
+
+def test_model_evals_need_an_approved_budget_and_run_sequentially() -> None:
+    require_budget(10, 1, {"JAMNIK_LLM_BUDGET": "10"})
+    with pytest.raises(BudgetError, match="up to 10 model calls but JAMNIK_LLM_BUDGET=unset"):
+        require_budget(10, 1, {})
+    with pytest.raises(BudgetError, match="JAMNIK_LLM_BUDGET=9"):
+        require_budget(10, 1, {"JAMNIK_LLM_BUDGET": "9"})
+    with pytest.raises(BudgetError, match="sequentially"):
+        require_budget(1, 2, {"JAMNIK_LLM_BUDGET": "100"})

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import tempfile
 from dataclasses import asdict, dataclass, field
@@ -13,7 +14,7 @@ from typing import Annotated, Any
 import typer
 
 from evals.compiler_eval import ROOT, fixture_repo
-from evals.quota import RateLimited, check_limit
+from evals.quota import BudgetError, RateLimited, check_limit, require_budget
 from jamnik.backends import Backend, BackendError, CodexCli, Usage, make_backend
 from jamnik.compiler import Draft, compile_task
 from jamnik.render import render
@@ -98,6 +99,10 @@ def main(
         raise typer.BadParameter(
             "the adversarial set requires a model backend", param_hint="--backend"
         )
+    try:
+        require_budget(len(cases), 1, dict(os.environ))
+    except BudgetError as e:
+        raise typer.BadParameter(str(e)) from e
     rows = []
     for case in cases:
         try:
