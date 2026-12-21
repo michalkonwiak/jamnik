@@ -24,6 +24,12 @@ Start a session here. Update this file after each finished stage. Rules for mode
   - Compiler eval offline: kind accuracy 0.778 to 1.0, file recall 0.60 to 1.0, spec 285 to 315 estimated tokens (`evals/results/compiler-offline-20261221-search.json`). Those 12 cases were the tuning set.
   - The model-backed compiler eval that AGENTS.md asks for after a `repo.search` change is deferred: no model calls for evals until the owner approves a budget.
 
+- **M3, headless loop: built, verified on fakes only.**
+  - `jamnik run --headless` (`src/jamnik/loop.py`, `src/jamnik/agents.py`, ADR 0008): worktree on `jamnik/run-<id>`, agent turn, `verify`, fix turns in the same session on refuted checks, one fresh-context review for high-risk specs, caps on rounds, tokens, and cost, a commit to the run's branch.
+  - Checkpoints in the `runs` table after every phase; `jamnik run --resume <id>`, `jamnik runs`. Spans in `$JAMNIK_HOME/traces/run-<id>.jsonl`.
+  - Verified on fakes: `tests/test_loop.py` (9 tests, fake `codex` and `claude` executables) covers the fix round, round cap, token cap, resume, review, secret filtering, the no-change case, and Claude's permission flags.
+  - Not verified in a real session: the Codex and Claude resume and permission flags come from their installed `--help`, not from a run.
+
 ## What the measurements say
 
 - Every arm passes every completed task on Sonnet and on `gpt-6.2-sol`. The fixture tasks do not separate the arms on correctness.
@@ -39,10 +45,11 @@ Start a session here. Update this file after each finished stage. Rules for mode
 
 ## Next tasks
 
-1. **M3, execute and review loop (no model calls):** `jamnik run --headless` in a worktree, then `verify`, then a reviewer with fresh context only when a check is refuted or the risk is high, within a cost cap. Checkpoints in SQLite and OpenTelemetry spans. Build and test it with fake agent CLIs.
-2. **Model checks waiting for a budget (2 Codex calls each):**
-   - The compiler eval after the `repo.search` change: `--cases vat,free-shipping`, compared with `evals/results/compiler-codex-6.2-sol-medium-after.json`.
-   - The compile-cost change: compile one benchmark request before and after `7df40fe` and compare input tokens and seconds.
+1. **M4, repository intelligence (no model calls):** tree-sitter symbols, an import graph, a test-to-code map (lets `verify` run the tests that cover the changed files and map `AddTest` criteria), and stale-fact detection by content hash. Measure with `evals/context_eval.py`.
+2. **Model checks waiting for a budget:**
+   - One real headless run per agent CLI on a fixture task (one Codex, one Claude session) to confirm the resume and permission flags.
+   - The compiler eval after the `repo.search` change (2 Codex calls): `--cases vat,free-shipping`, compared with `evals/results/compiler-codex-6.2-sol-medium-after.json`.
+   - The compile-cost change (2 Codex calls): compile one benchmark request before and after `7df40fe` and compare input tokens and seconds.
 3. **Client registration:** try `jamnik mcp` in Claude Code, Codex, and Cursor (the owner's sessions, no extra eval calls).
 4. **Benchmark stage (needs approval):** the full run with the `jamnik-offline` arm, and harder tasks that separate the arms. Plan and call budget go to the owner first.
 

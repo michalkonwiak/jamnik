@@ -20,6 +20,19 @@ request ──► repo.scan ──► Repo (files, commands, agent docs, doc sec
                └──► store.record (SQLite, keyed by repository root)
 ```
 
+A headless run (`jamnik run --headless`, `loop.py`) continues from the recorded spec:
+
+```
+TaskSpec ──► loop.start (git worktree on branch jamnik/run-N, checkpoint)
+               │
+               ▼
+        execute: Agent.start ──► verify ──refuted──► fix: Agent.resume (same session) ─┐
+               ▲                   │ passed, high risk ──► review: Backend.complete ──┤
+               │                   │ passed ──► finish: commit to the run's branch    │
+               └───────────────────┴──────────────────────────────────────────────────┘
+        every phase: store.save_run checkpoint, trace span; caps on rounds, tokens, cost
+```
+
 ## Modules
 
 Each module owns one body of knowledge. Nothing imports a private name from another module.
@@ -47,6 +60,10 @@ The model compile fills an 8,000-character budget with ranked doc sections. Unma
 `verify.py` checks a stored `TaskSpec` against the working tree. It runs the Definition of Done commands (`policy.CHECK_ROLES`) and the criterion commands that `compiler.is_known_command` accepts, each once, through `shlex.split` without a shell. Verdicts come from exit codes and git only. It returns an evidence `Bundle`, which `cli.py` stores.
 
 `store.py` keeps compile history, evidence bundles, and the symbol-outline cache in one SQLite file (`~/.local/state/jamnik/jamnik.db`, or `$JAMNIK_HOME`). Every row is keyed by repository root.
+
+`agents.py` runs coding agents headless. `CodexAgent` uses `codex exec --json` with a workspace-write sandbox and `codex exec resume` for later turns; `ClaudeAgent` uses `claude -p --output-format json` with `acceptEdits` and lets Bash run only the repository's check commands. Each turn returns the last message, usage, and a session id. `backends.py` stays the tool-free JSON seam for compiles and reviews.
+
+`loop.py` is the headless run as a state machine over `Phase` (execute, verify, fix, review, finish). Each phase returns a new `RunState`, which `store.save_run` checkpoints, so `resume` continues from the last finished phase. A refuted check sends only the failing checks and their output tails back to the same agent session. A fresh-context review runs only for high-risk specs. Rounds, tokens, and cost are capped. The finish phase commits the changed files, minus secret-looking files and dependency directories, to the run's branch. `trace.py` writes one OpenTelemetry-shaped span per phase to a local JSON-lines file.
 
 `mcp_server.py` exposes `compile` and `verify` over MCP (stdio) with the same records as the CLI; `compile` defaults to the offline backend. `hook.py` is the Claude Code `UserPromptSubmit` hook. `cli.py` is the Typer shell. Neither holds logic that the other modules do not already own.
 

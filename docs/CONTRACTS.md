@@ -71,6 +71,19 @@ The hook exits 0 on every error.
 5. `diff_sha256` hashes `git diff HEAD` plus untracked files. Secret-looking untracked files contribute their path only.
 6. Exit codes: 0 when nothing is refuted, 1 when anything is refuted, 2 when the repository has no compiled spec.
 
+## Headless runs
+
+`jamnik run --headless` produces a `loop.RunState`, stored in the `runs` table after every phase.
+
+1. The run works in a git worktree under `$JAMNIK_HOME/worktrees` on a new branch `jamnik/run-<id>` from HEAD. Uncommitted changes in your working tree are not part of the run. Your working tree is never modified.
+2. Verdicts come from `verify` only. The agent's report never sets a status.
+3. A refuted check costs at most `--max-rounds` (default 2) fix turns, which resume the same agent session. A turn that would start past `--max-tokens` or `--max-usd` does not start; the run ends `over_budget`.
+4. A review runs once, only for `risk: high` specs, and only when `--review` is on (the default). It is a tool-free structured call to the same CLI with a fresh context. Its findings go back to the agent as one fix turn, within the round cap.
+5. The finish phase commits the changed files to the run's branch, leaving out secret-looking paths and dependency or build directories (`repo.SECRET`, `repo.SKIP_DIRS`).
+6. Final status: `verified` when something was confirmed and nothing refuted; `refuted` at the round cap; `inconclusive` when no check could decide or the agent changed no file; `over_budget`; or `failed` when the agent CLI failed.
+7. Exit codes: 0 for `verified`, 1 for any other final status, 2 when the run cannot start or the id is unknown.
+8. `jamnik run --resume <id>` continues from the last checkpoint. A phase that was cut off mid-call runs again.
+
 ## MCP tools
 
 `jamnik mcp` serves over stdio.

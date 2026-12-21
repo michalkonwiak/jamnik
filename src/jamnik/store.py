@@ -36,6 +36,14 @@ CREATE TABLE IF NOT EXISTS evidence (
     bundle TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS evidence_repo_at ON evidence (repo, at);
+CREATE TABLE IF NOT EXISTS runs (
+    id INTEGER PRIMARY KEY,
+    at REAL NOT NULL,
+    repo TEXT NOT NULL,
+    status TEXT NOT NULL,
+    state TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS runs_repo_at ON runs (repo, at);
 CREATE TABLE IF NOT EXISTS outlines (
     repo TEXT NOT NULL,
     path TEXT NOT NULL,
@@ -171,3 +179,39 @@ def target(repo: Path, compile_id: int | None) -> Entry | None:
         return entry(repo, compile_id)
     latest = recent(repo, limit=1)
     return latest[0] if latest else None
+
+
+def new_run(repo: Path) -> int:
+    """Reserve a run id. The row holds no state until the first checkpoint."""
+    with _connect() as conn:
+        cur = conn.execute(
+            "INSERT INTO runs (at, repo, status, state) VALUES (?, ?, 'running', '{}')",
+            (time.time(), str(repo)),
+        )
+        return cur.lastrowid or 0
+
+
+def save_run(run_id: int, status: str, state_json: str) -> None:
+    with _connect() as conn:
+        conn.execute(
+            "UPDATE runs SET status = ?, state = ? WHERE id = ?", (status, state_json, run_id)
+        )
+
+
+def load_run(repo: Path, run_id: int) -> str | None:
+    """A run's last checkpoint as JSON. Ids from another repository read as None."""
+    with _connect() as conn:
+        r = conn.execute(
+            "SELECT state FROM runs WHERE repo = ? AND id = ?", (str(repo), run_id)
+        ).fetchone()
+    return r[0] if r else None
+
+
+def runs(repo: Path, limit: int = 10) -> list[str]:
+    """Checkpoints of a repository's runs as JSON, newest first."""
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT state FROM runs WHERE repo = ? AND state != '{}' ORDER BY at DESC LIMIT ?",
+            (str(repo), limit),
+        ).fetchall()
+    return [r[0] for r in rows]

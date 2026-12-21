@@ -49,6 +49,16 @@ When the agent says it is done, check its work against the spec:
 jamnik verify           # the latest spec for this repository; --id N for another, --json for the bundle
 ```
 
+Or let JAMNIK drive the whole loop without a terminal session:
+
+```sh
+jamnik run --headless -a codex "rabaty się źle liczą przy 33%, popraw"
+jamnik runs              # recent runs and their status
+jamnik run --resume 3    # continue run 3 after a crash
+```
+
+A headless run creates a git worktree on a branch `jamnik/run-<id>`, runs the agent there, and calls `verify`. Refuted checks go back to the same agent session with only the failing output, up to `--max-rounds` (default 2). High-risk specs get one review from a fresh-context model call. Turns stop at `--max-tokens` or `--max-usd`. The result is committed to the run's branch; review it with `git diff` and merge it yourself. The loop is tested against fake agent CLIs only; it has not yet run against real Codex or Claude sessions.
+
 `verify` runs only commands the repository defines (the Definition of Done checks and known criterion commands), each once and without a shell. Each check and criterion gets a verdict: `confirmed` or `refuted` from an exit code or from git, or `inconclusive` with the reason, for a test to add, something to observe, or a command the repository does not define. The evidence bundle (commands, exit codes, output tails, HEAD, and a hash of the diff) is stored with the compile. The exit code is 1 when anything is refuted.
 
 ### From any MCP client

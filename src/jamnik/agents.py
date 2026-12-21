@@ -1,0 +1,164 @@
+"""Coding agents run headless: start a session in a directory, then resume it with feedback.
+
+Unlike `backends`, which make tool-free JSON calls to compile a spec, these sessions edit
+files. Each turn returns the agent's last message, token usage, and the session id that a
+later `resume` continues, so a fix round reuses the context the agent already built.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import time
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from jamnik.backends import INNER_ENV, Usage, read_codex_turn
+
+AGENT_TIMEOUT_S = 1800
+
+
+@dataclass(frozen=True)
+class Turn:
+    message: str
+    session: str | None
+    usage: Usage
+    error: str | None = None
+
+    @property
+    def tokens(self) -> int:
+        return (self.usage.input_tokens or 0) + (self.usage.output_tokens or 0)
+
+
+class Agent(Protocol):
+    @property
+    def name(self) -> str: ...
+
+    def start(self, prompt: str, cwd: str, allowed: tuple[str, ...]) -> Turn: ...
+
+    def resume(self, session: str, prompt: str, cwd: str, allowed: tuple[str, ...]) -> Turn: ...
+
+
+def _call(cmd: list[str], stdin: str, cwd: str) -> tuple[subprocess.CompletedProcess[str], float]:
+    if not shutil.which(cmd[0]):
+        raise FileNotFoundError(f"`{cmd[0]}` is not on PATH")
+    start = time.monotonic()
+    try:
+        out = subprocess.run(
+            cmd,
+            input=stdin,
+            capture_output=True,
+            text=True,
+            cwd=cwd,
+            timeout=AGENT_TIMEOUT_S,
+            env={**os.environ, INNER_ENV: "1"},
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        out = subprocess.CompletedProcess(cmd, 124, "", f"timed out after {AGENT_TIMEOUT_S}s")
+    return out, time.monotonic() - start
+
+
+@dataclass(frozen=True)
+class CodexAgent:
+    """`codex exec` with a workspace-write sandbox and no approval prompts. The session is
+    persisted (no `--ephemeral`) so `codex exec resume` can continue it."""
+
+    model: str | None = None
+    name: str = "codex"
+
+    def _flags(self) -> list[str]:
+        flags = ["--json", "--ignore-user-config", "-c", 'approval_policy="never"']
+        return flags + (["--model", self.model] if self.model else [])
+
+    def start(self, prompt: str, cwd: str, allowed: tuple[str, ...]) -> Turn:
+        cmd = ["codex", "exec", *self._flags(), "--sandbox", "workspace-write", "-"]
+        return self._turn(*_call(cmd, prompt, cwd))
+
+    def resume(self, session: str, prompt: str, cwd: str, allowed: tuple[str, ...]) -> Turn:
+        # `exec resume` has no --sandbox flag; the config key sets the same mode.
+        cmd = ["codex", "exec", "resume", *self._flags(), "-c", 'sandbox_mode="workspace-write"']
+        return self._turn(*_call([*cmd, session, "-"], prompt, cwd), session)
+
+    @staticmethod
+    def _turn(
+        out: subprocess.CompletedProcess[str], seconds: float, session: str | None = None
+    ) -> Turn:
+        turn = read_codex_turn(out.stdout, seconds)
+        error = turn.error
+        if out.returncode and not error:
+            error = (out.stderr or out.stdout).strip()[-800:] or f"exit {out.returncode}"
+        return Turn(
+            message=turn.message,
+            session=turn.thread_id or session,
+            usage=turn.usage or Usage(seconds=seconds),
+            error=error,
+        )
+
+
+@dataclass(frozen=True)
+class ClaudeAgent:
+    """`claude -p` that may edit files and run only the repository's own check commands."""
+
+    model: str | None = None
+    name: str = "claude"
+
+    def _cmd(self, allowed: tuple[str, ...]) -> list[str]:
+        cmd = ["claude", "-p", "--output-format", "json", "--permission-mode", "acceptEdits"]
+        tools = ["Read", "Edit", "Write", "Glob", "Grep"] + [f"Bash({c}:*)" for c in allowed]
+        cmd += ["--allowedTools", *tools]
+        return cmd + (["--model", self.model] if self.model else [])
+
+    def start(self, prompt: str, cwd: str, allowed: tuple[str, ...]) -> Turn:
+        return self._turn(*_call(self._cmd(allowed), prompt, cwd))
+
+    def resume(self, session: str, prompt: str, cwd: str, allowed: tuple[str, ...]) -> Turn:
+        return self._turn(*_call([*self._cmd(allowed), "--resume", session], prompt, cwd), session)
+
+    @staticmethod
+    def _turn(
+        out: subprocess.CompletedProcess[str], seconds: float, session: str | None = None
+    ) -> Turn:
+        try:
+            env: dict[str, Any] = json.loads(out.stdout)
+        except json.JSONDecodeError:
+            env = {}
+        counts: dict[str, Any] = env.get("usage") or {}
+        usage = Usage(
+            seconds=seconds,
+            cost_usd=env.get("total_cost_usd"),
+            input_tokens=sum(
+                counts.get(k) or 0
+                for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+            ),
+            output_tokens=counts.get("output_tokens"),
+        )
+        error = None
+        if out.returncode or env.get("is_error") or not env:
+            error = str(env.get("result") or out.stderr or out.stdout).strip()[-800:] or "failed"
+        return Turn(
+            message=str(env.get("result") or ""),
+            session=env.get("session_id") or session,
+            usage=usage,
+            error=error,
+        )
+
+
+AGENTS: dict[str, type[CodexAgent] | type[ClaudeAgent]] = {
+    "codex": CodexAgent,
+    "claude": ClaudeAgent,
+}
+
+
+def make_agent(name: str, model: str | None = None) -> Agent:
+    if name not in AGENTS:
+        raise ValueError(f"agent must be one of {', '.join(AGENTS)}, not {name!r}")
+    return AGENTS[name](model=model)
+
+
+def command_prefixes(commands: list[str]) -> tuple[str, ...]:
+    """Check commands as shell-free prefixes an agent may run (`uv run pytest`)."""
+    return tuple(dict.fromkeys(shlex.join(shlex.split(c)) for c in commands))

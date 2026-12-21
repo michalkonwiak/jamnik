@@ -13,7 +13,8 @@ import typer
 from rich.console import Console
 from rich.prompt import Confirm, Prompt
 
-from jamnik import store
+from jamnik import loop, store
+from jamnik.agents import make_agent
 from jamnik.backends import Backend, BackendError, make_backend
 from jamnik.compiler import Compiled, compile_task
 from jamnik.ir import Severity, TaskSpec
@@ -59,7 +60,9 @@ def _ask(spec: TaskSpec) -> dict[str, str]:
     return answers
 
 
-def _compile(raw: str, repo: Repo, backend: Backend | None, interactive: bool) -> Compiled:
+def _compile(
+    raw: str, repo: Repo, backend: Backend | None, interactive: bool
+) -> tuple[Compiled, int]:
     answers: dict[str, str] = {}
     with err.status(f"compiling with {backend.name if backend else 'offline'}..."):
         compiled = compile_task(raw, repo, backend, answers)
@@ -69,14 +72,14 @@ def _compile(raw: str, repo: Repo, backend: Backend | None, interactive: bool) -
         answers |= _ask(compiled.spec)
         with err.status("recompiling with your answers..."):
             compiled = compile_task(raw, repo, backend, answers)
-    store.record(
+    compile_id = store.record(
         repo.root,
         backend.name if backend else "offline",
         backend.model if backend else None,
         compiled.spec,
         compiled.usage,
     )
-    return compiled
+    return compiled, compile_id
 
 
 def _report(compiled: Compiled, text: str) -> None:
@@ -109,7 +112,9 @@ def compile_cmd(
     """Compile a request into a task spec and print it."""
     raw = _read_request(request)
     try:
-        compiled = _compile(raw, scan(repo_root), make_backend(backend, model), sys.stdin.isatty())
+        compiled, _ = _compile(
+            raw, scan(repo_root), make_backend(backend, model), sys.stdin.isatty()
+        )
     except BackendError as e:
         err.print(f"[red]backend failed:[/red] {e}")
         raise typer.Exit(2) from e
@@ -120,29 +125,65 @@ def compile_cmd(
     _report(compiled, text)
 
 
-AGENTS = {"claude": Target.CLAUDE, "codex": Target.CODEX}
-
-
 @app.command()
 def run(
     request: Annotated[list[str] | None, typer.Argument()] = None,
     agent: Annotated[str, typer.Option("--agent", "-a", help="claude or codex")] = "claude",
     backend: BackendOpt = "offline",
     model: ModelOpt = None,
+    agent_model: Annotated[
+        str | None, typer.Option("--agent-model", help="Model for the agent session")
+    ] = None,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip the confirmation")] = False,
+    headless: Annotated[
+        bool,
+        typer.Option(help="Run the agent in a worktree, verify, and fix refuted checks"),
+    ] = False,
+    resume: Annotated[
+        int | None, typer.Option("--resume", help="Continue a headless run by its id")
+    ] = None,
+    max_rounds: Annotated[int, typer.Option(help="Fix rounds after the first attempt")] = 2,
+    max_tokens: Annotated[int, typer.Option(help="Stop before a turn past this total")] = (
+        loop.Limits().max_tokens
+    ),
+    max_usd: Annotated[float | None, typer.Option(help="Stop before a turn past this cost")] = None,
+    review: Annotated[
+        bool, typer.Option(help="Review high-risk changes with a fresh-context model call")
+    ] = True,
     repo_root: RepoOpt = Path("."),
 ) -> None:
-    """Compile a request, show the spec, then start an agent session with it."""
-    if agent not in AGENTS:
-        raise typer.BadParameter(f"agent must be one of {', '.join(AGENTS)}")
-    raw = _read_request(request)
+    """Compile a request, then start an agent session with it.
+
+    Interactive by default: the agent opens in this terminal. With --headless the agent runs
+    in a new git worktree, `jamnik verify` checks its work, refuted checks go back to the same
+    session, and the result is committed to the run's branch. Exit code 0 means verified.
+    """
+    if agent not in loop.TARGETS:
+        raise typer.BadParameter(f"agent must be one of {', '.join(loop.TARGETS)}")
     repo = scan(repo_root)
+    if resume is not None:
+        _resume_headless(repo, resume, review)
+        return
+    raw = _read_request(request)
     try:
-        compiled = _compile(raw, repo, make_backend(backend, model), sys.stdin.isatty())
+        compiled, compile_id = _compile(
+            raw, repo, make_backend(backend, model), sys.stdin.isatty() and not headless
+        )
     except BackendError as e:
         err.print(f"[red]backend failed:[/red] {e}")
         raise typer.Exit(2) from e
-    text = render(compiled.spec, AGENTS[agent])
+    text = render(compiled.spec, loop.TARGETS[agent])
+    if headless:
+        _report(compiled, text)
+        limits = loop.Limits(max_rounds=max_rounds, max_tokens=max_tokens, max_usd=max_usd)
+        try:
+            state = loop.start(compiled.spec, compile_id, repo, agent, agent_model, limits)
+        except (ValueError, subprocess.CalledProcessError) as e:
+            err.print(f"[red]cannot start a headless run:[/red] {e}")
+            raise typer.Exit(2) from e
+        err.print(f"[dim]run #{state.id} in {state.worktree} on {state.branch}[/dim]")
+        _drive(state, compiled.spec, review)
+        return
     err.print(text)
     _report(compiled, text)
     if not compiled.spec.ready:
@@ -151,6 +192,68 @@ def run(
         raise typer.Exit(1)
     os.chdir(repo.root)
     os.execvp(agent, [agent, text])
+
+
+def _resume_headless(repo: Repo, run_id: int, review: bool) -> None:
+    state = loop.load(repo.root, run_id)
+    entry = store.entry(repo.root, state.compile_id) if state else None
+    if state is None or entry is None:
+        err.print(f"[red]No run #{run_id} for this repository.[/red]")
+        raise typer.Exit(2)
+    if state.status is not loop.Status.RUNNING:
+        err.print(f"[dim]run #{run_id} already ended: {state.status}[/dim]")
+    _drive(state, entry.spec, review)
+
+
+def _drive(state: loop.RunState, spec: TaskSpec, review: bool) -> None:
+    reviewer = make_backend(state.agent, None) if review else None
+    with err.status(f"run #{state.id}: {state.agent} working in {state.worktree}..."):
+        state = loop.drive(state, spec, make_agent(state.agent, state.model), reviewer)
+    _report_run(state)
+    raise typer.Exit(0 if state.status is loop.Status.VERIFIED else 1)
+
+
+RUN_STYLE = {
+    loop.Status.VERIFIED: "green",
+    loop.Status.REFUTED: "red",
+    loop.Status.FAILED: "red",
+    loop.Status.OVER_BUDGET: "yellow",
+    loop.Status.INCONCLUSIVE: "yellow",
+    loop.Status.RUNNING: "dim",
+}
+
+
+def _report_run(state: loop.RunState) -> None:
+    if state.bundle:
+        for f in (*state.bundle.checks, *state.bundle.criteria):
+            style = VERDICT_STYLE[f.verdict]
+            err.print(f"[{style}]{f.verdict:12}[/{style}] {f.id:13} {f.statement}")
+    if state.review:
+        verdict = "approved" if state.review.approve else f"{len(state.review.findings)} findings"
+        err.print(f"[dim]review: {verdict}[/dim]")
+    if state.note:
+        err.print(f"[dim]{state.note[:600]}[/dim]")
+    style = RUN_STYLE[state.status]
+    cost = f", ${state.cost_usd:.4f}" if state.cost_usd else ""
+    err.print(
+        f"[{style}]run #{state.id} {state.status}[/{style}] after {state.rounds} fix rounds, "
+        f"{state.tokens} tokens{cost}, {state.agent_seconds:.0f}s in the agent"
+    )
+    if state.commit:
+        err.print(f"[dim]review it: git diff {state.base[:12]} {state.branch}[/dim]")
+        err.print(f"[dim]take it:   git merge {state.branch}[/dim]")
+
+
+@app.command()
+def runs(limit: int = 10, repo_root: RepoOpt = Path(".")) -> None:
+    """Show recent headless runs for this repository."""
+    for raw in store.runs(scan(repo_root).root, limit):
+        s = loop.RunState.model_validate_json(raw)
+        style = RUN_STYLE[s.status]
+        err.print(
+            f"#{s.id} [{style}]{s.status:12}[/{style}] {s.agent:6} {s.phase:8} "
+            f"rounds {s.rounds} tokens {s.tokens} {s.branch}"
+        )
 
 
 @app.command()

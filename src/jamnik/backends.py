@@ -37,10 +37,11 @@ class CodexTurn:
     message: str
     usage: Usage | None
     error: str | None
+    thread_id: str | None = None
 
 
 def read_codex_turn(stdout: str, seconds: float) -> CodexTurn:
-    message, error = "", None
+    message, error, thread_id = "", None, None
     usage = None
     for line in stdout.splitlines():
         try:
@@ -48,6 +49,8 @@ def read_codex_turn(stdout: str, seconds: float) -> CodexTurn:
         except json.JSONDecodeError:
             continue
         match event.get("type"):
+            case "thread.started":
+                thread_id = event.get("thread_id")
             case "item.completed":
                 item = event.get("item", {})
                 if item.get("type") == "agent_message":
@@ -67,7 +70,7 @@ def read_codex_turn(stdout: str, seconds: float) -> CodexTurn:
                 error = str(event.get("message") or "Codex error")
             case _:
                 pass
-    return CodexTurn(message, usage, error)
+    return CodexTurn(message, usage, error, thread_id)
 
 
 class Backend(Protocol):

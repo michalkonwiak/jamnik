@@ -1,0 +1,321 @@
+"""The headless loop: execute a spec in a worktree, verify, fix what failed, review if risky.
+
+    compile -> worktree -> execute -> verify --refuted--> fix (same session) -> verify ...
+                                         \\--passed, high risk--> review -> fix -> verify
+                                          \\--passed--> commit to the run's branch
+
+The orchestrator owns proof. The agent edits; `verify` decides from exit codes, and only a
+refuted check or a high-risk task costs another model turn. Every phase ends in a checkpoint,
+so `resume` continues a run after a crash from the last finished phase. A phase that was cut
+off mid-call runs again and sees the worktree as the interrupted call left it.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from enum import StrEnum
+from pathlib import Path
+
+from pydantic import Field
+
+from jamnik import policy, store
+from jamnik.agents import Agent, Turn, command_prefixes
+from jamnik.backends import Backend, BackendError
+from jamnik.compiler import strict_schema
+from jamnik.ir import Model, Risk, TaskSpec
+from jamnik.render import Target, render
+from jamnik.repo import Repo, scan
+from jamnik.trace import Tracer
+from jamnik.verify import Bundle, Verdict, verify
+
+TARGETS = {"codex": Target.CODEX, "claude": Target.CLAUDE}
+DIFF_CHARS = 20_000
+
+
+class Phase(StrEnum):
+    EXECUTE = "execute"
+    VERIFY = "verify"
+    FIX = "fix"
+    REVIEW = "review"
+    FINISH = "finish"
+    DONE = "done"
+
+
+class Status(StrEnum):
+    RUNNING = "running"
+    VERIFIED = "verified"
+    REFUTED = "refuted"
+    INCONCLUSIVE = "inconclusive"
+    OVER_BUDGET = "over_budget"
+    FAILED = "failed"
+
+
+class Limits(Model):
+    max_rounds: int = 2
+    max_tokens: int = 2_000_000
+    max_usd: float | None = None
+
+
+class ReviewFinding(Model):
+    file: str
+    problem: str
+
+
+class Review(Model):
+    approve: bool
+    findings: list[ReviewFinding]
+
+
+class RunState(Model):
+    id: int
+    repo: str
+    compile_id: int
+    agent: str
+    model: str | None
+    worktree: str
+    branch: str
+    base: str
+    limits: Limits
+    phase: Phase = Phase.EXECUTE
+    status: Status = Status.RUNNING
+    session: str | None = None
+    rounds: int = 0
+    reviewed: bool = False
+    tokens: int = 0
+    cost_usd: float = 0.0
+    agent_seconds: float = 0.0
+    bundle: Bundle | None = None
+    review: Review | None = None
+    feedback: str | None = None
+    commit: str | None = None
+    note: str | None = None
+    evidence_ids: list[int] = Field(default_factory=list[int])
+
+
+REVIEW_SYSTEM = """You review a change made by a coding agent against its task spec.
+The repository's checks already passed; do not repeat them. Look for what checks miss:
+a requirement or business rule from the spec that the diff does not meet, a change outside
+the task's scope, a security or data-loss risk, or a missing test for new behavior.
+Approve when you find none. Each finding names the file and the problem in one sentence."""
+
+
+def git(cwd: str | Path, *args: str) -> str:
+    out = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True)
+    return out.stdout.strip()
+
+
+def worktree_root() -> Path:
+    return store.db_path().parent / "worktrees"
+
+
+def start(
+    spec: TaskSpec, compile_id: int, repo: Repo, agent_name: str, model: str | None, limits: Limits
+) -> RunState:
+    """Reserve a run, create its worktree on a new branch from HEAD, and checkpoint."""
+    if not repo.is_git:
+        raise ValueError("a headless run needs a git repository with at least one commit")
+    run_id = store.new_run(repo.root)
+    base = git(repo.root, "rev-parse", "HEAD")
+    branch = f"jamnik/run-{run_id}"
+    path = worktree_root() / f"{repo.root.name}-{run_id}"
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        git(repo.root, "worktree", "add", "-q", "-b", branch, str(path), base)
+    state = RunState(
+        id=run_id,
+        repo=str(repo.root),
+        compile_id=compile_id,
+        agent=agent_name,
+        model=model,
+        worktree=str(path),
+        branch=branch,
+        base=base,
+        limits=limits,
+    )
+    save(state)
+    return state
+
+
+def save(state: RunState) -> None:
+    store.save_run(state.id, state.status, state.model_dump_json())
+
+
+def load(repo: Path, run_id: int) -> RunState | None:
+    raw = store.load_run(repo, run_id)
+    return RunState.model_validate_json(raw) if raw and raw != "{}" else None
+
+
+def drive(
+    state: RunState, spec: TaskSpec, agent: Agent, reviewer: Backend | None = None
+) -> RunState:
+    """Advance the run one phase at a time until it reaches a final status."""
+    tracer = Tracer(state.id)
+    while state.status is Status.RUNNING:
+        with tracer.span(f"jamnik.{state.phase}", run=state.id, round=state.rounds) as attrs:
+            state = _step(state, spec, agent, reviewer)
+            attrs |= {"status": state.status, "tokens": state.tokens}
+        save(state)
+    return state
+
+
+def _step(state: RunState, spec: TaskSpec, agent: Agent, reviewer: Backend | None) -> RunState:
+    match state.phase:
+        case Phase.EXECUTE | Phase.FIX:
+            return _agent_turn(state, agent, _prompt(state, spec), spec)
+        case Phase.VERIFY:
+            return _verify(state, spec, reviewer)
+        case Phase.REVIEW:
+            return _review(state, spec, reviewer)
+        case Phase.FINISH:
+            return _finish(state, spec)
+        case Phase.DONE:
+            return state
+
+
+def _prompt(state: RunState, spec: TaskSpec) -> str:
+    """The spec for a first turn, only the feedback for a resumed one. Without a session to
+    resume, a fix turn starts fresh and needs both."""
+    task = render(spec, TARGETS[state.agent])
+    if state.phase is Phase.EXECUTE:
+        return task
+    if state.session:
+        return state.feedback or ""
+    return f"{task}\n\n{state.feedback or ''}"
+
+
+def _over_budget(state: RunState) -> bool:
+    cap = state.limits
+    return state.tokens >= cap.max_tokens or (
+        cap.max_usd is not None and state.cost_usd >= cap.max_usd
+    )
+
+
+def _agent_turn(state: RunState, agent: Agent, prompt: str, spec: TaskSpec) -> RunState:
+    if _over_budget(state):
+        return state.model_copy(
+            update={"status": Status.OVER_BUDGET, "note": "token or cost cap reached"}
+        )
+    repo = scan(Path(state.worktree))
+    allowed = command_prefixes(
+        [c.command for role in policy.CHECK_ROLES if (c := repo.command(role))]
+    )
+    turn: Turn
+    if state.session and state.phase is Phase.FIX:
+        turn = agent.resume(state.session, prompt, state.worktree, allowed)
+    else:
+        turn = agent.start(prompt, state.worktree, allowed)
+    update = {
+        "session": turn.session or state.session,
+        "tokens": state.tokens + turn.tokens,
+        "cost_usd": state.cost_usd + (turn.usage.cost_usd or 0.0),
+        "agent_seconds": state.agent_seconds + turn.usage.seconds,
+        "rounds": state.rounds + (state.phase is Phase.FIX),
+        "phase": Phase.VERIFY,
+        "note": turn.message[-1500:] or None,
+    }
+    if turn.error:
+        update |= {"status": Status.FAILED, "note": f"{agent.name} failed: {turn.error}"}
+    return state.model_copy(update=update)
+
+
+def _verify(state: RunState, spec: TaskSpec, reviewer: Backend | None) -> RunState:
+    bundle = verify(spec, state.compile_id, scan(Path(state.worktree)))
+    evidence_id = store.save_evidence(
+        Path(state.repo), state.compile_id, bundle.refuted, bundle.model_dump_json()
+    )
+    update: dict[str, object] = {
+        "bundle": bundle,
+        "evidence_ids": [*state.evidence_ids, evidence_id],
+    }
+    if bundle.refuted:
+        if state.rounds >= state.limits.max_rounds:
+            return state.model_copy(update=update | {"status": Status.REFUTED})
+        return state.model_copy(
+            update=update | {"phase": Phase.FIX, "feedback": fix_prompt(bundle)}
+        )
+    if spec.risk is Risk.HIGH and reviewer is not None and not state.reviewed:
+        return state.model_copy(update=update | {"phase": Phase.REVIEW})
+    return state.model_copy(update=update | {"phase": Phase.FINISH})
+
+
+def fix_prompt(bundle: Bundle) -> str:
+    """Only what failed, with the end of its output: the agent already has the spec."""
+    tails = {r.command: r.tail for r in bundle.runs}
+    lines = ["JAMNIK re-ran the checks after your change. These failed:"]
+    for f in (*bundle.criteria, *bundle.checks):
+        if f.verdict is Verdict.REFUTED:
+            lines.append(f"\n{f.id}: {f.statement} ({f.reason})")
+            if f.command and tails.get(f.command):
+                lines.append(f"```\n{tails[f.command]}\n```")
+    lines.append(
+        "\nFix the cause within the original task's scope. Reply in a few lines; "
+        "the checks are re-run independently."
+    )
+    return "\n".join(lines)
+
+
+def _review(state: RunState, spec: TaskSpec, reviewer: Backend | None) -> RunState:
+    assert reviewer is not None
+    diff = _diff(state)
+    prompt = f"<spec>\n{render(spec, Target.MARKDOWN)}\n</spec>\n\n<diff>\n{diff}\n</diff>"
+    try:
+        data, usage = reviewer.complete(
+            REVIEW_SYSTEM, prompt, strict_schema(Review.model_json_schema())
+        )
+        review = Review.model_validate(data)
+    except (BackendError, ValueError) as e:
+        note = f"review failed, change left unreviewed: {e}"[:800]
+        return state.model_copy(update={"phase": Phase.FINISH, "reviewed": True, "note": note})
+    update: dict[str, object] = {
+        "review": review,
+        "reviewed": True,
+        "tokens": state.tokens + (usage.input_tokens or 0) + (usage.output_tokens or 0),
+        "cost_usd": state.cost_usd + (usage.cost_usd or 0.0),
+    }
+    if review.approve or not review.findings:
+        return state.model_copy(update=update | {"phase": Phase.FINISH})
+    if state.rounds >= state.limits.max_rounds:
+        return state.model_copy(
+            update=update | {"phase": Phase.FINISH, "note": "review findings left unfixed"}
+        )
+    findings = "\n".join(f"- {f.file}: {f.problem}" for f in review.findings)
+    feedback = (
+        "A reviewer with a fresh context read your diff against the spec and found:\n"
+        f"{findings}\n\nFix these within the task's scope, or explain in one line why one "
+        "is wrong. Reply in a few lines; the checks are re-run independently."
+    )
+    return state.model_copy(update=update | {"phase": Phase.FIX, "feedback": feedback})
+
+
+def _stage(state: RunState, *flags: str) -> None:
+    """Stage what the agent changed, minus secret-looking files and dependency or build
+    directories, so an `.env` or `.venv` the run created never reaches a reviewer or a commit."""
+    if paths := scan(Path(state.worktree)).dirty():
+        git(state.worktree, "add", "-A", *flags, "--", *paths)
+
+
+def _diff(state: RunState) -> str:
+    _stage(state, "-N")
+    text = git(state.worktree, "diff", state.base)
+    return text if len(text) <= DIFF_CHARS else text[:DIFF_CHARS] + "\n... diff truncated"
+
+
+def _finish(state: RunState, spec: TaskSpec) -> RunState:
+    """Commit the agent's work to the run's branch and settle the status from the evidence."""
+    _stage(state)
+    changed = git(state.worktree, "diff", "--cached", "--name-only", state.base).splitlines()
+    commit = None
+    if git(state.worktree, "diff", "--cached", "--name-only"):
+        title = spec.raw.splitlines()[0][:60] if spec.raw else "task"
+        git(state.worktree, "commit", "-q", "-m", f"jamnik run {state.id}: {title}")
+        commit = git(state.worktree, "rev-parse", "HEAD")
+    findings = (*state.bundle.criteria, *state.bundle.checks) if state.bundle else ()
+    status = Status.INCONCLUSIVE
+    note = state.note
+    if not changed and not policy.is_read_only(spec.kind):
+        note = f"the agent changed no file. Its last message: {state.note or '(none)'}"
+    elif any(f.verdict is Verdict.CONFIRMED for f in findings):
+        status = Status.VERIFIED
+    return state.model_copy(
+        update={"phase": Phase.DONE, "status": status, "commit": commit, "note": note}
+    )

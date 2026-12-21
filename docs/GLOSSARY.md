@@ -40,4 +40,10 @@ Each term has one meaning in code and docs.
 
 **Verdict.** The result of one verification check: `confirmed` or `refuted` from an exit code or git, or `inconclusive` with the reason a check could not decide.
 
+**Headless run.** `jamnik run --headless`: the agent executes a spec in a git worktree, `verify` checks it, refuted checks go back to the same session, and the result is committed to the run's branch.
+
+**Fix round.** One resumed agent turn that receives only the refuted checks (or review findings) and their output.
+
+**Checkpoint.** The `RunState` saved after each phase of a headless run, so `--resume` continues from there.
+
 **Evidence bundle.** What `jamnik verify` records: the commands it ran with exit codes and output tails, the verdicts, HEAD, and a hash of the diff.

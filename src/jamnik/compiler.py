@@ -137,13 +137,13 @@ class Compiled:
 
 
 def draft_schema() -> dict[str, Any]:
-    return _strict(Draft.model_json_schema())
+    return strict_schema(Draft.model_json_schema())
 
 
-def _strict(node: Any) -> Any:
+def strict_schema(node: Any) -> Any:
     """OpenAI-style strict schemas need every property required and no `default`/`title`."""
     if isinstance(node, list):
-        return [_strict(v) for v in cast(list[Any], node)]
+        return [strict_schema(v) for v in cast(list[Any], node)]
     if not isinstance(node, dict):
         return node
     schema = cast(dict[str, Any], node)
@@ -152,9 +152,11 @@ def _strict(node: Any) -> Any:
         if key in ("default", "title"):
             continue
         if key in ("properties", "$defs"):
-            out[key] = {name: _strict(sub) for name, sub in cast(dict[str, Any], value).items()}
+            out[key] = {
+                name: strict_schema(sub) for name, sub in cast(dict[str, Any], value).items()
+            }
         else:
-            out[key] = _strict(value)
+            out[key] = strict_schema(value)
     if out.get("type") == "object" and "properties" in out:
         out["required"] = list(out["properties"])
         out["additionalProperties"] = False
