@@ -178,6 +178,10 @@ class CodexCli:
                 "codex",
                 "exec",
                 "--skip-git-repo-check",
+                # A compile is a tool-free text-to-JSON call. The user's config would load
+                # plugins, skills, and MCP servers into every compile, and its default model.
+                "--ignore-user-config",
+                "--ignore-rules",
                 "--sandbox",
                 "read-only",
                 "--ephemeral",

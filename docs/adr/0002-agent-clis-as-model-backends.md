@@ -8,7 +8,7 @@ JAMNIK needs one structured model call per compile. Provider SDKs need API keys,
 
 ## Decision
 
-`backends.py` shells out to those CLIs with tools disabled, in an empty temporary directory, with `JAMNIK_INNER=1` set. `claude --bare` would skip hooks, but it also drops OAuth sign-in, so the environment variable is the recursion guard instead.
+`backends.py` shells out to those CLIs with tools disabled, in an empty temporary directory, with `JAMNIK_INNER=1` set. Neither call loads the user's MCP servers or plugins: `claude` gets `--tools "" --strict-mcp-config`, and `codex` gets `--ignore-user-config --ignore-rules`, so a compile behaves the same on every machine. Sign-in still comes from the user's account. `claude --bare` would skip hooks, but it also drops OAuth sign-in, so the environment variable is the recursion guard instead.
 
 ## Consequences
 

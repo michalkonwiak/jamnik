@@ -142,3 +142,27 @@ def test_codex_backend_reports_tokens_without_counting_cached_input_twice(
 
     assert data == {"ok": True}
     assert (usage.cost_usd, usage.input_tokens, usage.output_tokens) == (None, 15, 3)
+
+
+def test_codex_compile_ignores_the_users_plugins_and_mcp_servers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    args_file = tmp_path / "args"
+    fake = tmp_path / "codex"
+    fake.write_text(
+        "#!/bin/sh\n"
+        f"printf '%s\\n' \"$@\" > '{args_file}'\n"
+        'while [ "$#" -gt 0 ]; do\n'
+        '  if [ "$1" = -o ]; then shift; printf \'%s\' \'{"ok":true}\' > "$1"; fi\n'
+        "  shift\n"
+        "done\n"
+        "cat > /dev/null\n"
+    )
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+
+    CodexCli(model="gpt-6.2-sol").complete("sys", "prompt", {"type": "object"})
+
+    args = args_file.read_text().splitlines()
+    assert {"--ignore-user-config", "--ignore-rules"} <= set(args)
+    assert args[args.index("--sandbox") + 1] == "read-only"
