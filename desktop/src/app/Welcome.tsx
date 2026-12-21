@@ -55,8 +55,11 @@ export function Welcome({
             </li>
           ))}
         </ol>
-        <p className="mt-6 text-[11.5px] text-faint">
-          Local-first. JAMNIK runs on this Mac and calls only the agent CLIs you have signed in to.
+        <p className="mt-6 max-w-[640px] text-[11.5px] leading-relaxed text-faint">
+          Local-first. JAMNIK runs on this Mac and calls only the agent CLIs you have signed in
+          to. Runs use your own Claude Code or Codex account and count against its limits; JAMNIK
+          never sees your credentials and sends no telemetry. JAMNIK is independent and is not
+          affiliated with or endorsed by Anthropic or OpenAI.
         </p>
       </div>
     </div>

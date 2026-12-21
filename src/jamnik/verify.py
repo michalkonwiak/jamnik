@@ -9,7 +9,6 @@ met when a test file changed and the suite passes. A criterion that needs judgme
 from __future__ import annotations
 
 import hashlib
-import os
 import shlex
 import subprocess
 import time
@@ -19,6 +18,7 @@ from enum import StrEnum
 from jamnik import policy
 from jamnik.compiler import is_known_command
 from jamnik.ir import AddTest, Model, Observe, RunCommand, StayIn, TaskSpec
+from jamnik.providers import check_env
 from jamnik.repo import SECRET, Repo, is_test
 
 TAIL_CHARS = 1500
@@ -84,8 +84,6 @@ def diff_sha256(repo: Repo, changed: tuple[str, ...]) -> str:
 
 
 def run_command(command: str, repo: Repo, timeout: int = TIMEOUT_S) -> Evidence:
-    env = dict(os.environ)
-    env.pop("VIRTUAL_ENV", None)
     start = time.monotonic()
     try:
         out = subprocess.run(
@@ -94,7 +92,7 @@ def run_command(command: str, repo: Repo, timeout: int = TIMEOUT_S) -> Evidence:
             capture_output=True,
             text=True,
             timeout=timeout,
-            env=env,
+            env=check_env(),
             check=False,
         )
     except subprocess.TimeoutExpired as e:

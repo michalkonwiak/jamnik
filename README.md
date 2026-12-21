@@ -85,9 +85,13 @@ JAMNIK reports evidence, so this README does too. Details and dates are in [docs
 | MCP server | Tested with the MCP Python SDK client; registration in each client not yet tested |
 | Windows | Not supported yet |
 
+## Your accounts, your data
+
+JAMNIK runs the agent CLIs you installed, as published, with the sign-in you set up in them. It never sees your credentials, has no server, and sends no telemetry. Runs count against your own Claude or OpenAI plan, under your own agreement with that provider, and JAMNIK stops a run when the provider reports a limit instead of retrying. [Privacy](docs/PRIVACY.md) lists what is stored locally and how to delete it. [Provider compliance](docs/PROVIDER-COMPLIANCE.md) records which provider terms apply, how the code enforces them, and which questions are still open.
+
 ## Documentation
 
-[Product](docs/PRODUCT.md) · [Architecture](docs/ARCHITECTURE.md) · [Contracts](docs/CONTRACTS.md) · [Command line](docs/CLI.md) · [Design system](docs/DESIGN.md) · [Testing](docs/TESTING.md) · [Roadmap](docs/ROADMAP.md) · [Glossary](docs/GLOSSARY.md) · [Decisions](docs/adr/)
+[Product](docs/PRODUCT.md) · [Architecture](docs/ARCHITECTURE.md) · [Contracts](docs/CONTRACTS.md) · [Command line](docs/CLI.md) · [Design system](docs/DESIGN.md) · [Testing](docs/TESTING.md) · [Roadmap](docs/ROADMAP.md) · [Glossary](docs/GLOSSARY.md) · [Privacy](docs/PRIVACY.md) · [Provider compliance](docs/PROVIDER-COMPLIANCE.md) · [Decisions](docs/adr/)
 
 ## Contributing
 
@@ -95,4 +99,6 @@ Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explain
 
 ## License
 
-[MIT](LICENSE) © Michał Konwiak. Instrument Serif, bundled with the desktop app, is under the [SIL Open Font License 1.1](desktop/src/fonts/OFL.txt).
+[MIT](LICENSE) © Michał Konwiak. Instrument Serif, bundled with the desktop app, is under the [SIL Open Font License 1.1](desktop/src/fonts/OFL.txt). The app's third-party licenses are in [THIRD-PARTY-NOTICES.md](desktop/THIRD-PARTY-NOTICES.md).
+
+JAMNIK is an independent project. It is not affiliated with, endorsed by, or sponsored by Anthropic or OpenAI. Claude and Claude Code are trademarks of Anthropic. OpenAI and Codex are trademarks of OpenAI.

@@ -378,6 +378,7 @@ class Server:
             raise RpcError(REFUSED, f"no compile #{p.compile_id} for this repository")
         if not entry.spec.ready:
             raise RpcError(REFUSED, "the spec has open questions or errors; answer them first")
+        self._refuse_if_busy()
         limits = loop.Limits(max_rounds=p.max_rounds, max_tokens=p.max_tokens, max_usd=p.max_usd)
         try:
             state = loop.start(
@@ -387,6 +388,16 @@ class Server:
             raise RpcError(REFUSED, f"cannot start a headless run: {e}") from e
         self._spawn(state, p.review)
         return Started(run_id=state.id)
+
+    def _refuse_if_busy(self) -> None:
+        """One agent run at a time. Provider plans assume ordinary, individual use, and the
+        resource policy forbids parallel model calls (docs/PROVIDER-COMPLIANCE.md, P-07)."""
+        with self._watch_lock:
+            active = [i for i, child in self._children.items() if child.poll() is None]
+        if active:
+            raise RpcError(
+                REFUSED, f"run #{active[0]} is still working; wait for it or cancel it first"
+            )
 
     def _spawn(self, state: loop.RunState, review: bool) -> None:
         logs = store.db_path().parent / "logs"
@@ -437,6 +448,7 @@ class Server:
         if not self._view(state).interrupted:
             now = "still running" if state.status is loop.Status.RUNNING else state.status.value
             raise RpcError(REFUSED, f"run #{state.id} is {now}; only an interrupted run resumes")
+        self._refuse_if_busy()
         self._spawn(state, p.review)
         return self._view(state)
 

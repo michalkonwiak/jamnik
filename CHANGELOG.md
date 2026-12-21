@@ -11,10 +11,18 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 - Protocol methods `runs.resume` and `runs.diff`; runs report `failure` (limit, auth, missing, timeout, other) and `intent`.
 - `jamnik --version`.
 - Brand: the dachshund-check mark, wordmark, app icon, and generator (`assets/brand/build.py`).
+- Provider and legal compliance audit (`docs/PROVIDER-COMPLIANCE.md`), privacy notice (`docs/PRIVACY.md`), and ADRs 0012 to 0014.
+- `tests/test_provider_compliance.py`: shipped code never touches provider credential stores, auth settings, or sandbox-bypass modes; agent CLIs get the user's environment unchanged; nothing opens a network connection.
+- License gate and third-party notices (`scripts/third_party.py`), run in CI. The app bundle includes `THIRD-PARTY-NOTICES.md` and `LICENSE`.
 - Open-source project files: contributing guide, code of conduct, issue and pull request templates, security disclosure process, release workflow.
 
 ### Changed
 
+- Repository check commands run without provider credential variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CODEX_API_KEY`, and others).
+- The Core runs one agent run at a time; `runs.start` and `runs.resume` are refused while a run is working.
+- The local store is readable only by its owner (directory `0700`, database `0600`).
+- Claude Code's `rate_limit` and `authentication_failed` errors are classified as limit and sign-in failures.
+- The desktop app and README state that JAMNIK is independent of Anthropic and OpenAI.
 - A missing agent CLI now fails a run with an explanation instead of crashing the run's process.
 - `jamnik doctor` shows paths under your home directory as `~/...`.
 - The command-line reference moved from the README to `docs/CLI.md`.

@@ -119,7 +119,8 @@ The hook exits 0 on every error.
 5. While a run is watched, every change of phase, status, tokens, or closed state sends a `run.event` notification with the run. `interrupted` is true when the run is `running` but no live process drives it.
 6. `runs.cancel` sends SIGINT to the run's process group; the run keeps its last checkpoint and can be resumed. `runs.resume` starts a new child for an interrupted run only; a live, finished, or closed run is refused.
 7. A run whose agent call failed carries `failure`: `limit`, `auth`, `missing`, `timeout`, or `other`, with advice (`src/jamnik/failures.py`). The markers are matched in the CLI's error text; an unrecognized error is `other` and the note keeps the original text. A missing agent CLI fails the run instead of crashing its process.
-8. `runs.diff` returns the run's change against its base without touching the index, so it is safe during a run. It includes new files and leaves out secret-looking files and dependency or build directories, as staging does. Runs carry `intent` from their spec.
+8. `runs.start` and `runs.resume` are refused while another run started by the same Core process is still working: one agent run at a time ([PROVIDER-COMPLIANCE](PROVIDER-COMPLIANCE.md), P-07).
+9. `runs.diff` returns the run's change against its base without touching the index, so it is safe during a run. It includes new files and leaves out secret-looking files and dependency or build directories, as staging does. Runs carry `intent` from their spec.
 
 ## Model output
 

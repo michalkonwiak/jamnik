@@ -36,8 +36,9 @@ from typing import Annotated, Any
 import typer
 
 from evals.quota import BudgetError, RateLimited, check_limit, require_budget
-from jamnik.backends import INNER_ENV, BackendError, CodexCli, CodexTurn, read_codex_turn
+from jamnik.backends import BackendError, CodexCli, CodexTurn, read_codex_turn
 from jamnik.compiler import compile_task
+from jamnik.providers import agent_env
 from jamnik.render import Target, render
 from jamnik.repo import scan
 
@@ -162,7 +163,7 @@ def is_node(repo: Path) -> bool:
 def sh(
     args: list[str], cwd: Path, timeout: int = 300, stdin: str | None = None, *, check: bool = False
 ) -> subprocess.CompletedProcess[str]:
-    env = {**os.environ, INNER_ENV: "1"}
+    env = agent_env()
     env.pop("VIRTUAL_ENV", None)
     if is_node(cwd):
         env["PATH"] = f"{node_dir()}{os.pathsep}{env['PATH']}"

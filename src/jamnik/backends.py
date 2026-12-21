@@ -1,13 +1,12 @@
 """LLM backends. Each one runs a coding-agent CLI the user is already signed in to, so
 JAMNIK needs no API keys and no provider SDK.
 
-`INNER_ENV` marks child processes so JAMNIK's own prompt hook does not recurse.
+`providers.INNER_ENV` marks child processes so JAMNIK's own prompt hook does not recurse.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import tempfile
@@ -16,7 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-INNER_ENV = "JAMNIK_INNER"
+from jamnik.providers import agent_env
+
 TIMEOUT_S = 300
 
 
@@ -96,7 +96,7 @@ def _run(cmd: list[str], stdin: str, cwd: str) -> str:
             text=True,
             cwd=cwd,
             timeout=TIMEOUT_S,
-            env={**os.environ, INNER_ENV: "1"},
+            env=agent_env(),
             check=False,
         )
     except subprocess.TimeoutExpired as e:

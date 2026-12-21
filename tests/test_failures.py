@@ -11,6 +11,8 @@ from jamnik.failures import FailureKind, classify
         ("Rate limit reached for requests", FailureKind.LIMIT),
         ("Invalid API key · Please run /login", FailureKind.AUTH),
         ("Not logged in", FailureKind.AUTH),
+        ('{"is_error":true,"error":"rate_limit"}', FailureKind.LIMIT),
+        ('{"is_error":true,"error":"authentication_failed"}', FailureKind.AUTH),
         ("`codex` is not on PATH", FailureKind.MISSING),
         ("timed out after 1800s", FailureKind.TIMEOUT),
         ("panicked at src/main.rs:401", FailureKind.OTHER),

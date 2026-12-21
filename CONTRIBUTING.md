@@ -53,7 +53,13 @@ uv run ruff format --check . && uv run ruff check . && uv run pyright && uv run 
 cd desktop
 pnpm typecheck && pnpm test && pnpm build
 cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings
+
+# Licenses (ADR 0013); rewrites desktop/THIRD-PARTY-NOTICES.md
+uv run python scripts/third_party.py python
+uv run python scripts/third_party.py desktop
 ```
+
+A new dependency must use a license from the allow list in [ADR 0013](docs/adr/0013-dependency-licenses-and-notices.md). Commit the regenerated notices with it.
 
 If you change a Core model that the protocol exposes, regenerate the TypeScript contract. A test fails while it is stale:
 
@@ -67,6 +73,7 @@ uv run jamnik serve --typescript > desktop/src/core/protocol.ts
 - **No business rules in the desktop app.** The UI and the Rust shell present what Core reports. A rule that decides something (readiness, verdicts, what a run may do) belongs in Core, where the CLI enforces it too.
 - **No unverified claims.** Docs, UI text, and pull request descriptions state what was checked and how. "Tested against fakes" and "checked in a real session" are different claims; say which one applies.
 - **Decisions are recorded.** A choice that is hard to reverse or that a future contributor would question gets an ADR in `docs/adr/`: the problem, the options, the decision, the consequences, and the evidence.
+- **Provider rules are code rules.** Never read or pass a provider credential, never change how an agent CLI signs in, and never retry past a limit ([ADR 0012](docs/adr/0012-provider-access-boundary.md), [PROVIDER-COMPLIANCE](docs/PROVIDER-COMPLIANCE.md)). `tests/test_provider_compliance.py` fails when a change breaks one of these rules.
 - **Model calls cost money.** Tests never call a model. Anything that calls `claude` or `codex` follows [docs/RESOURCE-POLICY.md](docs/RESOURCE-POLICY.md).
 - **Small, focused commits** with messages that say why. Keep pull requests to one concern.
 

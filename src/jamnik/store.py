@@ -82,12 +82,18 @@ CREATE TABLE IF NOT EXISTS outlines (
 def db_path() -> Path:
     home = os.environ.get("JAMNIK_HOME")
     base = Path(home) if home else Path.home() / ".local" / "state" / "jamnik"
-    base.mkdir(parents=True, exist_ok=True)
+    base.mkdir(mode=0o700, parents=True, exist_ok=True)
     return base / "jamnik.db"
 
 
 def connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(db_path())
+    """The history holds the user's requests and agent output, so only the user may read it.
+    Permissions are tightened on every open, which also fixes stores made before this rule."""
+    path = db_path()
+    path.parent.chmod(0o700)
+    path.touch(mode=0o600, exist_ok=True)
+    path.chmod(0o600)
+    conn = sqlite3.connect(path)
     conn.executescript(SCHEMA)
     return conn
 

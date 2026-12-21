@@ -134,6 +134,23 @@ def test_the_diff_shows_the_change_but_no_secrets(client: Client, repo: Path, fa
     assert diff["truncated"] is False
 
 
+def test_only_one_agent_run_works_at_a_time(client: Client, repo: Path, fake: Fake) -> None:
+    fake.steps({"sleep": 30})
+    compiled = client.call("compile", repo=str(repo), request="napraw rabat")
+    first = client.call(
+        "runs.start", repo=str(repo), compile_id=compiled["compile_id"], agent="codex"
+    )["run_id"]
+    client.wait(fake.log.exists)
+
+    second = client.reply(
+        "runs.start", repo=str(repo), compile_id=compiled["compile_id"], agent="codex"
+    )
+
+    assert second["error"]["code"] == -32001
+    assert f"run #{first} is still working" in second["error"]["message"]
+    client.call("runs.cancel", repo=str(repo), run_id=first)
+
+
 def test_a_cancelled_run_resumes_from_its_checkpoint(
     client: Client, repo: Path, fake: Fake
 ) -> None:
@@ -178,6 +195,8 @@ def test_a_run_stopped_by_the_provider_limit_says_so(
     shown = client.call("runs.show", repo=str(repo), run_id=run_id)
     assert shown["status"] == "failed"
     assert shown["failure"]["kind"] == "limit"
+    # A limit stops the run. JAMNIK does not call the agent again on its own.
+    assert len(fake.log.read_text().splitlines()) == 1
 
 
 def test_the_typescript_contract_matches_the_core_models() -> None:

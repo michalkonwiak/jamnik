@@ -8,7 +8,6 @@ later `resume` continues, so a fix round reuses the context the agent already bu
 from __future__ import annotations
 
 import json
-import os
 import shlex
 import shutil
 import subprocess
@@ -16,7 +15,8 @@ import time
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from jamnik.backends import INNER_ENV, Usage, read_codex_turn
+from jamnik.backends import Usage, read_codex_turn
+from jamnik.providers import agent_env
 
 AGENT_TIMEOUT_S = 1800
 
@@ -54,7 +54,7 @@ def _call(cmd: list[str], stdin: str, cwd: str) -> tuple[subprocess.CompletedPro
             text=True,
             cwd=cwd,
             timeout=AGENT_TIMEOUT_S,
-            env={**os.environ, INNER_ENV: "1"},
+            env=agent_env(),
             check=False,
         )
     except subprocess.TimeoutExpired:

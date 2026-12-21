@@ -14,8 +14,9 @@ from pathlib import Path
 from typing import Any
 
 from jamnik import policy, store
-from jamnik.backends import INNER_ENV, make_backend
+from jamnik.backends import make_backend
 from jamnik.compiler import compile_task
+from jamnik.providers import INNER_ENV
 from jamnik.render import Target, render
 from jamnik.repo import scan, terms
 

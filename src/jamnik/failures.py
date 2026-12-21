@@ -25,8 +25,23 @@ class Failure(Model):
     advice: str
 
 
-_LIMIT = ("hityour", "ratelimit", "usagelimit", '"api_error_status":429', "quotaexceeded")
-_AUTH = ("notloggedin", "/login", "invalidapikey", "unauthorized", "codexlogin")
+# `rate_limit` and `authentication_failed` are error categories in Claude Code's `-p` output.
+_LIMIT = (
+    "hityour",
+    "ratelimit",
+    "rate_limit",
+    "usagelimit",
+    '"api_error_status":429',
+    "quotaexceeded",
+)
+_AUTH = (
+    "notloggedin",
+    "/login",
+    "invalidapikey",
+    "unauthorized",
+    "codexlogin",
+    "authentication_failed",
+)
 
 
 def rate_limited(text: str) -> bool:
