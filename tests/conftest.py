@@ -6,6 +6,9 @@ import pytest
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
+# The `repo` and `fake` fixtures for tests that drive the headless loop.
+pytest_plugins = ["tests.agent_fakes"]
+
 
 @pytest.fixture
 def shop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:

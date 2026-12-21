@@ -108,6 +108,17 @@ The hook exits 0 on every error.
 - `verify(repo=".", compile_id=None, timeout=600)` returns the `verify.Bundle` fields plus `refuted`, and stores the bundle. With no compile for the repository it fails with an error.
 - `remember(claim, repo=".", source=None)` stores the claim as a candidate memory and returns `id`, `status`, and `confirm_with` (the CLI command that confirms it). A refused claim returns `error` instead. Nothing an agent sends this way reaches a compile until the user confirms it.
 
+## Core protocol
+
+`jamnik serve` speaks JSON-RPC 2.0 over stdio, one JSON object per line ([ADR 0011](adr/0011-desktop-shell-over-a-local-core-protocol.md)). It opens no network port.
+
+1. `initialize` returns `protocol` (now `1.0`), `core_version`, and the method names. A client refuses a major version it does not know. Adding a method or an optional parameter is a minor version; removing or changing one is a major version.
+2. Methods and their parameter and result types are `runtime.METHODS`. `jamnik serve --schema` prints them as JSON Schema; `jamnik serve --typescript` prints `desktop/src/core/protocol.ts`, and `tests/test_runtime.py` fails when that file is stale.
+3. Errors: `-32700` not JSON, `-32600` not a request, `-32601` unknown method, `-32602` invalid parameters, `-32001` Core refused (the message says why), `-32603` an internal error. An internal error never stops the server.
+4. `runs.start` creates the run, starts `jamnik run --resume <id>` in its own process group, and returns `run_id` at once. A run outlives the server.
+5. While a run is watched, every change of phase, status, tokens, or closed state sends a `run.event` notification with the run. `interrupted` is true when the run is `running` but no live process drives it.
+6. `runs.cancel` sends SIGINT to the run's process group; the run keeps its last checkpoint and can be resumed.
+
 ## Model output
 
 The model fills `compiler.Draft` through a strict JSON schema from `compiler.draft_schema()`. Every object lists all properties as required and sets `additionalProperties: false`, which both the Claude and Codex CLIs accept.

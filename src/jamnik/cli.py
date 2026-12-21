@@ -522,6 +522,27 @@ def hook() -> None:
         typer.echo(json.dumps(out))
 
 
+@app.command()
+def serve(
+    schema: Annotated[
+        bool, typer.Option("--schema", help="Print the protocol's JSON Schema")
+    ] = False,
+    typescript: Annotated[
+        bool, typer.Option("--typescript", help="Print the protocol as TypeScript types")
+    ] = False,
+) -> None:
+    """Serve the Core protocol (JSON-RPC 2.0 over stdio) for the desktop app. No network port."""
+    from jamnik import runtime
+
+    if schema:
+        typer.echo(json.dumps(runtime.schema(), indent=2))
+        return
+    if typescript:
+        sys.stdout.write(runtime.typescript())
+        return
+    runtime.Server(sys.stdout).serve(sys.stdin)
+
+
 HOOK_COMMAND = "hook"
 DOCTOR_STYLE = {doctor.Level.OK: "green", doctor.Level.WARN: "yellow", doctor.Level.FAIL: "red"}
 

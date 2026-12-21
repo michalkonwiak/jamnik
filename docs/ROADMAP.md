@@ -56,4 +56,27 @@ Status (2026-12-21): built and tested with fake agent CLIs ([ADR 0008](adr/0008-
 
 Status (2026-12-21): memory is done ([ADR 0009](adr/0009-memory-candidates-audit-revert.md)). Answers become candidates; confirmation or a recurring answer promotes them; confirmed facts that match a request reach the compiler as `M` facts; every change is an event that `jamnik memory revert` undoes; facts pinned to a file go stale when it changes. Promotion of a fact is not eval-gated: the evals cannot see a user's facts. The eval gate applies to automatic changes to policy or prompts, and JAMNIK makes none yet.
 
+
+## M6. Desktop workspace, first vertical slice
+
+The shortest path through the whole product in one window: onboarding, repository, request, compiled spec, headless run, verification, take or drop. Architecture in [ADR 0011](adr/0011-desktop-shell-over-a-local-core-protocol.md).
+
+1. Core protocol: `jamnik serve` (JSON-RPC over stdio), typed and versioned, with generated TypeScript types. Runs execute in child processes; progress arrives as `run.event` notifications; cancel keeps the checkpoint.
+2. Tauri shell: finds and supervises Core, forwards allow-listed calls, native folder picker.
+3. UI: onboarding from `doctor`, projects, a composer with the live offline spec, the run view driven by real events, verification and take or drop.
+4. Design system: tokens, type, color in light and dark, the components the slice uses, keyboard-first navigation.
+5. Verified in the running app at several window sizes, with long specs and a long run history.
+
+Exit: a new user goes from opening the app to a verified, taken change without the terminal, and every control on screen is wired to Core or marked unavailable.
+
+## M7. Workspace depth
+
+- Live agent output inside a turn, from the agent CLIs' event streams.
+- Diff review in the app (Monaco), the spec editor (requirements, constraints, criteria), memory management, the command palette.
+- Packaging: a signed, notarized macOS build that bundles Core; release automation; update channel.
+- Measured budgets for startup time, memory, and UI frame time, checked in CI.
+
+## Later
+
 - Parallel attempts (competing implementations in separate worktrees) only for task kinds where M1 data shows a gain.
+- Windows and Linux builds.

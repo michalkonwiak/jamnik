@@ -36,6 +36,10 @@ CREATE TABLE IF NOT EXISTS evidence (
     bundle TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS evidence_repo_at ON evidence (repo, at);
+CREATE TABLE IF NOT EXISTS projects (
+    root TEXT PRIMARY KEY,
+    at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY,
     at REAL NOT NULL,
@@ -236,3 +240,21 @@ def runs(repo: Path, limit: int = 10) -> list[str]:
             (str(repo), limit),
         ).fetchall()
     return [r[0] for r in rows]
+
+
+def add_project(root: Path) -> None:
+    """Remember a repository for front ends that list projects. Adding it twice changes nothing."""
+    with connect() as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO projects (root, at) VALUES (?, ?)", (str(root), time.time())
+        )
+
+
+def projects() -> list[str]:
+    with connect() as conn:
+        return [r[0] for r in conn.execute("SELECT root FROM projects ORDER BY at")]
+
+
+def remove_project(root: Path) -> None:
+    with connect() as conn:
+        conn.execute("DELETE FROM projects WHERE root = ?", (str(root),))

@@ -70,7 +70,7 @@ The model compile fills an 8,000-character budget with ranked doc sections. Unma
 
 `memory.py` keeps what JAMNIK learns from the user in two SQLite tables: `memory` rows (scoped to a repository root or to `user`) and append-only `memory_events` with each row before and after a change. Answers to compiler questions become candidates; a confirmation or a recurring identical answer promotes them. `memory.relevant` returns confirmed, fresh memories that share words with the request as facts `M1`, `M2`, ..., which `compile_task` adds to the repository facts. A memory pinned to a file stores the file's SHA-256 and is stale, and left out, once the file changes.
 
-`mcp_server.py` exposes `compile`, `verify`, and `remember` over MCP (stdio) with the same records as the CLI; `compile` defaults to the offline backend. `hook.py` is the Claude Code `UserPromptSubmit` hook; it skips follow-up turns (`policy.is_followup`). `doctor.py` checks the environment JAMNIK relies on and names a fix for each problem. `cli.py` is the Typer shell. Neither holds logic that the other modules do not already own.
+`mcp_server.py` exposes `compile`, `verify`, and `remember` over MCP (stdio) with the same records as the CLI; `compile` defaults to the offline backend. `hook.py` is the Claude Code `UserPromptSubmit` hook; it skips follow-up turns (`policy.is_followup`). `doctor.py` checks the environment JAMNIK relies on and names a fix for each problem. `runtime.py` is the Core protocol for the desktop app (`jamnik serve`, JSON-RPC over stdio): the same Core calls as the CLI, runs in child processes, and `run.event` notifications from their checkpoints. `cli.py` is the Typer shell. Neither holds logic that the other modules do not already own.
 
 ## Why these technologies
 
