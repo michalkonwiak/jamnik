@@ -1,16 +1,9 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { open } from "@tauri-apps/plugin-dialog";
+import type { ReactNode } from "react";
 import type { View } from "../App";
-import { type CoreStatus, call } from "../core/client";
-import type { Initialized, Project } from "../core/protocol";
+import type { CoreStatus } from "../core/client";
+import type { Initialized, Project, RunView } from "../core/protocol";
 import { statusLabel, statusTone } from "../core/runs";
 import { Dot, Kbd, Sygnet } from "../ui/kit";
-import { keys, useRuns } from "./core";
-
-export async function pickProject(): Promise<Project | null> {
-  const dir = await open({ directory: true, title: "Open a repository" });
-  return typeof dir === "string" ? call("projects.add", { repo: dir }) : null;
-}
 
 export function Sidebar({
   connected,
@@ -18,7 +11,10 @@ export function Sidebar({
   init,
   projects,
   project,
+  runs,
   onProject,
+  onAdd,
+  addError,
   view,
   onView,
 }: {
@@ -27,131 +23,182 @@ export function Sidebar({
   init: Initialized | undefined;
   projects: Project[] | undefined;
   project: Project | null;
-  onProject: (p: Project | null) => void;
+  runs: RunView[] | undefined;
+  onProject: (p: Project) => void;
+  onAdd: () => void;
+  addError: Error | null;
   view: View;
   onView: (v: View) => void;
 }) {
-  const client = useQueryClient();
-  const add = useMutation({
-    mutationFn: pickProject,
-    onSuccess: (p) => {
-      if (!p) return;
-      void client.invalidateQueries({ queryKey: keys.projects });
-      onProject(p);
-    },
-  });
-  const runs = useRuns(connected && project ? project.root : null);
-
   return (
-    <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-canvas">
-      <div data-tauri-drag-region className="flex h-11 shrink-0 items-center justify-end pr-3">
-        <span className="pointer-events-none flex items-center gap-1.5 text-muted">
-          <Sygnet className="size-3.5 text-accent" />
-          <span className="text-[11px] font-semibold tracking-[0.14em]">JAMNIK</span>
-        </span>
-      </div>
+    <aside className="flex w-[248px] shrink-0 flex-col border-r border-line bg-canvas">
+      <div data-tauri-drag-region className="h-11 shrink-0" />
 
-      <nav className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-2 pt-2 pb-3">
-        <div className="flex flex-col gap-0.5">
-          <div className="flex items-center justify-between px-2 pb-1">
-            <span className="text-2xs font-semibold tracking-wider text-faint uppercase">
-              Projects
-            </span>
-            <button
-              type="button"
-              disabled={!connected}
-              onClick={() => add.mutate()}
-              className="rounded px-1 text-[15px] leading-none text-faint hover:bg-sunken hover:text-ink disabled:opacity-40"
-              aria-label="Open a repository"
-              title="Open a repository"
-            >
-              +
-            </button>
+      <nav aria-label="Workspace" className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-3">
+        {project && (
+          <div className="px-4 pt-1 pb-4">
+            <div className="eyebrow">Project</div>
+            <div className="display mt-1 truncate text-[26px]" title={project.root}>
+              {project.name}
+            </div>
+            <div className="mt-1 flex items-center gap-1.5 font-mono text-[11px] text-faint">
+              <svg viewBox="0 0 16 16" className="size-3" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
+                <circle cx="4.5" cy="3.5" r="1.6" />
+                <circle cx="4.5" cy="12.5" r="1.6" />
+                <circle cx="11.5" cy="5.5" r="1.6" />
+                <path d="M4.5 5.1v5.8M11.5 7.1c0 2.6-7 1.8-7 3.8" />
+              </svg>
+              {project.branch ?? "detached"}
+              {project.languages[0] && <span>· {project.languages.slice(0, 2).join(", ")}</span>}
+            </div>
           </div>
-          {projects?.map((p) => (
-            <button
-              type="button"
-              key={p.root}
-              onClick={() => onProject(p)}
-              title={p.root}
-              className={`flex h-7 items-center gap-2 rounded-md px-2 text-left text-[13px] ${
-                project?.root === p.root
-                  ? "bg-sunken font-medium text-ink"
-                  : "text-muted hover:bg-sunken/60 hover:text-ink"
-              }`}
-            >
-              <span className="truncate">{p.name}</span>
-              {p.branch && (
-                <span className="ml-auto truncate font-mono text-2xs text-faint">{p.branch}</span>
-              )}
-            </button>
-          ))}
-          {connected && projects?.length === 0 && (
-            <p className="px-2 text-[12px] text-faint">No projects yet.</p>
-          )}
-          {add.error && <p className="px-2 text-[12px] text-refuted">{add.error.message}</p>}
-        </div>
+        )}
 
         {project && (
-          <div className="flex flex-col gap-0.5">
-            <span className="px-2 pb-1 text-2xs font-semibold tracking-wider text-faint uppercase">
-              {project.name}
-            </span>
-            <button
-              type="button"
-              onClick={() => onView({ kind: "new" })}
-              className={`flex h-7 items-center gap-2 rounded-md px-2 text-[13px] ${
-                view.kind === "new"
-                  ? "bg-sunken font-medium text-ink"
-                  : "text-muted hover:bg-sunken/60 hover:text-ink"
-              }`}
-            >
-              <span className="text-accent">+</span> New task
+          <div className="flex flex-col gap-px px-2">
+            <Row active={view.kind === "new"} onClick={() => onView({ kind: "new" })}>
+              <span className="flex size-4 items-center justify-center text-accent">
+                <svg viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+                  <path d="M8 3v10M3 8h10" strokeLinecap="round" />
+                </svg>
+              </span>
+              <span className="font-medium text-ink">New task</span>
               <span className="ml-auto">
                 <Kbd>⌘N</Kbd>
               </span>
-            </button>
-            {runs.data?.map((r) => (
-              <button
-                type="button"
-                key={r.id}
-                onClick={() => onView({ kind: "run", id: r.id })}
-                className={`flex h-7 items-center gap-2 rounded-md px-2 text-left text-[13px] ${
-                  view.kind === "run" && view.id === r.id
-                    ? "bg-sunken font-medium text-ink"
-                    : "text-muted hover:bg-sunken/60 hover:text-ink"
-                }`}
-              >
-                <Dot tone={r.closed ? "neutral" : statusTone(r)} />
-                <span className="font-mono text-2xs text-faint">#{r.id}</span>
-                <span className="truncate">{statusLabel(r)}</span>
-                <span className="ml-auto text-2xs text-faint">{r.agent}</span>
-              </button>
-            ))}
+            </Row>
           </div>
         )}
+
+        {project && (
+          <div className="mt-5 flex flex-col">
+            <div className="flex items-baseline justify-between px-4 pb-1.5">
+              <span className="eyebrow">Runs</span>
+              {runs && runs.length > 0 && (
+                <span className="font-mono text-[10.5px] text-faint">{runs.length}</span>
+              )}
+            </div>
+            <div className="flex flex-col gap-px px-2">
+              {runs?.map((r) => (
+                <Row
+                  key={r.id}
+                  tall
+                  active={view.kind === "run" && view.id === r.id}
+                  onClick={() => onView({ kind: "run", id: r.id })}
+                >
+                  <span className="pt-[5px]">
+                    <Dot tone={r.closed ? "neutral" : statusTone(r)} />
+                  </span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className={`truncate ${r.closed ? "text-faint" : "text-ink"}`}>
+                      {r.intent ?? `Run ${r.id}`}
+                    </span>
+                    <span className="flex gap-1.5 font-mono text-[10.5px] text-faint">
+                      <span>#{r.id}</span>
+                      <span>·</span>
+                      <span>{statusLabel(r).toLowerCase()}</span>
+                      <span>·</span>
+                      <span>{r.agent}</span>
+                    </span>
+                  </span>
+                </Row>
+              ))}
+              {runs?.length === 0 && (
+                <p className="px-2 py-1 text-[12px] leading-relaxed text-faint">
+                  No runs yet. Compile a task and start one.
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className="mt-auto flex flex-col pt-6">
+          <div className="flex items-center justify-between px-4 pb-1.5">
+            <span className="eyebrow">Projects</span>
+            <button
+              type="button"
+              disabled={!connected}
+              onClick={onAdd}
+              className="flex h-5 items-center gap-1 rounded px-1 font-mono text-[10.5px] text-faint hover:bg-sunken hover:text-ink disabled:opacity-40"
+              title="Open a repository (⌘O)"
+            >
+              + Open
+            </button>
+          </div>
+          <div className="flex flex-col gap-px px-2">
+            {projects?.map((p) => (
+              <Row key={p.root} active={project?.root === p.root} onClick={() => onProject(p)} subtle>
+                <span className="truncate" title={p.root}>
+                  {p.name}
+                </span>
+              </Row>
+            ))}
+            {connected && projects?.length === 0 && (
+              <p className="px-2 text-[12px] text-faint">None yet.</p>
+            )}
+            {addError && <p className="px-2 text-[12px] text-refuted">{addError.message}</p>}
+          </div>
+        </div>
       </nav>
 
-      <footer className="flex h-9 shrink-0 items-center gap-2 border-t border-line px-4 text-2xs text-faint">
-        <Dot
-          tone={
-            connected
-              ? "confirmed"
-              : status?.state === "starting" || status === null
-                ? "running"
-                : "refuted"
-          }
-        />
-        <span className="truncate">
-          {connected && init
-            ? `Core ${init.core_version} · protocol ${init.protocol}`
-            : status?.state === "missing"
-              ? "Core not found"
-              : status?.state === "stopped"
-                ? "Core stopped"
-                : "Starting Core…"}
+      <footer className="flex h-10 shrink-0 items-center gap-2 border-t border-line px-4">
+        <Sygnet className="size-3.5 text-accent" />
+        <span className="font-mono text-[10.5px] tracking-[0.12em] text-muted">JAMNIK</span>
+        <span className="ml-auto flex items-center gap-1.5 font-mono text-[10.5px] text-faint" title={coreTitle(status)}>
+          <Dot
+            tone={
+              connected
+                ? "confirmed"
+                : status === null || status.state === "starting"
+                  ? "running"
+                  : "refuted"
+            }
+          />
+          {connected && init ? `core ${init.core_version}` : coreLabel(status)}
         </span>
       </footer>
     </aside>
+  );
+}
+
+function coreLabel(status: CoreStatus | null): string {
+  if (status?.state === "missing") return "core missing";
+  if (status?.state === "stopped") return "core stopped";
+  return "starting";
+}
+
+function coreTitle(status: CoreStatus | null): string {
+  if (!status) return "Starting JAMNIK Core";
+  return status.state === "missing" ? "jamnik was not found" : `${status.state}: jamnik serve`;
+}
+
+function Row({
+  active,
+  onClick,
+  children,
+  tall = false,
+  subtle = false,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: ReactNode;
+  tall?: boolean;
+  subtle?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={active ? "page" : undefined}
+      className={`relative flex w-full items-start gap-2.5 rounded-[7px] px-2 text-left text-[13px] transition-colors ${
+        tall ? "py-1.5" : "h-7 items-center"
+      } ${
+        active
+          ? "bg-surface shadow-[0_0_0_1px_var(--line),0_1px_2px_rgb(0_0_0/0.05)]"
+          : `hover:bg-sunken/70 ${subtle ? "text-muted" : ""}`
+      }`}
+    >
+      {children}
+    </button>
   );
 }

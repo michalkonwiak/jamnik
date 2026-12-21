@@ -1,17 +1,24 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { call } from "../core/client";
-import type { CompileResult, Project } from "../core/protocol";
+import type { CompileResult, DoctorFinding, Project } from "../core/protocol";
 import { type AgentName, installedAgents } from "../core/runs";
-import { Button, Dot, Empty, ErrorNote, Section } from "../ui/kit";
+import { Button, Clause, Dot, Empty, ErrorNote, Kbd, Segmented, Switch } from "../ui/kit";
 import { keys, useDoctor } from "./core";
+import { Workspace } from "./layout";
 import { SpecView } from "./SpecView";
 
 export function Composer({
   project,
+  wide,
+  inspectorOpen,
+  onCloseInspector,
   onStarted,
 }: {
   project: Project;
+  wide: boolean;
+  inspectorOpen: boolean;
+  onCloseInspector: () => void;
   onStarted: (runId: number) => void;
 }) {
   const client = useQueryClient();
@@ -31,13 +38,8 @@ export function Composer({
     onSuccess: setCompiled,
   });
   const start = useMutation({
-    mutationFn: () =>
-      call("runs.start", {
-        repo: project.root,
-        compile_id: compiled!.compile_id,
-        agent: chosen!,
-        review,
-      }),
+    mutationFn: (compileId: number) =>
+      call("runs.start", { repo: project.root, compile_id: compileId, agent: chosen!, review }),
     onSuccess: ({ run_id }) => {
       void client.invalidateQueries({ queryKey: keys.runs(project.root) });
       onStarted(run_id);
@@ -50,152 +52,187 @@ export function Composer({
   const canStart =
     compiled !== null && compiled.ready && !stale && chosen !== null && !start.isPending;
 
+  const runCompile = () => {
+    setAnswers({});
+    compile.mutate({});
+  };
+  const runStart = () => {
+    if (canStart) start.mutate(compiled.compile_id);
+  };
   const answer = (question: string, value: string) => {
     const next = { ...answers, [question]: value };
     setAnswers(next);
     compile.mutate(next);
   };
 
-  return (
-    <div className="flex min-h-0 flex-1">
-      <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-8 pb-8">
-        <header className="flex flex-col gap-1">
-          <h1 className="text-[20px] font-semibold tracking-tight">New task</h1>
-          <p className="text-muted">
-            in <span className="font-medium text-ink">{project.name}</span>
-            {project.branch && (
-              <>
-                {" "}
-                on <span className="font-mono text-[12px]">{project.branch}</span>
-              </>
-            )}
-          </p>
-        </header>
-
-        <div className="flex flex-col rounded-lg border border-line-strong bg-raised focus-within:border-accent/60">
+  const main = (
+    <div className="mx-auto flex max-w-[860px] flex-col gap-8 px-10 pt-10 pb-16">
+      <div className="flex flex-col gap-5">
+        <h1 className="display text-[44px]">What should change?</h1>
+        <div className="group flex flex-col rounded-[12px] border border-line-strong bg-raised shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-colors focus-within:border-accent/70">
           <textarea
             autoFocus
+            aria-label="Task request"
             value={request}
             onChange={(e) => setRequest(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && e.metaKey && canCompile) {
-                e.preventDefault();
-                setAnswers({});
-                compile.mutate({});
-              }
+              if (e.key !== "Enter" || !e.metaKey) return;
+              e.preventDefault();
+              if (e.shiftKey) runStart();
+              else if (canCompile) runCompile();
             }}
-            placeholder="What should change? e.g. “Discounts over 100% must be rejected with a clear error.”"
-            rows={5}
-            className="resize-none bg-transparent px-3.5 py-3 text-[14px] leading-relaxed outline-none placeholder:text-faint"
+            placeholder="Discounts over 100% must be rejected with a clear error. Don't touch the tests."
+            rows={4}
+            className="field-sizing-content max-h-[40vh] min-h-[112px] resize-none bg-transparent px-4 pt-3.5 pb-2 text-[16px] leading-relaxed outline-none placeholder:text-faint/80"
           />
-          <div className="flex items-center gap-2 border-t border-line px-2.5 py-2">
-            <span className="text-2xs text-faint">
-              Compiled offline from the repository. No model call.
+          <div className="flex items-center gap-3 px-3 pb-3">
+            <span className="font-mono text-[10.5px] text-faint">
+              offline compile · no model call · {request.trim().length} chars
             </span>
             <Button
               className="ml-auto"
               variant={compiled && !stale ? "secondary" : "primary"}
               disabled={!canCompile}
               shortcut="⌘↵"
-              onClick={() => {
-                setAnswers({});
-                compile.mutate({});
-              }}
+              onClick={runCompile}
             >
               {compile.isPending ? "Compiling…" : compiled ? "Recompile" : "Compile"}
             </Button>
           </div>
         </div>
         <ErrorNote error={compile.error} />
-
-        {compiled && (
-          <div className={stale ? "opacity-55 transition-opacity" : "transition-opacity"}>
-            <SpecView result={compiled} answers={answers} onAnswer={answer} />
-          </div>
-        )}
       </div>
 
-      <aside className="flex w-72 shrink-0 flex-col gap-6 overflow-y-auto border-l border-line bg-canvas/50 px-5 pb-6">
-        <Section title="Run">
-          <div className="flex flex-col gap-3">
-            <label className="flex flex-col gap-1.5">
-              <span className="text-[12px] text-muted">Agent</span>
-              <div className="flex gap-1 rounded-md bg-sunken p-0.5">
-                {(["claude", "codex"] as const).map((a) => (
-                  <button
-                    key={a}
-                    type="button"
-                    disabled={!agents.includes(a)}
-                    onClick={() => setAgent(a)}
-                    className={`h-6 flex-1 rounded text-[12px] font-medium disabled:opacity-35 ${
-                      chosen === a ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"
-                    }`}
-                    title={agents.includes(a) ? undefined : `${a} CLI not found on PATH`}
-                  >
-                    {a === "claude" ? "Claude Code" : "Codex"}
-                  </button>
-                ))}
-              </div>
-            </label>
-            <label className="flex items-center gap-2 text-[12.5px] text-muted">
-              <input
-                type="checkbox"
-                checked={review}
-                onChange={(e) => setReview(e.target.checked)}
-                className="accent-[var(--accent)]"
-              />
-              Review the diff with the same agent
-            </label>
-            <Button
-              variant="primary"
-              disabled={!canStart}
-              onClick={() => start.mutate()}
-              className="justify-center"
-            >
-              {start.isPending ? "Starting…" : "Start run"}
-            </Button>
-            <p className="text-2xs leading-4 text-faint">
-              {startHint(compiled, stale, chosen)} The agent uses your own CLI sign-in and quota.
+      {compiled ? (
+        <div
+          key={compiled.compile_id}
+          className={`rise transition-opacity ${stale ? "opacity-45" : ""}`}
+          aria-busy={compile.isPending}
+        >
+          {stale && (
+            <p className="mb-4 font-mono text-[11px] text-running">
+              The request changed since this spec was compiled. Recompile with ⌘↵.
             </p>
-            <ErrorNote error={start.error} />
-          </div>
-        </Section>
+          )}
+          <SpecView result={compiled} answers={answers} onAnswer={answer} />
+        </div>
+      ) : (
+        <Hints />
+      )}
+    </div>
+  );
 
-        <Section title="Setup">
-          {doctor.isPending && <Empty>Checking…</Empty>}
-          <ErrorNote error={doctor.error} />
-          <ul className="flex flex-col gap-2">
-            {doctor.data?.map((f) => (
-              <li key={f.name} className="flex gap-2">
-                <span className="pt-1.5">
-                  <Dot
-                    tone={
-                      f.level === "ok" ? "confirmed" : f.level === "warn" ? "inconclusive" : "refuted"
-                    }
-                  />
-                </span>
-                <div className="flex min-w-0 flex-col">
-                  <span className="text-[12.5px] font-medium">{f.name}</span>
-                  <span className="selectable text-2xs break-words text-faint">{f.detail}</span>
-                  {f.fix && f.level !== "ok" && (
-                    <code className="selectable mt-0.5 font-mono text-2xs break-words text-muted">
-                      {f.fix}
-                    </code>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      </aside>
+  const inspector = (
+    <div className="flex flex-col gap-7 p-5">
+      <section className="flex flex-col gap-4">
+        <div className="eyebrow">Run</div>
+        <div className="flex flex-col gap-2">
+          <span className="text-[12px] text-muted">Agent</span>
+          <Segmented
+            label="Agent"
+            value={chosen}
+            onChange={setAgent}
+            options={(["claude", "codex"] as const).map((a) => ({
+              value: a,
+              label: a === "claude" ? "Claude Code" : "Codex",
+              disabled: !agents.includes(a),
+              title: agents.includes(a) ? undefined : `${a} CLI not found on PATH`,
+            }))}
+          />
+        </div>
+        <Switch checked={review} onChange={setReview} label="Review the diff afterwards" />
+        <Button variant="primary" size="lg" disabled={!canStart} onClick={runStart} shortcut="⌘⇧↵">
+          {start.isPending ? "Starting…" : "Start run"}
+        </Button>
+        <p className="text-[11.5px] leading-relaxed text-faint">
+          {startHint(compiled, stale, chosen, doctor.isPending)}
+        </p>
+        <ErrorNote error={start.error} />
+      </section>
+
+      <Clause title="Readiness" aside={doctor.data ? summary(doctor.data) : undefined}>
+        {doctor.isPending && <Empty>Checking this repository…</Empty>}
+        <ErrorNote error={doctor.error} />
+        <ul className="flex flex-col gap-3">
+          {doctor.data?.map((f) => (
+            <Finding key={f.name} finding={f} />
+          ))}
+        </ul>
+      </Clause>
+    </div>
+  );
+
+  return (
+    <Workspace
+      main={main}
+      inspector={inspector}
+      wide={wide}
+      open={inspectorOpen}
+      onClose={onCloseInspector}
+    />
+  );
+}
+
+function Hints() {
+  return (
+    <div className="grid grid-cols-1 gap-px overflow-hidden rounded-[12px] border border-line bg-line sm:grid-cols-3">
+      {[
+        ["Name the outcome", "“Reject discounts over 100%” beats “fix discounts”."],
+        ["State the limits", "“Don't touch the tests” becomes a scope check on the diff."],
+        ["Mention files", "Paths and symbols you name are looked up in the repository."],
+      ].map(([title, text]) => (
+        <div key={title} className="flex flex-col gap-1 bg-surface p-4">
+          <span className="text-[12.5px] font-medium">{title}</span>
+          <span className="text-[12px] leading-relaxed text-faint">{text}</span>
+        </div>
+      ))}
+      <div className="col-span-full flex items-center gap-2 bg-surface px-4 py-2.5 text-[11.5px] text-faint">
+        <Kbd>⌘↵</Kbd> compile <span className="text-line-strong">·</span> <Kbd>⌘⇧↵</Kbd> start
+        <span className="text-line-strong">·</span> <Kbd>⌘K</Kbd> everything else
+      </div>
     </div>
   );
 }
 
-function startHint(compiled: CompileResult | null, stale: boolean, agent: AgentName | null) {
-  if (agent === null) return "Install Claude Code or Codex to run tasks.";
-  if (compiled === null) return "Compile the task first.";
-  if (stale) return "The request changed: recompile.";
-  if (!compiled.ready) return "Answer the open questions and fix errors first.";
-  return "Runs in a new git worktree; your checkout is not touched.";
+function Finding({ finding: f }: { finding: DoctorFinding }) {
+  const tone = f.level === "ok" ? "confirmed" : f.level === "warn" ? "inconclusive" : "refuted";
+  return (
+    <li className="flex gap-2.5">
+      <span className="pt-[6px]">
+        <Dot tone={tone} />
+      </span>
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-[12.5px] font-medium">{f.name}</span>
+        <span className="selectable text-[11.5px] leading-snug break-words text-faint">
+          {f.detail}
+        </span>
+        {f.fix && f.level !== "ok" && (
+          <code className="selectable mt-1 rounded-[5px] bg-sunken px-1.5 py-1 font-mono text-[10.5px] break-words text-muted">
+            {f.fix}
+          </code>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function summary(findings: DoctorFinding[]): string {
+  const bad = findings.filter((f) => f.level !== "ok").length;
+  return bad === 0 ? "all clear" : `${bad} to look at`;
+}
+
+function startHint(
+  compiled: CompileResult | null,
+  stale: boolean,
+  agent: AgentName | null,
+  checking: boolean,
+) {
+  if (agent === null)
+    return checking
+      ? "Looking for agent CLIs…"
+      : "Install Claude Code or Codex and sign in to run tasks.";
+  if (compiled === null) return "Compile the task first. The run uses your own agent sign-in and quota.";
+  if (stale) return "The request changed. Recompile before starting.";
+  if (!compiled.ready) return "Answer the open questions and resolve errors first.";
+  return "The agent works in a new git worktree. Your checkout stays untouched until you take the change.";
 }

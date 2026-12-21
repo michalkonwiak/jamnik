@@ -1,7 +1,7 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { call } from "../core/client";
-import type { Finding, Project, RunView } from "../core/protocol";
+import type { Failure, Finding, Project, RunView } from "../core/protocol";
 import {
   actions,
   formatSeconds,
@@ -11,31 +11,46 @@ import {
   statusTone,
   timeline,
 } from "../core/runs";
-import { Badge, Button, Empty, ErrorNote, Mono, Section } from "../ui/kit";
+import { Button, Callout, Clause, Empty, ErrorNote, Mono, Segmented, Stamp } from "../ui/kit";
 import { keys, useRuns } from "./core";
+import { DiffView } from "./DiffView";
+import { Workspace } from "./layout";
+import { Ledger, Line } from "./SpecView";
 
-export function RunPanel({ project, runId }: { project: Project; runId: number }) {
-  const runs = useRuns(project.root);
-  const run = runs.data?.find((r) => r.id === runId);
+interface Props {
+  project: Project;
+  runId: number;
+  wide: boolean;
+  inspectorOpen: boolean;
+  onCloseInspector: () => void;
+  onStarted: (runId: number) => void;
+}
+
+export function RunPanel(props: Props) {
+  const runs = useRuns(props.project.root);
+  const run = runs.data?.find((r) => r.id === props.runId);
   if (runs.isPending) return <div className="flex-1" />;
   if (!run)
     return (
-      <div className="px-8">
-        <ErrorNote error={runs.error ?? new Error(`Run #${runId} is not in this project.`)} />
+      <div className="mx-auto w-full max-w-[860px] px-10 pt-10">
+        <ErrorNote error={runs.error ?? new Error(`Run #${props.runId} is not in this project.`)} />
       </div>
     );
-  return <Run project={project} run={run} />;
+  return <Run {...props} run={run} />;
 }
 
-function Run({ project, run }: { project: Project; run: RunView }) {
+type Tab = "evidence" | "changes" | "agent";
+
+function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted }: Props & { run: RunView }) {
   const client = useQueryClient();
+  const [tab, setTab] = useState<Tab>("evidence");
   const [taken, setTaken] = useState<string[] | null>(null);
   const can = actions(run);
   const params = { repo: project.root, run_id: run.id };
   const refresh = () => client.invalidateQueries({ queryKey: keys.runs(project.root) });
 
   const act = useMutation({
-    mutationFn: async (action: "cancel" | "resume" | "take" | "drop") => {
+    mutationFn: async (action: "cancel" | "resume" | "take" | "drop" | "retry") => {
       switch (action) {
         case "cancel":
           await call("runs.cancel", params);
@@ -49,216 +64,374 @@ function Run({ project, run }: { project: Project; run: RunView }) {
         case "drop":
           await call("runs.drop", params);
           return;
+        case "retry": {
+          const agent = run.agent === "codex" ? "codex" : "claude";
+          const { run_id } = await call("runs.start", {
+            repo: project.root,
+            compile_id: run.compile_id,
+            agent,
+            agent_model: run.model,
+            max_rounds: run.limits.max_rounds,
+            max_tokens: run.limits.max_tokens,
+            max_usd: run.limits.max_usd,
+          });
+          onStarted(run_id);
+          return;
+        }
       }
     },
     onSettled: refresh,
   });
 
+  const diff = useQuery({
+    queryKey: ["diff", project.root, run.id, run.phase, run.rounds, run.status],
+    queryFn: () => call("runs.diff", params),
+    enabled: tab === "changes" && run.closed === null,
+  });
+
   const bundle = run.bundle;
-  return (
-    <div className="flex min-h-0 flex-1">
-      <div className="flex min-w-0 flex-1 flex-col gap-6 overflow-y-auto px-8 pb-10">
-        <header className="flex flex-wrap items-center gap-3">
-          <h1 className="text-[20px] font-semibold tracking-tight">Run #{run.id}</h1>
-          <Badge tone={run.closed ? "neutral" : statusTone(run)}>{statusLabel(run)}</Badge>
-          <div className="ml-auto flex gap-2">
-            {can.cancel && (
-              <Button variant="danger" onClick={() => act.mutate("cancel")} disabled={act.isPending}>
-                Cancel
-              </Button>
-            )}
-            {can.resume && (
-              <Button variant="primary" onClick={() => act.mutate("resume")} disabled={act.isPending}>
-                Resume
-              </Button>
-            )}
-            {can.drop && (
-              <Button onClick={() => act.mutate("drop")} disabled={act.isPending}>
-                Drop
-              </Button>
-            )}
-            {can.take && (
-              <Button variant="primary" onClick={() => act.mutate("take")} disabled={act.isPending}>
-                Take changes
-              </Button>
-            )}
-          </div>
-        </header>
-        <ErrorNote error={act.error} />
+  const findings = bundle ? [...bundle.criteria, ...bundle.checks] : [];
+  const changed = bundle?.changed_files.length;
 
-        <Timeline run={run} />
+  const main = (
+    <div className="mx-auto flex max-w-[860px] flex-col gap-8 px-10 pt-10 pb-16">
+      <header className="flex flex-col gap-4">
+        <div className="flex items-center gap-2">
+          <span className="eyebrow">
+            Run {run.id} · {run.agent}
+            {run.model ? ` · ${run.model}` : ""}
+          </span>
+          <span className="ml-auto">
+            <Stamp tone={run.closed ? "neutral" : statusTone(run)}>{statusLabel(run)}</Stamp>
+          </span>
+        </div>
+        <h1 className="display selectable line-clamp-3 text-[36px] leading-[1.1]">
+          {run.intent ?? `Run ${run.id}`}
+        </h1>
+        <div className="flex flex-wrap gap-2">
+          {can.cancel && (
+            <Button variant="danger" onClick={() => act.mutate("cancel")} disabled={act.isPending}>
+              Cancel run
+            </Button>
+          )}
+          {can.resume && (
+            <Button variant="primary" onClick={() => act.mutate("resume")} disabled={act.isPending}>
+              Resume from {run.phase}
+            </Button>
+          )}
+          {can.take && (
+            <Button variant="primary" onClick={() => act.mutate("take")} disabled={act.isPending}>
+              Take changes
+            </Button>
+          )}
+          {can.drop && (
+            <Button onClick={() => act.mutate("drop")} disabled={act.isPending}>
+              Drop run
+            </Button>
+          )}
+        </div>
+      </header>
 
-        {run.interrupted && !run.closed && (
-          <p className="rounded-md border border-line bg-sunken px-3 py-2 text-[12.5px] text-muted">
-            No process is driving this run. Resume continues from the last checkpoint ({run.phase}
-            ); Drop deletes its worktree and branch.
-          </p>
-        )}
-        {taken && (
-          <p className="rounded-md border border-confirmed/30 bg-confirmed-soft px-3 py-2 text-[12.5px] text-confirmed">
-            Applied {taken.length} file{taken.length === 1 ? "" : "s"} to your checkout, uncommitted.
-            Review them with <Mono>git diff</Mono>.
-          </p>
-        )}
+      <Trace run={run} />
 
-        {bundle ? (
-          <>
-            <Findings title="Acceptance criteria" findings={bundle.criteria} />
-            <Findings title="Definition of done" findings={bundle.checks} preexisting={run.preexisting} />
-          </>
-        ) : (
-          <Section title="Verification">
+      <ErrorNote error={act.error} />
+      {run.failure && (
+        <FailureNote
+          failure={run.failure}
+          note={run.note}
+          onRetry={() => act.mutate("retry")}
+          busy={act.isPending}
+        />
+      )}
+      {run.interrupted && !run.closed && (
+        <Callout title="Interrupted">
+          No process is driving this run. Resume continues from the last checkpoint ({run.phase});
+          Drop deletes its worktree and branch.
+        </Callout>
+      )}
+      {taken && (
+        <Callout tone="confirmed" title={`Applied ${taken.length} file${taken.length === 1 ? "" : "s"}`}>
+          The change is in your checkout, uncommitted. Review it with <Mono>git diff</Mono> and
+          commit when you are happy.
+        </Callout>
+      )}
+      {run.closed === "dropped" && !taken && (
+        <Callout title="Dropped">This run's worktree and branch were deleted.</Callout>
+      )}
+
+      <div className="flex flex-col gap-5">
+        <div className="w-[min(380px,100%)]">
+          <Segmented
+            label="Section"
+            value={tab}
+            onChange={setTab}
+            options={[
+              { value: "evidence", label: "Evidence" },
+              {
+                value: "changes",
+                label: changed === undefined ? "Changes" : `Changes · ${changed}`,
+                disabled: run.closed !== null,
+              },
+              { value: "agent", label: "Agent" },
+            ]}
+          />
+        </div>
+
+        {tab === "evidence" &&
+          (bundle ? (
+            <Evidence findings={findings} preexisting={run.preexisting} />
+          ) : (
             <Empty>
               {run.status === "running"
-                ? "Checks run after the agent finishes."
+                ? "Checks run as soon as the agent finishes its turn."
                 : "This run ended before verification."}
             </Empty>
-          </Section>
-        )}
+          ))}
 
-        {run.review && (
-          <Section title="Review" aside={run.review.approve ? "approved" : "changes requested"}>
-            {run.review.findings.length === 0 ? (
-              <Empty>No findings.</Empty>
-            ) : (
-              <ul className="flex flex-col gap-1.5">
-                {run.review.findings.map((f) => (
-                  <li key={f.file + f.problem} className="flex flex-col">
-                    <Mono className="text-ink">{f.file}</Mono>
-                    <span className="selectable text-[12.5px] text-muted">{f.problem}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Section>
-        )}
-
-        {run.message && (
-          <Section title="Agent's summary">
-            <p className="selectable text-[13px] leading-relaxed whitespace-pre-wrap text-muted">
-              {run.message}
-            </p>
-          </Section>
-        )}
-        {run.note && (
-          <Section title="Note">
-            <p className="selectable text-[13px] text-muted">{run.note}</p>
-          </Section>
-        )}
-      </div>
-
-      <aside className="flex w-72 shrink-0 flex-col gap-6 overflow-y-auto border-l border-line bg-canvas/50 px-5 pb-6">
-        <Section title="Usage">
-          <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
-            <Stat label="Agent tokens" value={formatTokens(run.tokens)} />
-            <Stat label="Cost" value={run.cost_usd ? `$${run.cost_usd.toFixed(2)}` : "—"} />
-            <Stat label="Agent time" value={formatSeconds(run.agent_seconds)} />
-            <Stat label="Fix rounds" value={`${run.rounds} / ${run.limits.max_rounds}`} />
-          </dl>
-          <p className="text-2xs leading-4 text-faint">
-            As reported by the agent CLI. Budget: {formatTokens(run.limits.max_tokens)} tokens
-            {run.limits.max_usd ? `, $${run.limits.max_usd}` : ""}.
-          </p>
-        </Section>
-
-        <Section title="Changed files" aside={bundle ? `${bundle.changed_files.length}` : null}>
-          {bundle && bundle.changed_files.length > 0 ? (
-            <ul className="flex flex-col gap-1">
-              {bundle.changed_files.map((f) => (
-                <li key={f}>
-                  <Mono className="selectable break-all text-ink">{f}</Mono>
-                </li>
-              ))}
-            </ul>
+        {tab === "changes" &&
+          (diff.isPending ? (
+            <Empty>Reading the worktree…</Empty>
+          ) : diff.error ? (
+            <ErrorNote error={diff.error} />
           ) : (
-            <Empty>{bundle ? "No changes." : "Not known yet."}</Empty>
-          )}
-        </Section>
+            <DiffView text={diff.data.text} truncated={diff.data.truncated} />
+          ))}
 
-        <Section title="Where">
-          <dl className="flex flex-col gap-2 text-[12px]">
-            <Field label="Agent" value={run.model ? `${run.agent} · ${run.model}` : run.agent} />
-            {!run.closed && <Field label="Branch" value={run.branch} mono />}
-            {!run.closed && <Field label="Worktree" value={run.worktree} mono />}
-            <Field label="Base" value={run.base.slice(0, 12)} mono />
-            {run.commit && <Field label="Commit" value={run.commit.slice(0, 12)} mono />}
-          </dl>
-        </Section>
-      </aside>
+        {tab === "agent" && <AgentNotes run={run} />}
+      </div>
     </div>
+  );
+
+  const inspector = (
+    <div className="flex flex-col gap-7 p-5">
+      <section className="flex flex-col gap-3">
+        <div className="eyebrow">Usage</div>
+        <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-[10px] border border-line bg-line">
+          <Stat label="Agent tokens" value={formatTokens(run.tokens)} />
+          <Stat label="Cost" value={run.cost_usd ? `$${run.cost_usd.toFixed(2)}` : "—"} />
+          <Stat label="Agent time" value={formatSeconds(run.agent_seconds)} />
+          <Stat label="Fix rounds" value={`${run.rounds} of ${run.limits.max_rounds}`} />
+        </dl>
+        <Budget used={run.tokens} cap={run.limits.max_tokens} />
+        <p className="text-[11px] leading-relaxed text-faint">
+          Tokens and cost of the agent's turns, as its CLI reported them. The compile is not counted here.
+        </p>
+      </section>
+      <Clause title="Where">
+        <dl className="flex flex-col gap-2.5 text-[12px]">
+          <Field label="Agent" value={run.model ? `${run.agent} · ${run.model}` : run.agent} />
+          {!run.closed && <Field label="Branch" value={run.branch} mono />}
+          {!run.closed && <Field label="Worktree" value={run.worktree} mono />}
+          <Field label="Base" value={run.base.slice(0, 12)} mono />
+          {run.commit && <Field label="Commit" value={run.commit.slice(0, 12)} mono />}
+          <Field label="Spec" value={`compile #${run.compile_id}`} mono />
+        </dl>
+      </Clause>
+    </div>
+  );
+
+  return (
+    <Workspace main={main} inspector={inspector} wide={wide} open={inspectorOpen} onClose={onCloseInspector} />
   );
 }
 
-const STEP: Record<StepState, string> = {
-  done: "bg-confirmed",
-  active: "bg-running pulse",
-  pending: "bg-line-strong",
-  skipped: "bg-line",
-  stopped: "bg-inconclusive",
+const STATION: Record<StepState, string> = {
+  done: "border-confirmed bg-confirmed",
+  active: "border-running bg-surface",
+  pending: "border-line-strong bg-surface",
+  skipped: "border-line bg-surface",
+  stopped: "border-inconclusive bg-inconclusive",
 };
 
-function Timeline({ run }: { run: RunView }) {
+/** The run's phases as stations on a line; the active one carries a moving sweep. */
+function Trace({ run }: { run: RunView }) {
+  const steps = timeline(run);
   return (
-    <ol className="grid grid-cols-6 gap-1.5" aria-label="Run phases">
-      {timeline(run).map((s) => (
-        <li key={s.phase} className="flex flex-col gap-1.5">
-          <span className={`h-1 rounded-full ${STEP[s.state]}`} />
-          <span
-            className={`text-2xs font-medium ${
-              s.state === "active" || s.state === "stopped"
-                ? "text-ink"
-                : s.state === "skipped"
-                  ? "text-faint line-through decoration-line-strong"
-                  : "text-muted"
-            }`}
-          >
-            {s.label}
-            {s.phase === "fix" && run.rounds > 0 && ` ×${run.rounds}`}
-          </span>
-        </li>
-      ))}
+    <ol aria-label="Run phases" className="grid grid-cols-6">
+      {steps.map((s, i) => {
+        const reached = s.state === "done" || s.state === "active" || s.state === "stopped";
+        return (
+          <li key={s.phase} className="relative flex flex-col gap-2.5" aria-current={s.state === "active" ? "step" : undefined}>
+            <div className="relative flex h-3 items-center">
+              {i > 0 && (
+                <span
+                  className={`absolute right-1/2 left-[-50%] h-px ${reached ? "bg-confirmed/60" : "bg-line-strong"} ${
+                    s.state === "skipped" ? "bg-[repeating-linear-gradient(90deg,var(--line-strong)_0_3px,transparent_3px_6px)]" : ""
+                  }`}
+                />
+              )}
+              <span className={`relative z-10 mx-auto size-3 rounded-full border-2 ${STATION[s.state]}`}>
+                {s.state === "active" && (
+                  <span className="pulse absolute inset-[2px] rounded-full bg-running" />
+                )}
+              </span>
+            </div>
+            <span
+              className={`text-center text-[11.5px] ${
+                s.state === "active" || s.state === "stopped"
+                  ? "font-semibold text-ink"
+                  : s.state === "skipped"
+                    ? "text-faint/70"
+                    : s.state === "done"
+                      ? "text-muted"
+                      : "text-faint"
+              }`}
+            >
+              {s.label}
+              {s.phase === "fix" && run.rounds > 0 && <span className="font-mono"> ×{run.rounds}</span>}
+              {s.state === "skipped" && <span className="sr-only"> (skipped)</span>}
+            </span>
+          </li>
+        );
+      })}
     </ol>
   );
 }
 
-function Findings({
-  title,
-  findings,
-  preexisting = [],
+const FAILURE_TITLE: Record<Failure["kind"], string> = {
+  limit: "The agent hit its usage limit",
+  auth: "The agent CLI is not signed in",
+  missing: "The agent CLI was not found",
+  timeout: "The agent ran out of time",
+  other: "The agent stopped with an error",
+};
+
+function FailureNote({
+  failure,
+  note,
+  onRetry,
+  busy,
 }: {
-  title: string;
-  findings: Finding[];
-  preexisting?: string[];
+  failure: Failure;
+  note: string | null;
+  onRetry: () => void;
+  busy: boolean;
 }) {
-  if (findings.length === 0) return null;
+  return (
+    <Callout
+      tone="refuted"
+      title={FAILURE_TITLE[failure.kind]}
+      actions={
+        <Button onClick={onRetry} disabled={busy}>
+          Retry with the same spec
+        </Button>
+      }
+    >
+      <p>{failure.advice}</p>
+      {note && (
+        <details className="mt-2">
+          <summary className="cursor-default text-[11.5px] text-faint">What the CLI said</summary>
+          <pre className="mt-1.5 max-h-40 overflow-auto rounded-[6px] bg-surface/70 p-2 font-mono text-[11px] whitespace-pre-wrap text-muted">
+            {note}
+          </pre>
+        </details>
+      )}
+    </Callout>
+  );
+}
+
+function Evidence({ findings, preexisting }: { findings: Finding[]; preexisting: string[] }) {
   const count = (v: Finding["verdict"]) => findings.filter((f) => f.verdict === v).length;
   return (
-    <Section
-      title={title}
-      aside={`${count("confirmed")} confirmed · ${count("refuted")} refuted · ${count("inconclusive")} inconclusive`}
-    >
-      <ul className="flex flex-col divide-y divide-line rounded-lg border border-line">
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-3 gap-px overflow-hidden rounded-[10px] border border-line bg-line">
+        <Tally label="Confirmed" n={count("confirmed")} tone="text-confirmed" />
+        <Tally label="Refuted" n={count("refuted")} tone="text-refuted" />
+        <Tally label="Inconclusive" n={count("inconclusive")} tone="text-inconclusive" />
+      </div>
+      <Ledger>
         {findings.map((f) => (
-          <li key={f.id} className="flex flex-col gap-1 px-3 py-2">
-            <div className="flex items-center gap-2">
-              <Badge tone={f.verdict}>{f.verdict}</Badge>
-              <span className="selectable text-[13px]">{f.statement}</span>
-              {preexisting.includes(f.id) && (
-                <span className="ml-auto text-2xs text-faint">failed before the run too</span>
-              )}
-            </div>
-            {f.reason && <span className="selectable text-2xs text-faint">{f.reason}</span>}
-          </li>
+          <Line
+            key={f.id}
+            id={f.id}
+            note={
+              <>
+                {f.reason}
+                {f.command && (
+                  <>
+                    {f.reason ? " · " : ""}
+                    <Mono className="text-faint">{f.command}</Mono>
+                  </>
+                )}
+                {preexisting.includes(f.id) && " · already failing before the run"}
+              </>
+            }
+            trailing={<Stamp tone={f.verdict}>{f.verdict}</Stamp>}
+          >
+            <span className="selectable">{f.statement}</span>
+          </Line>
         ))}
-      </ul>
-    </Section>
+      </Ledger>
+    </div>
+  );
+}
+
+function AgentNotes({ run }: { run: RunView }) {
+  if (!run.message && !run.note && !run.review) return <Empty>The agent has not reported yet.</Empty>;
+  return (
+    <div className="flex flex-col gap-6">
+      {run.message && (
+        <Clause title="Agent's summary">
+          <p className="selectable text-[13.5px] leading-relaxed whitespace-pre-wrap">{run.message}</p>
+        </Clause>
+      )}
+      {run.review && (
+        <Clause title="Review" aside={run.review.approve ? "approved" : "changes requested"}>
+          {run.review.findings.length === 0 ? (
+            <Empty>No findings.</Empty>
+          ) : (
+            <Ledger>
+              {run.review.findings.map((f, i) => (
+                <Line key={f.file + f.problem} id={`R${i + 1}`} note={<Mono>{f.file}</Mono>}>
+                  <span className="selectable">{f.problem}</span>
+                </Line>
+              ))}
+            </Ledger>
+          )}
+        </Clause>
+      )}
+      {run.note && !run.failure && (
+        <Clause title="Note">
+          <p className="selectable text-[13px] text-muted">{run.note}</p>
+        </Clause>
+      )}
+    </div>
+  );
+}
+
+function Tally({ label, n, tone }: { label: string; n: number; tone: string }) {
+  return (
+    <div className="flex items-baseline justify-between bg-surface px-4 py-3">
+      <span className="eyebrow">{label}</span>
+      <span className={`display text-[30px] ${n ? tone : "text-faint/60"}`}>{n}</span>
+    </div>
+  );
+}
+
+function Budget({ used, cap }: { used: number; cap: number }) {
+  const share = Math.min(1, used / cap);
+  return (
+    <div className="flex flex-col gap-1.5" aria-label={`Token budget: ${formatTokens(used)} of ${formatTokens(cap)}`}>
+      <div className="h-1.5 overflow-hidden rounded-full bg-sunken">
+        <div
+          className={`h-full rounded-full ${share > 0.85 ? "bg-refuted" : "bg-accent"}`}
+          style={{ width: `${Math.max(share * 100, used ? 1.5 : 0)}%` }}
+        />
+      </div>
+      <div className="flex justify-between font-mono text-[10.5px] text-faint">
+        <span>budget</span>
+        <span>
+          {formatTokens(used)} / {formatTokens(cap)}
+        </span>
+      </div>
+    </div>
   );
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex flex-col">
-      <dt className="text-2xs text-faint">{label}</dt>
+    <div className="flex flex-col gap-0.5 bg-surface px-3 py-2.5">
+      <dt className="eyebrow">{label}</dt>
       <dd className="font-mono text-[13px] tabular-nums">{value}</dd>
     </div>
   );
@@ -266,8 +439,8 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 function Field({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
-    <div className="flex flex-col">
-      <dt className="text-2xs text-faint">{label}</dt>
+    <div className="flex flex-col gap-0.5">
+      <dt className="eyebrow">{label}</dt>
       <dd className={`selectable break-all ${mono ? "font-mono text-[11.5px]" : ""}`}>{value}</dd>
     </div>
   );

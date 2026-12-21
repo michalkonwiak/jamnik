@@ -1,0 +1,141 @@
+import { Command } from "cmdk";
+import type { ReactNode } from "react";
+import type { Project, RunView } from "../core/protocol";
+import { statusLabel, statusTone } from "../core/runs";
+import { Dot, Kbd } from "../ui/kit";
+import type { ThemePref } from "./theme";
+
+export interface PaletteActions {
+  newTask: () => void;
+  openRepository: () => void;
+  toggleInspector: () => void;
+  setTheme: (t: ThemePref) => void;
+  openProject: (p: Project) => void;
+  openRun: (id: number) => void;
+}
+
+/** ⌘K: every action and destination in the app, by keyboard. */
+export function Palette({
+  open,
+  onOpenChange,
+  projects,
+  project,
+  runs,
+  theme,
+  actions,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  projects: Project[];
+  project: Project | null;
+  runs: RunView[];
+  theme: ThemePref;
+  actions: PaletteActions;
+}) {
+  const run = (f: () => void) => () => {
+    onOpenChange(false);
+    f();
+  };
+  return (
+    <Command.Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      label="Command menu"
+      overlayClassName="fixed inset-0 z-40 bg-ink/15 backdrop-blur-[1px]"
+      contentClassName="rise fixed top-[14vh] left-1/2 z-50 w-[min(600px,92vw)] -translate-x-1/2 overflow-hidden rounded-[14px] border border-line bg-raised shadow-pop"
+    >
+      <div className="flex items-center gap-3 border-b border-line px-4">
+        <span className="eyebrow">jamnik</span>
+        <Command.Input
+          autoFocus
+          placeholder="Search actions, projects, runs…"
+          className="h-12 flex-1 bg-transparent text-[14px] outline-none placeholder:text-faint"
+        />
+        <Kbd>esc</Kbd>
+      </div>
+      <Command.List className="max-h-[min(420px,60vh)] overflow-y-auto p-1.5 [&_[cmdk-group-heading]]:eyebrow [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-2.5 [&_[cmdk-group-heading]]:pb-1">
+        <Command.Empty className="px-3 py-6 text-center text-[12.5px] text-faint">
+          Nothing matches.
+        </Command.Empty>
+        <Command.Group heading="Actions">
+          {project && (
+            <Item onSelect={run(actions.newTask)} shortcut="⌘N">
+              New task in {project.name}
+            </Item>
+          )}
+          <Item onSelect={run(actions.openRepository)} shortcut="⌘O">
+            Open a repository…
+          </Item>
+          <Item onSelect={run(actions.toggleInspector)} shortcut="⌘\">
+            Toggle the inspector
+          </Item>
+        </Command.Group>
+        {runs.length > 0 && (
+          <Command.Group heading={`Runs in ${project?.name ?? ""}`}>
+            {runs.slice(0, 30).map((r) => (
+              <Item
+                key={r.id}
+                value={`run ${r.id} ${r.intent ?? ""} ${statusLabel(r)}`}
+                onSelect={run(() => actions.openRun(r.id))}
+              >
+                <Dot tone={r.closed ? "neutral" : statusTone(r)} />
+                <span className="font-mono text-[11px] text-faint">#{r.id}</span>
+                <span className="truncate">{r.intent ?? "Run"}</span>
+                <span className="ml-auto shrink-0 text-[11px] text-faint">{statusLabel(r)}</span>
+              </Item>
+            ))}
+          </Command.Group>
+        )}
+        {projects.length > 1 && (
+          <Command.Group heading="Projects">
+            {projects.map((p) => (
+              <Item
+                key={p.root}
+                value={`project ${p.name} ${p.root}`}
+                onSelect={run(() => actions.openProject(p))}
+              >
+                <span>{p.name}</span>
+                <span className="ml-auto truncate font-mono text-[11px] text-faint">{p.root}</span>
+              </Item>
+            ))}
+          </Command.Group>
+        )}
+        <Command.Group heading="Appearance">
+          {(["system", "light", "dark"] as const).map((t) => (
+            <Item key={t} value={`theme ${t}`} onSelect={run(() => actions.setTheme(t))}>
+              {t === "system" ? "Match the system" : t === "light" ? "Light (paper)" : "Dark (ink)"}
+              {theme === t && <span className="ml-auto text-[11px] text-faint">current</span>}
+            </Item>
+          ))}
+        </Command.Group>
+      </Command.List>
+    </Command.Dialog>
+  );
+}
+
+function Item({
+  children,
+  onSelect,
+  shortcut,
+  value,
+}: {
+  children: ReactNode;
+  onSelect: () => void;
+  shortcut?: string;
+  value?: string;
+}) {
+  return (
+    <Command.Item
+      value={value}
+      onSelect={onSelect}
+      className="flex h-9 items-center gap-2.5 rounded-[8px] px-2.5 text-[13px] text-muted data-[selected=true]:bg-sunken data-[selected=true]:text-ink"
+    >
+      {children}
+      {shortcut && (
+        <span className="ml-auto">
+          <Kbd>{shortcut}</Kbd>
+        </span>
+      )}
+    </Command.Item>
+  );
+}

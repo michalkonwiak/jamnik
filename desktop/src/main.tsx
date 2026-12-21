@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { applySavedTheme } from "./app/theme";
 import "./styles.css";
 
 const client = new QueryClient({
@@ -11,6 +12,8 @@ const client = new QueryClient({
     mutations: { retry: false },
   },
 });
+
+applySavedTheme();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("index.html has no #root");

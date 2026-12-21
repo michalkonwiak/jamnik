@@ -32,6 +32,8 @@ function run(over: Partial<RunView>): RunView {
     preexisting: [],
     closed: null,
     interrupted: false,
+    failure: null,
+    intent: null,
     ...over,
   };
 }
@@ -74,6 +76,11 @@ describe("actions", () => {
       take: false,
       drop: true,
     });
+  });
+
+  it("offers drop but not take for a failed run", () => {
+    const failed = run({ phase: "verify", status: "failed" });
+    expect(actions(failed)).toMatchObject({ cancel: false, take: false, drop: true });
   });
 
   it("offers nothing on a closed run", () => {

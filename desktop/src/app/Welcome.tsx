@@ -1,60 +1,63 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { Project } from "../core/protocol";
-import { Button, ErrorNote, Sygnet } from "../ui/kit";
-import { keys } from "./core";
-import { pickProject } from "./Sidebar";
+import { Button, ErrorNote, Kbd } from "../ui/kit";
 
 const STEPS = [
   ["Describe", "Write the task the way you would ask a colleague, in any language."],
-  ["Compile", "JAMNIK reads the repository and turns it into a spec: files, facts, checks."],
-  ["Run", "An agent works in its own git worktree, never in your checkout."],
-  ["Verify", "Your checks run before and after. Each criterion is confirmed, refuted, or inconclusive."],
-  ["Deliver", "Apply the change to your checkout, uncommitted, or drop it."],
+  ["Compile", "JAMNIK reads the repository and writes a spec: files, facts, acceptance checks."],
+  ["Run", "A coding agent you already use works in its own git worktree."],
+  ["Verify", "Your checks run before and after. Every criterion is confirmed, refuted, or inconclusive."],
+  ["Deliver", "Read the diff, then apply it to your checkout or drop it."],
 ] as const;
 
-export function Welcome({ onProject }: { onProject: (p: Project) => void }) {
-  const client = useQueryClient();
-  const add = useMutation({
-    mutationFn: pickProject,
-    onSuccess: (p) => {
-      if (!p) return;
-      void client.invalidateQueries({ queryKey: keys.projects });
-      onProject(p);
-    },
-  });
+export function Welcome({
+  onOpen,
+  pending,
+  error,
+}: {
+  onOpen: () => void;
+  pending: boolean;
+  error: Error | null;
+}) {
   return (
-    <div className="flex flex-1 items-center justify-center overflow-y-auto p-10">
-      <div className="flex w-full max-w-lg flex-col gap-7">
-        <div className="flex flex-col gap-3">
-          <Sygnet className="size-9 text-accent" />
-          <h1 className="text-[22px] font-semibold tracking-tight">
-            Turn a request into verified work.
-          </h1>
-          <p className="text-muted">
-            Open a git repository to start. JAMNIK checks your setup, compiles the task, runs a
-            coding agent you already use, and shows what passed.
-          </p>
+    <div className="flex-1 overflow-y-auto">
+      <div className="mx-auto flex min-h-full max-w-[880px] flex-col justify-center px-10 py-14">
+        <div className="eyebrow rise">Agentic engineering, verified</div>
+        <h1 className="display rise mt-4 text-[clamp(44px,6.4vw,76px)] [animation-delay:40ms]">
+          Say what should change.
+          <br />
+          <em className="text-accent">Get proof it did.</em>
+        </h1>
+        <p className="rise mt-6 max-w-[540px] text-[15px] leading-relaxed text-muted [animation-delay:80ms]">
+          JAMNIK turns a request into a checked spec, hands it to Claude Code or Codex in an
+          isolated worktree, and shows you the evidence before anything touches your branch.
+        </p>
+
+        <div className="rise mt-9 flex items-center gap-3 [animation-delay:120ms]">
+          <Button variant="primary" size="lg" onClick={onOpen} disabled={pending}>
+            Open a repository…
+          </Button>
+          <span className="flex items-center gap-1.5 text-[12px] text-faint">
+            or press <Kbd>⌘O</Kbd>
+          </span>
         </div>
-        <ol className="flex flex-col gap-2.5">
+        <div className="mt-4 max-w-[540px]">
+          <ErrorNote error={error} />
+        </div>
+
+        <ol className="rise mt-14 grid grid-cols-1 border-t border-line [animation-delay:160ms] md:grid-cols-5">
           {STEPS.map(([name, text], i) => (
-            <li key={name} className="flex gap-3">
-              <span className="mt-px flex size-5 shrink-0 items-center justify-center rounded-full bg-sunken font-mono text-2xs text-muted">
-                {i + 1}
-              </span>
-              <p className="text-[13px] text-muted">
-                <span className="font-medium text-ink">{name}.</span> {text}
-              </p>
+            <li
+              key={name}
+              className="flex flex-col gap-2 border-b border-line py-4 md:border-b-0 md:border-l md:px-4 md:first:border-l-0 md:first:pl-0"
+            >
+              <span className="font-mono text-[10.5px] text-faint">0{i + 1}</span>
+              <span className="display text-[22px]">{name}</span>
+              <span className="text-[12px] leading-relaxed text-muted">{text}</span>
             </li>
           ))}
         </ol>
-        <div className="flex flex-col gap-3">
-          <div>
-            <Button variant="primary" onClick={() => add.mutate()} disabled={add.isPending}>
-              Open a repository…
-            </Button>
-          </div>
-          <ErrorNote error={add.error} />
-        </div>
+        <p className="mt-6 text-[11.5px] text-faint">
+          Local-first. JAMNIK runs on this Mac and calls only the agent CLIs you have signed in to.
+        </p>
       </div>
     </div>
   );

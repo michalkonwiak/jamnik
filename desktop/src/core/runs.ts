@@ -74,7 +74,7 @@ export function actions(run: RunView) {
     cancel: open && run.status === "running" && !run.interrupted,
     resume: open && run.interrupted,
     take: open && run.phase === "done",
-    drop: open && (run.phase === "done" || run.interrupted),
+    drop: open && (run.status !== "running" || run.interrupted),
   };
 }
 
