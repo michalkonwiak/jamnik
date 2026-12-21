@@ -201,10 +201,21 @@ def test_doctor_names_a_missing_git_identity_and_how_to_fix_it(
     config.write_text("[user]\n\tuseConfigOnly = true\n")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    # A fake `claude` so the result does not depend on which agent CLIs this machine has.
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "claude"
+    fake.write_text("#!/bin/sh\necho '9.9.9 (Claude Code)'\n")
+    fake.chmod(0o755)
+    git = shutil.which("git")
+    assert git
+    (bin_dir / "git").symlink_to(git)
+    monkeypatch.setenv("PATH", str(bin_dir))
 
     result = runner.invoke(cli.app, ["doctor", "-C", str(shop_git)])
 
     assert result.exit_code == 0, result.output
+    assert "9.9.9 (Claude Code)" in result.output
     assert "git identity" in result.output
     assert "git config --global user.email" in result.output
     assert "Claude Code hook" in result.output
