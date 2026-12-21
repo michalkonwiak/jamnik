@@ -12,8 +12,10 @@ off mid-call runs again and sees the worktree as the interrupted call left it.
 
 from __future__ import annotations
 
+import os
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
 from enum import StrEnum
 from pathlib import Path
 
@@ -120,6 +122,51 @@ def worktree_root() -> Path:
     return store.db_path().parent / "worktrees"
 
 
+class RunBusy(Exception):
+    """Another live process is driving this run."""
+
+
+def lock_path(run_id: int) -> Path:
+    return store.db_path().parent / "locks" / f"run-{run_id}.pid"
+
+
+def holder(run_id: int) -> int | None:
+    """The live process driving this run, or None when nobody is (never started, finished, or
+    the process died: an interrupted run)."""
+    try:
+        pid = int(lock_path(run_id).read_text())
+    except (OSError, ValueError):
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return None
+    except PermissionError:
+        return pid
+    return pid
+
+
+@contextmanager
+def claimed(run_id: int) -> Generator[None]:
+    """Hold the run's lock while driving it, so two processes never drive one worktree. A lock
+    left by a dead process is taken over."""
+    path = lock_path(run_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if (pid := holder(run_id)) is not None:
+        raise RunBusy(f"run #{run_id} is in progress in process {pid}")
+    path.unlink(missing_ok=True)
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError as e:
+        raise RunBusy(f"run #{run_id} is in progress in another process") from e
+    with os.fdopen(fd, "w") as f:
+        f.write(str(os.getpid()))
+    try:
+        yield
+    finally:
+        path.unlink(missing_ok=True)
+
+
 def start(
     spec: TaskSpec, compile_id: int, repo: Repo, agent_name: str, model: str | None, limits: Limits
 ) -> RunState:
@@ -162,11 +209,12 @@ def drive(
 ) -> RunState:
     """Advance the run one phase at a time until it reaches a final status."""
     tracer = Tracer(state.id)
-    while state.status is Status.RUNNING:
-        with tracer.span(f"jamnik.{state.phase}", run=state.id, round=state.rounds) as attrs:
-            state = _step(state, spec, agent, reviewer)
-            attrs |= {"status": state.status, "tokens": state.tokens}
-        save(state)
+    with claimed(state.id):
+        while state.status is Status.RUNNING:
+            with tracer.span(f"jamnik.{state.phase}", run=state.id, round=state.rounds) as attrs:
+                state = _step(state, spec, agent, reviewer)
+                attrs |= {"status": state.status, "tokens": state.tokens}
+            save(state)
     return state
 
 
@@ -369,6 +417,11 @@ def take(state: RunState) -> tuple[RunState, list[str]]:
         raise TakeRefused(f"run #{state.id} was already {state.closed}")
     if state.phase is not Phase.DONE:
         raise TakeRefused(f"run #{state.id} has not finished; resume it or drop it")
+    with claimed(state.id):
+        return _take(state)
+
+
+def _take(state: RunState) -> tuple[RunState, list[str]]:
     _stage(state)
     patch = git(state.worktree, "diff", "--cached", "--binary", state.base) + "\n"
     files = git(state.worktree, "diff", "--cached", "--name-only", state.base).splitlines()
@@ -389,7 +442,10 @@ def take(state: RunState) -> tuple[RunState, list[str]]:
 
 def drop(state: RunState) -> RunState:
     """Remove the run's worktree and branch. Dropping a dropped run changes nothing."""
-    return state if state.closed else _close(state, Closed.DROPPED)
+    if state.closed:
+        return state
+    with claimed(state.id):
+        return _close(state, Closed.DROPPED)
 
 
 def _close(state: RunState, how: Closed) -> RunState:

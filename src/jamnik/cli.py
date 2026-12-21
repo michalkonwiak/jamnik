@@ -214,8 +214,16 @@ def _resume_headless(repo: Repo, run_id: int, review: bool) -> None:
 
 def _drive(state: loop.RunState, spec: TaskSpec, review: bool) -> None:
     reviewer = make_backend(state.agent, state.model) if review else None
-    with err.status(f"run #{state.id}: {state.agent} working in {state.worktree}..."):
-        state = loop.drive(state, spec, make_agent(state.agent, state.model), reviewer)
+    try:
+        with err.status(f"run #{state.id}: {state.agent} working in {state.worktree}..."):
+            state = loop.drive(state, spec, make_agent(state.agent, state.model), reviewer)
+    except loop.RunBusy as e:
+        err.print(f"[red]{e}[/red]")
+        raise typer.Exit(2) from e
+    except KeyboardInterrupt:
+        err.print(f"[yellow]run #{state.id} interrupted; the last checkpoint is kept.[/yellow]")
+        err.print(f"continue with: jamnik run --resume {state.id}")
+        raise typer.Exit(130) from None
     _report_run(state)
     raise typer.Exit(0 if state.status is loop.Status.VERIFIED else 1)
 
@@ -272,6 +280,8 @@ def runs(ctx: typer.Context, limit: int = 10, repo_root: RepoOpt = Path(".")) ->
         s = loop.RunState.model_validate_json(raw)
         style = RUN_STYLE[s.status]
         where = s.closed or s.branch
+        if s.status is loop.Status.RUNNING and loop.holder(s.id) is None:
+            where = f"interrupted, continue with: jamnik run --resume {s.id}"
         err.print(
             f"#{s.id} [{style}]{s.status:12}[/{style}] {s.agent:6} {s.phase:8} "
             f"rounds {s.rounds} tokens {s.tokens} {where}"
@@ -296,7 +306,7 @@ def runs_take(run_id: int, repo_root: RepoOpt = Path(".")) -> None:
         raise typer.Exit(2)
     try:
         _, files = loop.take(state)
-    except loop.TakeRefused as e:
+    except (loop.TakeRefused, loop.RunBusy) as e:
         err.print(f"[red]{e}[/red]")
         raise typer.Exit(1) from e
     if not files:
@@ -309,7 +319,11 @@ def runs_take(run_id: int, repo_root: RepoOpt = Path(".")) -> None:
 @runs_app.command("drop")
 def runs_drop(run_id: int, repo_root: RepoOpt = Path(".")) -> None:
     """Remove a run's worktree and branch without touching your tree."""
-    state = loop.drop(_run_or_exit(repo_root, run_id))
+    try:
+        state = loop.drop(_run_or_exit(repo_root, run_id))
+    except loop.RunBusy as e:
+        err.print(f"[red]{e}[/red]")
+        raise typer.Exit(2) from e
     err.print(f"run #{run_id} {state.closed}")
 
 

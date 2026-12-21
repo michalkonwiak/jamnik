@@ -394,3 +394,65 @@ def test_dropping_a_run_removes_its_worktree_and_branch(repo: Path, fake: Fake) 
     assert not scan(repo).changed()
     assert run(repo, "--resume", str(state.id)).exit_code == 2
     assert runs_cli(repo, "drop", str(state.id)).exit_code == 0
+
+
+def interrupted_run(repo: Path) -> loop.RunState:
+    scanned = scan(repo)
+    spec = compile_task("napraw rabat", scanned, None).spec
+    compile_id = store.record(scanned.root, "offline", None, spec, None)
+    state = loop.start(spec, compile_id, scanned, "codex", None, loop.Limits())
+    Path(cart(state.worktree)).write_text(FIXED)
+    state = state.model_copy(update={"phase": loop.Phase.VERIFY, "session": "th-1"})
+    loop.save(state)
+    return state
+
+
+def test_a_run_another_process_is_driving_cannot_be_resumed_or_dropped(
+    repo: Path, fake: Fake
+) -> None:
+    state = interrupted_run(repo)
+    loop.lock_path(state.id).parent.mkdir(parents=True, exist_ok=True)
+    loop.lock_path(state.id).write_text(str(os.getpid()))
+    fake.steps({"message": "should not run"})
+
+    resumed = CliRunner().invoke(app, ["run", "-C", str(repo), "--resume", str(state.id)])
+    dropped = runs_cli(repo, "drop", str(state.id))
+
+    assert resumed.exit_code == 2
+    assert "in progress" in resumed.output
+    assert dropped.exit_code == 2
+    assert Path(state.worktree).exists()
+    assert last_run(repo).phase is loop.Phase.VERIFY
+
+
+def test_a_run_whose_process_died_shows_as_interrupted_and_resumes(repo: Path, fake: Fake) -> None:
+    state = interrupted_run(repo)
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    loop.lock_path(state.id).parent.mkdir(parents=True, exist_ok=True)
+    loop.lock_path(state.id).write_text(str(dead.pid))
+
+    listing = runs_cli(repo).output
+    resumed = CliRunner().invoke(app, ["run", "-C", str(repo), "--resume", str(state.id)])
+
+    assert "interrupted" in listing
+    assert f"jamnik run --resume {state.id}" in listing
+    assert resumed.exit_code == 0, resumed.output
+    assert not loop.lock_path(state.id).exists()
+
+
+def test_ctrl_c_keeps_the_checkpoint_and_says_how_to_continue(
+    repo: Path, fake: Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = interrupted_run(repo)
+
+    def interrupt(*_args: object, **_kwargs: object) -> loop.RunState:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(loop, "drive", interrupt)
+
+    result = CliRunner().invoke(app, ["run", "-C", str(repo), "--resume", str(state.id)])
+
+    assert result.exit_code == 130
+    assert f"jamnik run --resume {state.id}" in result.output
+    assert last_run(repo).phase is loop.Phase.VERIFY
