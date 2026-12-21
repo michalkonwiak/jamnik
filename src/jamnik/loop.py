@@ -21,13 +21,13 @@ from pathlib import Path
 
 from pydantic import Field
 
-from jamnik import policy, store
+from jamnik import policy, store, trust
 from jamnik.agents import Agent, Turn, command_prefixes
 from jamnik.backends import Backend, BackendError
 from jamnik.compiler import strict_schema
 from jamnik.ir import Kind, Model, Risk, TaskSpec
 from jamnik.render import Target, render
-from jamnik.repo import SECRET, SKIP_DIRS, Repo, scan
+from jamnik.repo import SECRET, SKIP_DIRS, Repo, git_argv, scan
 from jamnik.trace import Tracer
 from jamnik.verify import Bundle, Verdict, verify
 
@@ -115,7 +115,7 @@ Approve when you find none. Each finding names the file and the problem in one s
 
 
 def git(cwd: str | Path, *args: str) -> str:
-    out = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True)
+    out = subprocess.run(git_argv(*args), cwd=cwd, capture_output=True, text=True, check=True)
     return out.stdout.strip()
 
 
@@ -180,6 +180,7 @@ def start(
     """Reserve a run, create its worktree on a new branch from HEAD, and checkpoint."""
     if not repo.is_git:
         raise ValueError("a headless run needs a git repository with at least one commit")
+    trust.require(repo.root)
     run_id = store.new_run(repo.root)
     base = git(repo.root, "rev-parse", "HEAD")
     branch = f"jamnik/run-{run_id}"
@@ -227,6 +228,15 @@ def drive(
 
 
 def _step(state: RunState, spec: TaskSpec, agent: Agent, reviewer: Backend | None) -> RunState:
+    try:
+        return _phase(state, spec, agent, reviewer)
+    except trust.Untrusted as e:
+        # Trust was revoked, or the repository or worktree changed, mid-run. The run stops
+        # with its checkpoint; nothing else executes.
+        return state.model_copy(update={"status": Status.FAILED, "note": str(e)})
+
+
+def _phase(state: RunState, spec: TaskSpec, agent: Agent, reviewer: Backend | None) -> RunState:
     match state.phase:
         case Phase.BASELINE:
             return _baseline(state, spec)
@@ -405,7 +415,7 @@ def peek(state: RunState, limit: int = 400_000) -> tuple[str, bool]:
     for path in git(wt, "ls-files", "--others", "--exclude-standard").splitlines():
         if keep(path):
             new = subprocess.run(  # exits 1 when the files differ, which they always do
-                ["git", "diff", "--no-index", "--", "/dev/null", path],
+                git_argv("diff", "--no-index", "--", "/dev/null", path),
                 cwd=wt,
                 capture_output=True,
                 text=True,
@@ -469,7 +479,7 @@ def _take(state: RunState) -> tuple[RunState, list[str]]:
     if files:
         # `git apply` changes nothing unless every hunk applies.
         applied = subprocess.run(
-            ["git", "apply", "-"],
+            git_argv("apply", "-"),
             cwd=state.repo,
             input=patch,
             capture_output=True,

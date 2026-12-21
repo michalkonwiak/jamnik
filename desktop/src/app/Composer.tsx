@@ -7,6 +7,7 @@ import { Button, Clause, Dot, Empty, ErrorNote, Inline, Kbd, Segmented, Switch }
 import { keys, useDoctor } from "./core";
 import { Workspace } from "./layout";
 import { SpecView } from "./SpecView";
+import { TrustReview, TrustStatus, useTrust } from "./TrustPanel";
 
 export function Composer({
   project,
@@ -24,6 +25,8 @@ export function Composer({
   const client = useQueryClient();
   const doctor = useDoctor(project.root);
   const agents = installedAgents(doctor.data ?? []);
+  const trust = useTrust(project.root);
+  const trusted = trust.data?.level === "trusted";
 
   const [request, setRequest] = useState("");
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -50,7 +53,12 @@ export function Composer({
   const stale = compiled !== null && compiled.spec.raw !== request.trim();
   const canCompile = request.trim().length > 0 && !compile.isPending;
   const canStart =
-    compiled !== null && compiled.ready && !stale && chosen !== null && !start.isPending;
+    compiled !== null &&
+    compiled.ready &&
+    !stale &&
+    chosen !== null &&
+    trusted &&
+    !start.isPending;
 
   const runCompile = () => {
     setAnswers({});
@@ -124,6 +132,7 @@ export function Composer({
 
   const inspector = (
     <div className="flex flex-col gap-7 p-5">
+      <TrustReview root={project.root} />
       <section className="flex flex-col gap-4">
         <div className="eyebrow">Run</div>
         <div className="flex flex-col gap-2">
@@ -145,10 +154,12 @@ export function Composer({
           {start.isPending ? "Starting…" : "Start run"}
         </Button>
         <p className="text-[11.5px] leading-relaxed text-faint">
-          {startHint(compiled, stale, chosen, doctor.isPending)}
+          {startHint(compiled, stale, chosen, doctor.isPending, trusted)}
         </p>
         <ErrorNote error={start.error} />
       </section>
+
+      <TrustStatus root={project.root} />
 
       <Clause title="Readiness" aside={doctor.data ? summary(doctor.data) : undefined}>
         {doctor.isPending && <Empty>Checking this repository…</Empty>}
@@ -226,6 +237,7 @@ function startHint(
   stale: boolean,
   agent: AgentName | null,
   checking: boolean,
+  trusted: boolean,
 ) {
   if (agent === null)
     return checking
@@ -234,5 +246,6 @@ function startHint(
   if (compiled === null) return "Compile the task first. The run uses your own agent sign-in and quota.";
   if (stale) return "The request changed. Recompile before starting.";
   if (!compiled.ready) return "Answer the open questions and resolve errors first.";
+  if (!trusted) return "Trust the repository first: a run executes its checks and agent configuration.";
   return "The agent works in a new git worktree. Your checkout stays untouched until you take the change.";
 }

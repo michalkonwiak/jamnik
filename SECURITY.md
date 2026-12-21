@@ -34,9 +34,21 @@ JAMNIK reads a repository and sends parts of it to a model through an agent CLI.
 
 Answers to compiler questions and facts added with `jamnik memory add` are stored in the local SQLite file. A claim that looks like a credential is refused. Memories from one repository never appear in another repository's compiles; `--user` memories appear in all of them. `jamnik memory forget` takes a memory out of use, but the audit log keeps its text. Delete `$JAMNIK_HOME/jamnik.db` to erase everything.
 
+## Workspace trust
+
+JAMNIK runs nothing from a repository you have not trusted. Reading a repository and compiling a spec run none of its code and need no trust. Verification and headless runs need it.
+
+- `jamnik trust` lists what the repository can run (check commands, Claude Code hooks and permissions, MCP servers, Codex project files, agent instructions), then asks. The default answer is no. The desktop app shows the same list.
+- Trust records the check commands and a hash of everything under `.claude/` and `.codex/` and of `.mcp.json`. A new check command or any change there, for example after a pull, means you have to trust the repository again.
+- Inside a run, JAMNIK runs only the check commands you trusted, and it stops the run if the agent writes agent configuration into its worktree. An agent therefore cannot add a hook for its next turn or a command for JAMNIK to run outside its sandbox.
+- JAMNIK's own git commands run with git hooks, fsmonitor, external diff drivers, and textconv turned off.
+- A refused operation exits with code 3 in the CLI and fails the run with the `untrusted` kind.
+
+The full analysis, including the risks that remain, is in [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md) and [ADR 0015](docs/adr/0015-workspace-trust.md).
+
 ## Verification runs repository commands
 
-`jamnik verify` executes the repository's own commands: the `test`, `lint`, `typecheck`, and `check` commands detected from `Makefile`, `justfile`, `package.json`, `pyproject.toml`, `Cargo.toml`, and `go.mod`, plus criterion commands that match one of them. Those are the same commands you would run by hand, and they can do anything a build script can. Run `verify` only in repositories whose build files you trust. Those commands run without the provider credential variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CODEX_API_KEY`, and the others in `providers.CREDENTIAL_ENV`), so repository code cannot read your model keys from the environment. Commands the agent itself runs inherit the CLI's environment. In a Claude Code run, the repository's `.claude/settings.json` hooks also run, so adding a repository means trusting it. It runs no command the repository does not define, uses no shell (so a spec cannot chain `&&` or `;`), and never sends output to a model. Output tails are stored in the local SQLite file. A secret-looking untracked file adds only its path to the diff hash, never its contents.
+`jamnik verify` executes the repository's own commands: the `test`, `lint`, `typecheck`, and `check` commands detected from `Makefile`, `justfile`, `package.json`, `pyproject.toml`, `Cargo.toml`, and `go.mod`, plus criterion commands that match one of them. Those are the same commands you would run by hand, and they can do anything a build script can. It runs them only in repositories you trusted, and only the commands that were there when you trusted it. Those commands run without the provider credential variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CODEX_API_KEY`, and the others in `providers.CREDENTIAL_ENV`), so repository code cannot read your model keys from the environment. Commands the agent itself runs inherit the CLI's environment. In a Claude Code run, the repository's `.claude/settings.json` hooks also run; the trust prompt lists them. Inside a run, the check commands execute code the agent may have changed, with your permissions and outside the agent's sandbox. That is the largest remaining risk (SECURITY-MODEL.md). It runs no command the repository does not define, uses no shell (so a spec cannot chain `&&` or `;`), and never sends output to a model. Output tails are stored in the local SQLite file. A secret-looking untracked file adds only its path to the diff hash, never its contents.
 
 ## Reporting a vulnerability
 

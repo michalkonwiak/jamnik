@@ -46,6 +46,21 @@ SECRET = re.compile(
     r")$",
     re.IGNORECASE,
 )
+# JAMNIK's own git calls. A repository's local `.git/config` can name commands that git runs
+# by itself; these options switch off the ones JAMNIK's read and checkpoint calls would trigger:
+# the fsmonitor daemon, hooks (post-checkout on `worktree add`, pre-commit on a run's commit),
+# and external diff and textconv drivers. See docs/SECURITY-MODEL.md.
+GIT = ("git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null")
+DIFF_SAFE = ("--no-ext-diff", "--no-textconv")
+
+
+def git_argv(*args: str) -> list[str]:
+    """`git <args>` with JAMNIK's hardening; `diff` also skips external and textconv drivers."""
+    if args and args[0] == "diff":
+        return [*GIT, "diff", *DIFF_SAFE, *args[1:]]
+    return [*GIT, *args]
+
+
 SKIP_DIRS = {
     ".git",
     "node_modules",
@@ -422,7 +437,7 @@ class Repo:
         if not self.is_git:
             return ""
         out = subprocess.run(
-            ["git", *args], cwd=self.root, capture_output=True, text=True, timeout=10, check=False
+            git_argv(*args), cwd=self.root, capture_output=True, text=True, timeout=10, check=False
         )
         return out.stdout.strip() if out.returncode == 0 else ""
 
@@ -437,7 +452,7 @@ class Repo:
         if not self.is_git:
             return []
         out = subprocess.run(
-            ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+            git_argv("status", "--porcelain=v1", "-z", "--untracked-files=all"),
             cwd=self.root,
             capture_output=True,
             text=True,
@@ -513,7 +528,7 @@ def scan(root: Path) -> Repo:
     """Scan the repository containing `root`. Inside git, that is the work tree's top level."""
     root = root.resolve()
     top = subprocess.run(
-        ["git", "rev-parse", "--show-toplevel"],
+        git_argv("rev-parse", "--show-toplevel"),
         cwd=root,
         capture_output=True,
         text=True,
@@ -523,7 +538,7 @@ def scan(root: Path) -> Repo:
     if top.returncode == 0:
         root = Path(top.stdout.strip()).resolve()
     listed = subprocess.run(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        git_argv("ls-files", "-z", "--cached", "--others", "--exclude-standard"),
         cwd=root,
         capture_output=True,
         text=True,

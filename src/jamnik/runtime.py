@@ -25,15 +25,16 @@ from typing import Any, Literal, TextIO, cast
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from jamnik import core_version, doctor, loop, memory, store
+from jamnik import core_version, doctor, loop, memory, store, trust
 from jamnik.backends import BackendError, make_backend
 from jamnik.compiler import compile_task
 from jamnik.failures import Failure, classify
 from jamnik.ir import Model, TaskSpec
 from jamnik.render import Target, estimate_tokens, render
 from jamnik.repo import Repo, scan
+from jamnik.trust import TrustLevel
 
-PROTOCOL = "1.0"
+PROTOCOL = "1.1"
 PARSE_ERROR, INVALID_REQUEST, NO_METHOD, INVALID_PARAMS, INTERNAL = (
     -32700,
     -32600,
@@ -110,6 +111,7 @@ class Project(Model):
     branch: str | None
     languages: list[str]
     checks: dict[str, str]
+    trust: TrustLevel = Field(description="Whether JAMNIK may run checks and agents here")
 
 
 class CompileResult(Model):
@@ -172,6 +174,9 @@ METHODS: dict[str, tuple[type[BaseModel], Any]] = {
     "runs.diff": (RunParams, Diff),
     "runs.take": (RunParams, TakeResult),
     "runs.drop": (RunParams, RunView),
+    "trust.show": (RepoParams, trust.Trust),
+    "trust.grant": (RepoParams, trust.Trust),
+    "trust.revoke": (RepoParams, trust.Trust),
     "memory.list": (RepoParams, list[memory.Memory]),
     "memory.confirm": (MemoryParams, memory.Memory),
     "memory.reject": (MemoryParams, memory.Memory),
@@ -200,6 +205,7 @@ def _project(repo: Repo) -> Project:
         branch=repo.git("branch", "--show-current") or None,
         languages=[name for name, _ in repo.languages],
         checks=checks,
+        trust=trust.status(repo).level,
     )
 
 
@@ -293,7 +299,7 @@ class Server:
         )
         failure = None
         prefix = f"{state.agent} failed: "
-        if state.status is loop.Status.FAILED and state.note and state.note.startswith(prefix):
+        if state.status is loop.Status.FAILED and state.note:
             failure = classify(state.note.removeprefix(prefix), state.agent)
         entry = store.entry(Path(state.repo), state.compile_id)
         intent = entry.spec.intent if entry else None
@@ -343,6 +349,18 @@ class Server:
             for f in doctor.checks(_repo(p))
         ]
 
+    def trust_show(self, p: RepoParams) -> trust.Trust:
+        return trust.status(_repo(p))
+
+    def trust_grant(self, p: RepoParams) -> trust.Trust:
+        try:
+            return trust.grant(_repo(p))
+        except trust.Untrusted as e:
+            raise RpcError(REFUSED, str(e)) from e
+
+    def trust_revoke(self, p: RepoParams) -> trust.Trust:
+        return trust.revoke(_repo(p))
+
     def projects_list(self, _: NoParams) -> list[Project]:
         return [_project(scan(Path(root))) for root in store.projects() if Path(root).is_dir()]
 
@@ -384,6 +402,8 @@ class Server:
             state = loop.start(
                 entry.spec, p.compile_id, repo, p.agent, p.agent_model, limits, p.user_tools
             )
+        except trust.Untrusted as e:
+            raise RpcError(REFUSED, str(e)) from e
         except (ValueError, subprocess.CalledProcessError) as e:
             raise RpcError(REFUSED, f"cannot start a headless run: {e}") from e
         self._spawn(state, p.review)
@@ -449,6 +469,10 @@ class Server:
             now = "still running" if state.status is loop.Status.RUNNING else state.status.value
             raise RpcError(REFUSED, f"run #{state.id} is {now}; only an interrupted run resumes")
         self._refuse_if_busy()
+        try:
+            trust.require(Path(state.repo))
+        except trust.Untrusted as e:
+            raise RpcError(REFUSED, str(e)) from e
         self._spawn(state, p.review)
         return self._view(state)
 

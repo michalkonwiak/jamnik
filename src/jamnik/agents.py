@@ -9,16 +9,25 @@ from __future__ import annotations
 
 import json
 import shlex
-import shutil
 import subprocess
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Protocol
 
+from jamnik import trust
 from jamnik.backends import Usage, read_codex_turn
-from jamnik.providers import agent_env
+from jamnik.providers import launch
 
 AGENT_TIMEOUT_S = 1800
+
+# Claude Code deny rules: the agent may not edit the files that configure agents or git. A hook
+# written there would run outside the agent's permission checks on the next turn. Deny rules
+# apply to every built-in edit tool (Claude Code permissions docs). `trust.require` refuses the
+# next turn anyway if one of these files changed, which also covers Codex.
+PROTECTED_EDITS = tuple(
+    f"Edit(./{path})" for path in (".mcp.json", ".claude/**", ".codex/**", ".git/**")
+)
 
 
 @dataclass(frozen=True)
@@ -43,22 +52,14 @@ class Agent(Protocol):
 
 
 def _call(cmd: list[str], stdin: str, cwd: str) -> tuple[subprocess.CompletedProcess[str], float]:
-    if not shutil.which(cmd[0]):
-        return subprocess.CompletedProcess(cmd, 127, "", f"`{cmd[0]}` is not on PATH"), 0.0
-    start = time.monotonic()
+    """One agent turn in a workspace. The repository it came from must be trusted, and the
+    workspace must not carry agent configuration the trusted repository lacks."""
     try:
-        out = subprocess.run(
-            cmd,
-            input=stdin,
-            capture_output=True,
-            text=True,
-            cwd=cwd,
-            timeout=AGENT_TIMEOUT_S,
-            env=agent_env(),
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        out = subprocess.CompletedProcess(cmd, 124, "", f"timed out after {AGENT_TIMEOUT_S}s")
+        trust.require(Path(cwd))
+    except trust.Untrusted as e:
+        return subprocess.CompletedProcess(cmd, 126, "", str(e)), 0.0
+    start = time.monotonic()
+    out = launch(cmd, stdin, cwd, AGENT_TIMEOUT_S)
     return out, time.monotonic() - start
 
 
@@ -117,7 +118,7 @@ class ClaudeAgent:
             # still loads.
             cmd += ["--strict-mcp-config", "--disable-slash-commands"]
         tools = ["Read", "Edit", "Write", "Glob", "Grep"] + [f"Bash({c}:*)" for c in allowed]
-        cmd += ["--allowedTools", *tools]
+        cmd += ["--allowedTools", *tools, "--disallowedTools", *PROTECTED_EDITS]
         return cmd + (["--model", self.model] if self.model else [])
 
     def start(self, prompt: str, cwd: str, allowed: tuple[str, ...]) -> Turn:

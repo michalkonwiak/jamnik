@@ -3,7 +3,7 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
-from jamnik import store
+from jamnik import store, trust
 from jamnik.cli import app
 from jamnik.compiler import compile_task
 from jamnik.repo import scan
@@ -43,6 +43,7 @@ def run(repo_root: Path, *args: str):
 
 def test_verdicts_come_from_exit_codes_and_judgment_stays_inconclusive(shop_git: Path) -> None:
     (shop_git / "Makefile").write_text(MAKEFILE)
+    trust.grant(scan(shop_git))  # new check commands need trust
     compile_id = compiled(shop_git)
 
     result = run(shop_git, "--json")
@@ -69,6 +70,7 @@ def test_a_test_criterion_is_met_by_a_changed_test_file_and_a_passing_suite(
     shop_git: Path,
 ) -> None:
     (shop_git / "Makefile").write_text(MAKEFILE.replace("false", "true"))
+    trust.grant(scan(shop_git))  # new check commands need trust
     compiled(shop_git)
     with (shop_git / "tests" / "test_cart.py").open("a") as f:
         f.write("\n\ndef test_rounding():\n    assert True\n")
@@ -84,6 +86,7 @@ def test_a_test_criterion_is_met_by_a_changed_test_file_and_a_passing_suite(
 
 def test_evidence_is_stored_per_repository(shop_git: Path) -> None:
     (shop_git / "Makefile").write_text(MAKEFILE.replace("false", "true"))
+    trust.grant(scan(shop_git))  # new check commands need trust
     (shop_git / "tests" / "test_rounding.py").write_text("def test_it():\n    pass\n")
     compiled(shop_git)
 
@@ -101,6 +104,7 @@ def test_evidence_is_stored_per_repository(shop_git: Path) -> None:
 
 def test_the_diff_hash_changes_with_the_working_tree(shop_git: Path) -> None:
     (shop_git / "Makefile").write_text(MAKEFILE.replace("false", "true"))
+    trust.grant(scan(shop_git))  # new check commands need trust
     compiled(shop_git)
     first = json.loads(run(shop_git, "--json").stdout)["diff_sha256"]
     (shop_git / "src" / "shop" / "cart.py").write_text("changed\n")

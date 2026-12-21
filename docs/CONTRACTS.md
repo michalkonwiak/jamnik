@@ -72,7 +72,7 @@ The hook exits 0 on every error.
 5. A criterion with an unknown command or an observation is `inconclusive`, with the reason. Agent claims never produce a verdict.
 6. For read-only kinds (`investigate`, `review`), the one check is that `git status` shows no change.
 7. `diff_sha256` hashes `git diff HEAD` plus untracked files. Secret-looking untracked files contribute their path only.
-8. Exit codes: 0 when nothing is refuted, 1 when anything is refuted, 2 when the repository has no compiled spec.
+8. Exit codes: 0 when nothing is refuted, 1 when anything is refuted, 2 when the repository has no compiled spec, 3 when workspace trust refuses (see below).
 
 ## Headless runs
 
@@ -85,11 +85,21 @@ The hook exits 0 on every error.
 5. A review runs once, only for `risk: high` specs with a non-empty diff, and only when `--review` is on (the default). It is a tool-free structured call to the same CLI and model as the agent, with a fresh context. Its findings go back to the agent as one fix turn, within the round cap.
 6. The finish phase commits the changed files to the run's branch, leaving out secret-looking paths and dependency or build directories (`repo.SECRET`, `repo.SKIP_DIRS`). If git cannot commit, for example because no git identity is configured, the files stay staged in the worktree, the run's note gives git's reason, and the status still follows the verdicts. JAMNIK never sets an author for you.
 7. Final status: `verified` when something was confirmed and nothing refuted; `refuted` at the round cap; `inconclusive` when no check could decide or the agent changed no file; `over_budget`; or `failed` when the agent CLI failed.
-8. Exit codes: 0 for `verified`, 1 for any other final status, 2 when the run cannot start or the id is unknown.
+8. Exit codes: 0 for `verified`, 1 for any other final status, 2 when the run cannot start or the id is unknown, 3 when workspace trust refuses.
 9. `jamnik run --resume <id>` continues from the last checkpoint. A phase that was cut off mid-call runs again. A taken or dropped run cannot be resumed (exit 2). One process drives a run at a time: driving, taking, or dropping holds `$JAMNIK_HOME/locks/run-<id>.pid`, and a run held by a live process exits 2 ("in progress"). A lock left by a dead process is taken over. `jamnik runs` lists a `running` run with no live holder as interrupted, with the resume command. Ctrl-C keeps the last checkpoint and exits 130.
 10. `jamnik runs take <id>` applies a finished run's change (base to worktree, committed or staged) to your working tree as uncommitted edits, then removes the run's worktree and branch. If any hunk does not apply, nothing changes and the run stays (exit 1). Taking a run twice exits 2.
 11. `jamnik runs drop <id>` removes the run's worktree and branch and leaves your tree alone. Dropping twice changes nothing.
 12. `jamnik runs show <id>` prints the run's last report (verdicts, the agent's reply, JAMNIK's note, changed files, the trace path) and changes nothing.
+
+## Workspace trust
+
+`src/jamnik/trust.py`, [ADR 0015](adr/0015-workspace-trust.md), [SECURITY-MODEL.md](SECURITY-MODEL.md).
+
+1. A trust record belongs to an origin repository: a run's worktree maps to the main checkout through `git rev-parse --git-common-dir`. It stores the check commands found when trust was granted and a SHA-256 over every file under `.claude/` and `.codex/` and over `.mcp.json` (links by target path, never followed).
+2. Level `trusted` when the record exists, no check command was added, and the hash matches; `changed` when either differs; `untrusted` with no record.
+3. `trust.require(path, command)` raises `Untrusted` (message starting `workspace trust:`) unless the origin is `trusted`, the worktree's own agent configuration hashes the same as the trusted one, and `command`, when given, is a trusted check command.
+4. Called by `verify.run_command`, every agent turn (`agents._call`, which returns exit 126 without starting the CLI), `loop.start`, the CLI `verify`, `run --headless`, and `run --resume` (exit 3), and the Core `runs.start` and `runs.resume` (`-32001`). A run refused mid-way ends `failed` with failure kind `untrusted`.
+5. `jamnik trust` shows the surfaces and asks (default no); `--yes` grants, `--show` only shows, `--revoke` removes the record. Granting is refused for a repository owned by another user.
 
 ## Memory
 
@@ -112,15 +122,16 @@ The hook exits 0 on every error.
 
 `jamnik serve` speaks JSON-RPC 2.0 over stdio, one JSON object per line ([ADR 0011](adr/0011-desktop-shell-over-a-local-core-protocol.md)). It opens no network port.
 
-1. `initialize` returns `protocol` (now `1.0`), `core_version`, and the method names. A client refuses a major version it does not know. Adding a method or an optional parameter is a minor version; removing or changing one is a major version.
+1. `initialize` returns `protocol` (now `1.1`), `core_version`, and the method names. A client refuses a major version it does not know. Adding a method or an optional parameter is a minor version; removing or changing one is a major version.
 2. Methods and their parameter and result types are `runtime.METHODS`. `jamnik serve --schema` prints them as JSON Schema; `jamnik serve --typescript` prints `desktop/src/core/protocol.ts`, and `tests/test_runtime.py` fails when that file is stale.
 3. Errors: `-32700` not JSON, `-32600` not a request, `-32601` unknown method, `-32602` invalid parameters, `-32001` Core refused (the message says why), `-32603` an internal error. An internal error never stops the server.
 4. `runs.start` creates the run, starts `jamnik run --resume <id>` in its own process group, and returns `run_id` at once. A run outlives the server.
 5. While a run is watched, every change of phase, status, tokens, or closed state sends a `run.event` notification with the run. `interrupted` is true when the run is `running` but no live process drives it.
 6. `runs.cancel` sends SIGINT to the run's process group; the run keeps its last checkpoint and can be resumed. `runs.resume` starts a new child for an interrupted run only; a live, finished, or closed run is refused.
-7. A run whose agent call failed carries `failure`: `limit`, `auth`, `missing`, `timeout`, or `other`, with advice (`src/jamnik/failures.py`). The markers are matched in the CLI's error text; an unrecognized error is `other` and the note keeps the original text. A missing agent CLI fails the run instead of crashing its process.
+7. A run whose agent call failed carries `failure`: `limit`, `auth`, `missing`, `timeout`, `untrusted`, or `other`, with advice (`src/jamnik/failures.py`). The markers are matched in the CLI's error text; an unrecognized error is `other` and the note keeps the original text. A missing agent CLI fails the run instead of crashing its process.
 8. `runs.start` and `runs.resume` are refused while another run started by the same Core process is still working: one agent run at a time ([PROVIDER-COMPLIANCE](PROVIDER-COMPLIANCE.md), P-07).
 9. `runs.diff` returns the run's change against its base without touching the index, so it is safe during a run. It includes new files and leaves out secret-looking files and dependency or build directories, as staging does. Runs carry `intent` from their spec.
+10. `trust.show`, `trust.grant`, and `trust.revoke` take `repo` and return a `Trust` (level, surfaces, changes, owned). `Project.trust` carries the level. `runs.start` and `runs.resume` are refused until the repository is trusted.
 
 ## Model output
 

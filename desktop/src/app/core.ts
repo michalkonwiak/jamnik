@@ -17,6 +17,7 @@ export const keys = {
   projects: ["projects"] as const,
   doctor: (repo: string) => ["doctor", repo] as const,
   runs: (repo: string) => ["runs", repo] as const,
+  trust: (repo: string) => ["trust", repo] as const,
 };
 
 export function useCoreStatus(): CoreStatus | null {

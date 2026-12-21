@@ -35,7 +35,7 @@ Each verdict and state color has a `-soft` background for badges. The dark palet
 
 ## Components
 
-`Button` (primary, secondary, ghost, danger; optional shortcut hint), `Stamp` and `Dot` (by tone), `Eyebrow`, `Clause` (a titled part under a hairline), `Ledger` and `Line` (numbered clauses with the id in the margin), `Callout`, `Segmented`, `Switch`, `Kbd`, `Mono`, `Empty`, `Sygnet`. The command menu uses `cmdk` (MIT).
+`Button` (primary, secondary, ghost, danger; optional shortcut hint), `Stamp` and `Dot` (by tone), `Eyebrow`, `Clause` (a titled part under a hairline), `Ledger` and `Line` (numbered clauses with the id in the margin), `Callout`, `Segmented`, `Switch`, `Kbd`, `Mono`, `Empty`, `Sygnet`, `TrustReview` and `TrustStatus` (workspace trust: an amber card listing what the repository can run, with the Trust button, and a clause in the inspector with Revoke). The command menu uses `cmdk` (MIT).
 
 ## Layout
 

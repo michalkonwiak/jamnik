@@ -16,8 +16,15 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 - License gate and third-party notices (`scripts/third_party.py`), run in CI. The app bundle includes `THIRD-PARTY-NOTICES.md` and `LICENSE`.
 - Open-source project files: contributing guide, code of conduct, issue and pull request templates, security disclosure process, release workflow.
 
+- Workspace trust (`jamnik trust`, `trust.*` protocol methods, the desktop trust card): JAMNIK runs no check command and starts no agent in a repository the user has not trusted, or whose check commands or agent configuration changed since. Inside a run, only trusted check commands run, and a run stops if the agent writes agent configuration into its worktree (ADR 0015, `docs/SECURITY-MODEL.md`).
+- `providers.launch`: provider CLIs start only through it, and it refuses flags that bypass permissions, sandboxes, hook trust, or settings sources.
+- Claude Code agents get deny rules for edits to `.claude/`, `.codex/`, `.mcp.json`, and `.git/`.
+- `jamnik doctor` reports workspace trust.
+
 ### Changed
 
+- The Core protocol is version 1.1. Runs report the failure kind `untrusted`. The CLI exits 3 when workspace trust refuses.
+- JAMNIK's git commands run with git hooks, fsmonitor, external diff drivers, and textconv turned off.
 - Repository check commands run without provider credential variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CODEX_API_KEY`, and others).
 - The Core runs one agent run at a time; `runs.start` and `runs.resume` are refused while a run is working.
 - The local store is readable only by its owner (directory `0700`, database `0600`).

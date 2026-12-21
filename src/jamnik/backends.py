@@ -7,7 +7,6 @@ JAMNIK needs no API keys and no provider SDK.
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 import tempfile
 import time
@@ -15,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from jamnik.providers import agent_env
+from jamnik.providers import launch
 
 TIMEOUT_S = 300
 
@@ -86,21 +85,11 @@ class Backend(Protocol):
 
 
 def _run(cmd: list[str], stdin: str, cwd: str) -> str:
-    if not shutil.which(cmd[0]):
-        raise BackendError(f"`{cmd[0]}` is not on PATH")
-    try:
-        out = subprocess.run(
-            cmd,
-            input=stdin,
-            capture_output=True,
-            text=True,
-            cwd=cwd,
-            timeout=TIMEOUT_S,
-            env=agent_env(),
-            check=False,
-        )
-    except subprocess.TimeoutExpired as e:
-        raise BackendError(f"`{cmd[0]}` timed out after {TIMEOUT_S}s") from e
+    """A tool-free compile call in an empty temporary directory, so no repository is involved
+    and no workspace trust is needed."""
+    out = launch(cmd, stdin, cwd, TIMEOUT_S)
+    if out.returncode in (124, 127) and not out.stdout:
+        raise BackendError(out.stderr)
     if out.returncode != 0:
         reason = read_codex_turn(out.stdout, 0).error if cmd[0] == "codex" else None
         raise BackendError(f"`{cmd[0]}` exited {out.returncode}: {reason or _failure_reason(out)}")

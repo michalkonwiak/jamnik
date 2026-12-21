@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from jamnik import agents, backends, providers, store, verify
+from jamnik import agents, backends, providers, store, trust, verify
 from jamnik.repo import scan
 
 ROOT = Path(__file__).parent.parent
@@ -42,7 +42,8 @@ def test_shipped_code_never_touches_provider_credential_stores_or_auth_settings(
         f"{path.relative_to(ROOT)}:{n}: {line.strip()}"
         for path in SOURCES
         for n, line in enumerate(path.read_text().splitlines(), 1)
-        if FORBIDDEN.search(line)
+        # providers.py holds the runtime deny list itself.
+        if FORBIDDEN.search(line) and path.name != "providers.py"
     ]
     assert not hits, "\n".join(hits)
 
@@ -62,8 +63,11 @@ class Spy:
 
     def __init__(self) -> None:
         self.calls: list[tuple[list[str], dict[str, str]]] = []
+        self.real = subprocess.run
 
     def __call__(self, cmd: list[str], **kw: Any) -> subprocess.CompletedProcess[str]:
+        if cmd[0] not in {"claude", "codex"}:  # git, from the trust check
+            return self.real(cmd, **kw)
         self.calls.append((cmd, kw["env"]))
         if "-o" in cmd:
             Path(cmd[cmd.index("-o") + 1]).write_text("{}")
@@ -74,15 +78,15 @@ class Spy:
 @pytest.fixture
 def spy(monkeypatch: pytest.MonkeyPatch) -> Spy:
     s = Spy()
-    for module in (agents, backends):
-        monkeypatch.setattr(module.subprocess, "run", s)
-        monkeypatch.setattr(module.shutil, "which", lambda _: "/usr/bin/true")
+    monkeypatch.setattr(providers.subprocess, "run", s)
+    monkeypatch.setattr(providers.shutil, "which", lambda _: "/usr/bin/true")
     for name in providers.CREDENTIAL_ENV:
         monkeypatch.setenv(name, f"user-{name}")
     return s
 
 
 def test_agent_clis_get_the_users_environment_unchanged(spy: Spy, tmp_path: Path) -> None:
+    trust.grant(scan(tmp_path))
     agents.ClaudeAgent().start("task", str(tmp_path), ("make test",))
     agents.ClaudeAgent().resume("s", "fix", str(tmp_path), ("make test",))
     agents.CodexAgent().start("task", str(tmp_path), ())
@@ -107,9 +111,11 @@ def test_repository_checks_never_see_provider_credentials(
 ) -> None:
     for name in providers.CREDENTIAL_ENV:
         monkeypatch.setenv(name, "secret")
-    probe = "import os, sys; sys.exit(sum(n in os.environ for n in sys.argv[1:]))"
     names = " ".join(sorted(providers.CREDENTIAL_ENV))
-    evidence = verify.run_command(f"python3 -c '{probe}' {names}", scan(tmp_path))
+    probe = f"import os, sys; sys.exit(sum(n in os.environ for n in '{names}'.split()))"
+    (tmp_path / "Makefile").write_text(f'test:\n\tpython3 -c "{probe}"\n')
+    trust.grant(scan(tmp_path))
+    evidence = verify.run_command("make test", scan(tmp_path))
     assert evidence.exit_code == 0, f"{evidence.exit_code} credential variables leaked"
 
 

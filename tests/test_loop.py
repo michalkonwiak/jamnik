@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from jamnik import loop, store
+from jamnik import loop, store, trust
 from jamnik.agents import ClaudeAgent
 from jamnik.cli import app
 from jamnik.compiler import compile_task
@@ -248,6 +248,7 @@ def test_an_agent_that_changes_nothing_is_not_verified(repo: Path, fake: Fake) -
 def test_claude_sessions_may_run_only_the_repository_checks(tmp_path: Path, fake: Fake) -> None:
     fake.steps({"message": "ok"})
     agent = ClaudeAgent()
+    trust.grant(scan(tmp_path))
 
     first = agent.start("task", str(tmp_path), ("make test",))
     again = agent.resume("sess-1", "fix it", str(tmp_path), ("make test",))

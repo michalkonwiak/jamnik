@@ -33,6 +33,7 @@ Everything is in `$JAMNIK_HOME`, which defaults to `~/.local/state/jamnik`.
 | Evidence | `jamnik.db`, table `evidence` | Check results for each criterion |
 | Memory | `jamnik.db`, table `memory` | Facts you confirmed about a repository. Values that look like credentials are refused. |
 | Projects | `jamnik.db`, table `projects` | Paths of repositories you opened |
+| Workspace trust | `jamnik.db`, table `trust` | For each repository you trusted: its check commands, a hash of its agent configuration, and when you trusted it |
 | Worktrees | `worktrees/` | A git worktree per run, until you take or drop it |
 
 The desktop app also keeps two preferences in its web storage: the selected project and the theme.
@@ -52,7 +53,7 @@ The agent CLIs keep their own session files under `~/.claude` and `~/.codex`, un
 
 ## Repositories you add
 
-Adding a repository means you trust it. JAMNIK runs that repository's check commands, and a Claude Code run there also executes the hooks in its `.claude/settings.json`. Only add repositories you would run tests for yourself.
+JAMNIK runs nothing from a repository until you trust it (`jamnik trust`, or Trust in the app). Trusting a repository lets JAMNIK run its check commands, and lets a Claude Code run there execute the hooks in its `.claude/settings.json`. The trust prompt lists both first. Only trust repositories you would run tests for yourself. See [SECURITY-MODEL.md](SECURITY-MODEL.md).
 
 ## Deleting your data
 

@@ -1,63 +1,12 @@
 """The Core protocol (`jamnik serve`) as the desktop app sees it: JSON lines in, JSON lines out."""
 
-import io
-import json
-import time
-from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
-
-import pytest
 
 from jamnik import runtime
 from tests.agent_fakes import FIXED, Fake, cart, worktree_of
+from tests.protocol_client import Client
 
 PROTOCOL_TS = Path(__file__).parents[1] / "desktop" / "src" / "core" / "protocol.ts"
-
-
-class Client:
-    """Drives a Server in-process the way the desktop shell does over stdio."""
-
-    def __init__(self, poll: float = 0.05) -> None:
-        self.out = io.StringIO()
-        self.server = runtime.Server(self.out, poll=poll)
-        self.next_id = 0
-
-    def lines(self) -> list[dict[str, Any]]:
-        return [json.loads(line) for line in self.out.getvalue().splitlines()]
-
-    def send(self, raw: str) -> dict[str, Any]:
-        self.server.handle(raw)
-        return self.lines()[-1]
-
-    def reply(self, method: str, **params: Any) -> dict[str, Any]:
-        self.next_id += 1
-        request = {"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params}
-        self.server.handle(json.dumps(request))
-        return next(m for m in self.lines() if m.get("id") == self.next_id)
-
-    def call(self, method: str, **params: Any) -> Any:
-        reply = self.reply(method, **params)
-        assert "error" not in reply, reply
-        return reply["result"]
-
-    def events(self) -> list[dict[str, Any]]:
-        return [m["params"] for m in self.lines() if m.get("method") == "run.event"]
-
-    def wait(self, check: Any, timeout: float = 20.0) -> None:
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
-            if check():
-                return
-            time.sleep(0.05)
-        raise AssertionError(f"timed out; output so far:\n{self.out.getvalue()[-2000:]}")
-
-
-@pytest.fixture
-def client() -> Iterator[Client]:
-    c = Client()
-    yield c
-    c.server.close()
 
 
 def test_initialize_states_the_protocol_version(client: Client) -> None:
@@ -204,3 +153,13 @@ def test_the_typescript_contract_matches_the_core_models() -> None:
         "desktop/src/core/protocol.ts is stale: run `jamnik serve --typescript > "
         "desktop/src/core/protocol.ts`"
     )
+
+
+def test_the_desktop_shell_forwards_exactly_the_core_methods() -> None:
+    """The Rust shell's allow-list mirrors `runtime.METHODS`; a method missing there is
+    unreachable from the app, and an extra one would be forwarded to nothing."""
+    import re
+
+    shell = (PROTOCOL_TS.parents[2] / "src-tauri" / "src" / "lib.rs").read_text()
+    block = shell[shell.index("const METHODS") : shell.index("];", shell.index("const METHODS"))]
+    assert set(re.findall(r'"([a-z.]+)"', block)) == set(runtime.METHODS)

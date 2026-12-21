@@ -101,6 +101,7 @@ These facts come from the code. Other findings refer back to them.
 - Source: Codex [Non-interactive mode](https://developers.openai.com/codex/non-interactive-mode), verified 2026-12-21. "Do not set `OPENAI_API_KEY` or `CODEX_API_KEY` as a job-level environment variable in workflows that check out or run repository-controlled code."
 - What JAMNIK does: it runs the repository's check commands (tests, linters) without any variable in `providers.CREDENTIAL_ENV`. Those are the Anthropic, Claude Code, OpenAI, and Codex key and token variables (`providers.check_env`, used by `verify.run_command`).
 - Enforcement: `test_repository_checks_never_see_provider_credentials`. A mutation check confirmed that the test fails when the filter is removed: 7 variables leaked.
+- Also: check commands run only in repositories the user trusted, and only commands that were there at trust time (ADR 0015).
 - Residual risk: commands that the agent itself runs inside its session inherit the CLI's environment, because a CLI signed in with an API key needs it. A user who signs in through the CLI's own login flow keeps the credential in the CLI's store, not in the environment, so it never reaches repository code. The Privacy notice recommends that path.
 
 **P-07. Each run is bounded, and only one runs at a time.**
@@ -153,16 +154,18 @@ These facts come from the code. Other findings refer back to them.
   - Codex runs with `--sandbox workspace-write` and `approval_policy="never"`.
   - Claude Code runs with `--permission-mode acceptEdits`. Its tools are limited to Read, Edit, Write, Glob, Grep, and `Bash(<check command>:*)` for the repository's own check commands.
   - Neither CLI loads the user's own MCP servers, skills, or Codex config unless the user turns on `user_tools`.
-- Enforcement: the compliance test forbids `danger-full-access`, `--dangerously-*`, `bypassPermissions`, and `--yolo` in shipped code.
+- Enforcement: the compliance test forbids `danger-full-access`, `--dangerously-*`, `bypassPermissions`, and `--yolo` in shipped code. At run time, `providers.launch` refuses to start a CLI with any `--dangerously-*` flag, an unsafe sandbox or permission mode, `--trust`, `--profile`, settings overrides, or a `-c` key outside an allow-list (`tests/test_trust.py`).
 
 **P-12. Hooks defined in the repository run during Claude Code runs.**
 - Type: Security.
-- Status: Partial; residual risk.
+- Status: Mitigated by workspace trust (2026-12-21); residual risk remains.
 - Source: [Run Claude Code programmatically](https://code.claude.com/docs/en/headless), verified 2026-12-21: "If you omit `--bare`, `claude -p` runs the hooks in a project's `.claude/settings.json` and connects the MCP servers in its `.mcp.json`, even in a folder you've never trusted."
 - What JAMNIK does:
   - It passes `--strict-mcp-config`, so the repository's `.mcp.json` servers do not connect.
   - Hooks still run. `--bare` would stop them, but it would also drop the user's subscription sign-in (P-03).
-- Mitigation: JAMNIK runs agents only in repositories the user adds. Adding a repository therefore means trusting its `.claude/settings.json`, and the Privacy and Security documents say so.
+- Mitigation: workspace trust (ADR 0015). JAMNIK starts no agent in a repository the user has not trusted after seeing its hooks listed. A change to anything under `.claude/` or `.codex/` or to `.mcp.json` requires trust again, and an agent that writes there in its worktree fails its run before the next turn. Claude Code agents also get deny rules for edits to those paths.
+- Codex hooks (`.codex/hooks.json`) load only for projects Codex trusts, after the user reviews each hook ([Codex hooks](https://developers.openai.com/codex/hooks), verified 2026-12-21). JAMNIK never passes `--trust` or `--dangerously-bypass-hook-trust`.
+- Residual risk: a trusted hook runs with the user's permissions.
 - Watch item: the same page says `--bare` "will become the default for `-p` in a future release". That change would stop subscription sign-in for JAMNIK's Claude runs. ADR 0012 records the response: keep it opt-in if Claude Code allows it, or document API key sign-in.
 
 **P-13. JAMNIK's own MCP server.**

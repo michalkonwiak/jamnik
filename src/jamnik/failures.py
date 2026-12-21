@@ -7,6 +7,7 @@ anything unrecognized is `other` and keeps the original text.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from enum import StrEnum
 
 from jamnik.ir import Model
@@ -17,6 +18,7 @@ class FailureKind(StrEnum):
     AUTH = "auth"
     MISSING = "missing"
     TIMEOUT = "timeout"
+    UNTRUSTED = "untrusted"
     OTHER = "other"
 
 
@@ -45,31 +47,61 @@ _AUTH = (
 
 
 def rate_limited(text: str) -> bool:
-    flat = text.lower().replace(" ", "")
-    return any(m in flat for m in _LIMIT)
+    return any(m in _flat(text) for m in _LIMIT)
+
+
+def _login(agent: str) -> str:
+    return "claude, then /login" if agent == "claude" else "codex login"
+
+
+# (matches the error text, kind, advice for the agent). The first rule that matches wins.
+_RULES: list[tuple[Callable[[str], bool], FailureKind, Callable[[str], str]]] = [
+    (
+        lambda e: e.startswith("workspace trust:") and "differs from the trusted one" in e,
+        FailureKind.UNTRUSTED,
+        lambda _: (
+            "The agent wrote agent configuration (hooks, MCP servers, or permissions) "
+            "into its worktree. JAMNIK stopped before anything loaded it. Read the diff, then "
+            "drop this run."
+        ),
+    ),
+    (
+        lambda e: e.startswith("workspace trust:"),
+        FailureKind.UNTRUSTED,
+        lambda _: (
+            "JAMNIK runs nothing in a repository you have not trusted, or whose checks "
+            "or agent configuration changed. Review it and trust it, then retry."
+        ),
+    ),
+    (
+        rate_limited,
+        FailureKind.LIMIT,
+        lambda a: f"{a} reached its usage limit. Retry once the limit resets.",
+    ),
+    (
+        lambda e: any(m in _flat(e) for m in _AUTH),
+        FailureKind.AUTH,
+        lambda a: f"{a} is not signed in. Run `{_login(a)}` in a terminal, then retry.",
+    ),
+    (
+        lambda e: "isnotonpath" in _flat(e),
+        FailureKind.MISSING,
+        lambda a: f"The {a} CLI was not found. Install it and sign in, then retry.",
+    ),
+    (
+        lambda e: "timedout" in _flat(e),
+        FailureKind.TIMEOUT,
+        lambda _: "The agent turn hit the time limit. Retry with a smaller task.",
+    ),
+]
+
+
+def _flat(text: str) -> str:
+    return text.lower().replace(" ", "")
 
 
 def classify(error: str, agent: str) -> Failure:
-    flat = error.lower().replace(" ", "")
-    if rate_limited(error):
-        return Failure(
-            kind=FailureKind.LIMIT,
-            advice=f"{agent} reached its usage limit. Retry once the limit resets.",
-        )
-    if any(m in flat for m in _AUTH):
-        login = "claude, then /login" if agent == "claude" else "codex login"
-        return Failure(
-            kind=FailureKind.AUTH,
-            advice=f"{agent} is not signed in. Run `{login}` in a terminal, then retry.",
-        )
-    if "isnotonpath" in flat:
-        return Failure(
-            kind=FailureKind.MISSING,
-            advice=f"The {agent} CLI was not found. Install it and sign in, then retry.",
-        )
-    if "timedout" in flat:
-        return Failure(
-            kind=FailureKind.TIMEOUT,
-            advice="The agent turn hit the time limit. Retry with a smaller task.",
-        )
+    for matches, kind, advice in _RULES:
+        if matches(error):
+            return Failure(kind=kind, advice=advice(agent))
     return Failure(kind=FailureKind.OTHER, advice=f"{agent} stopped with an error; see the note.")

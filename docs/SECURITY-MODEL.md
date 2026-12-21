@@ -1,0 +1,144 @@
+# Security model
+
+This document describes the security boundaries JAMNIK enforces in code, the risks it analysed, and the risks that remain. The short form for users is in [SECURITY.md](../SECURITY.md). The decision record is [ADR 0015](adr/0015-workspace-trust.md).
+
+Status: describes the code on `main` as of 2026-12-21. Each boundary names the test that checks it. Statements about provider CLIs cite their documentation, checked on 2026-12-21 (the `developers.openai.com/codex` pages now redirect to `learn.chatgpt.com`); they can change with a CLI release. Checked locally against Codex CLI 0.177.4.
+
+## Assets and attackers
+
+Assets:
+
+- the user's machine and account, which run every command JAMNIK starts;
+- provider credentials (API keys, CLI sign-ins);
+- secrets in the repository and in the environment;
+- the user's working tree, which changes only when the user takes a run.
+
+Attackers considered:
+
+1. **A hostile repository.** The user clones a repository and opens it in JAMNIK. Its build files, agent configuration, and documents are written by someone else.
+2. **A manipulated agent.** Text in the repository (prompt injection) or a model error makes the agent write files that the next step will execute.
+3. **A changed repository.** A repository the user trusted gains a new check command or new agent configuration, for example after `git pull`.
+
+Out of scope: an attacker who already runs code as the user, a compromised provider CLI, and a compromised model provider.
+
+## Operations and what they execute
+
+| Operation | Runs repository code | Needs trust |
+| --- | --- | --- |
+| Scan, search, compile (offline or with a model) | No. The compile call has no tools and runs in an empty directory. | No |
+| `jamnik doctor`, `jamnik trust --show`, `trust.show` | No | No |
+| `jamnik verify`, MCP `verify` | Yes: the repository's check commands | Yes |
+| Headless run (`jamnik run --headless`, `runs.start`), resume | Yes: agent sessions, then the check commands | Yes |
+| Interactive `jamnik run` | The agent CLI opens in your terminal and applies its own trust prompt | No (the CLI decides) |
+| `jamnik runs take` | No. Applies a diff with git hooks and filters off. | No |
+
+## Workspace trust
+
+JAMNIK keeps a trust record per repository (the origin repository of a worktree). The record holds:
+
+- the check commands found when the user trusted the repository;
+- a SHA-256 hash over every file under `.claude/` and `.codex/`, and over `.mcp.json` (`trust.AGENT_CONFIG`). Symbolic links count by their target path and are never followed. Whole directories count, so a file type a CLI adds in a later release is covered without a JAMNIK change.
+
+`trust.require` runs before each operation in the table that needs trust. It refuses with a message that starts `workspace trust:` when:
+
+1. the repository has no trust record;
+2. a check command was added, or an agent configuration file changed, since trust was granted (level `changed`);
+3. the command to run is not one of the trusted check commands;
+4. the agent configuration in a run's worktree differs from the trusted configuration of its origin repository.
+
+Rules 3 and 4 hold even inside a run. The agent edits files in its worktree; if it adds a `check:` target or plants a hook, JAMNIK refuses to run it and fails the run with the `untrusted` failure kind.
+
+Where it is enforced:
+
+| Call site | Behaviour on refusal |
+| --- | --- |
+| `verify.run_command` | Raises before any process starts |
+| `agents._call` (every agent turn) | Returns exit 126 with the message; the agent CLI never starts |
+| `loop.start`, `loop._step` | Refuses to start; a running run ends `failed` with the message |
+| Core `runs.start`, `runs.resume` | JSON-RPC error `-32001` (refused) |
+| CLI `verify`, `run --headless`, `run --resume` | Exit code 3 |
+
+Granting trust:
+
+- `jamnik trust` lists what the repository can run, grouped into what a JAMNIK run executes or loads and what is present but not loaded, then asks. The default answer is no. `--yes` skips the prompt.
+- The desktop app shows the same list in the inspector and in a failed run, with a Trust button.
+- Trust is refused for a repository owned by another user.
+- `jamnik trust --revoke` and the desktop app's Revoke button remove the record.
+
+Tests: `tests/test_trust.py`. Mutation checks on 2026-12-21, each run against the test file: removing the check in `verify.run_command` failed 3 tests; removing the worktree configuration check failed 1; removing the git hardening failed 1; removing the argument check failed 9; hashing only top-level files instead of whole directories failed 6; allowing other `--dangerously-*` flags failed 1.
+
+## Risk analysis
+
+### Hooks
+
+Claude Code runs the hooks in a project's `.claude/settings.json` during `claude -p`, "even in a folder you've never trusted", unless `--bare` is passed ([Run Claude Code programmatically](https://code.claude.com/docs/en/headless)). `--bare` also turns off subscription sign-in, so JAMNIK does not pass it (ADR 0012).
+
+Controls:
+
+- Hooks are agent configuration, so they are covered by the trust hash. A hook added after trust makes the repository `changed`.
+- An agent cannot add a hook for its next turn: rule 4 compares the worktree's configuration with the trusted one before every agent turn.
+- Claude Code gets `--disallowedTools` rules that deny edits to the agent configuration files, `.claude/**`, `.codex/**`, and `.git/**` (`agents.PROTECTED_EDITS`). Rule 4 is the backstop if a tool writes there anyway.
+- Git hooks never run from JAMNIK's own git calls: every call passes `-c core.hooksPath=/dev/null` (`repo.GIT`). `tests/test_trust.py` first proves the planted `post-checkout` hook fires under plain git, then that JAMNIK's calls do not fire it.
+
+Codex also has hooks: `.codex/hooks.json` and `[hooks]` tables in `.codex/config.toml`. Codex loads project-level hooks only for projects it trusts, and it asks the user to review each non-managed hook by its hash before it runs ([Codex hooks](https://developers.openai.com/codex/hooks)). JAMNIK never passes `--trust`, and `providers.check_argv` refuses every flag that starts with `--dangerously`, including `--dangerously-bypass-hook-trust`.
+
+Residual risk: a trusted Claude Code hook runs with the user's permissions during Claude Code runs. Trusting a repository means trusting its hooks; the trust prompt lists each hook command.
+
+### MCP servers
+
+- Claude Code runs with `--strict-mcp-config` and `--disable-slash-commands`, so a project's `.mcp.json` is not connected.
+- Codex loads a project's `.codex/` layers (config, MCP servers, hooks, rules) only for projects Codex itself trusts ([Codex advanced configuration](https://developers.openai.com/codex/config-advanced), [Codex MCP](https://developers.openai.com/codex/mcp)). JAMNIK never passes `--trust`, and a run's worktree is a new path under `$JAMNIK_HOME/worktrees`. Whether Codex inherits trust from the origin repository for a git worktree is not stated in the documentation, so JAMNIK does not rely on it: the trust hash and rule 4 cover `.codex/` either way.
+- `.mcp.json` and `.codex/config.toml` are still in the trust hash, and the trust prompt lists them as present but not loaded. A change to them makes the repository `changed`. This is conservative: the files are not loaded today, but a CLI upgrade could change that.
+- With `--user-tools`, the agent gets the user's own MCP servers and Codex config. Those are the user's configuration, not the repository's.
+
+### Project configuration
+
+| File | Read by | Control |
+| --- | --- | --- |
+| `.claude/settings.json`, `.claude/settings.local.json` | Claude Code: hooks, permissions, environment | Trust hash, rule 4, deny rules |
+| `.claude/agents/`, `.claude/skills/`, `.claude/commands/` | Claude Code: subagents, skills, commands | Trust hash, rule 4, deny rules; JAMNIK passes `--disable-slash-commands` |
+| `.mcp.json` | Claude Code | `--strict-mcp-config`, trust hash |
+| `.codex/config.toml`, `.codex/hooks.json`, `.codex/rules/` | Codex, for projects Codex trusts | JAMNIK never asks Codex to trust a folder; trust hash, rule 4 |
+| `AGENTS.md`, `CLAUDE.md` | Agents and the compiler, as instructions | Listed in the trust prompt; treated as data in the compile prompt (see SECURITY.md) |
+| `Makefile`, `justfile`, `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod` | JAMNIK, to find check commands | Only trusted commands run |
+| `.git/config`, `.gitattributes` | git | Hooks, fsmonitor, external diff, and textconv are off in JAMNIK's git calls |
+
+Provider CLI arguments are checked before every launch (`providers.check_argv`). JAMNIK refuses to start a CLI with flags that skip permissions, hook trust, or the sandbox (any `--dangerously-*` flag), replace settings sources, trust a folder, or select a profile, and it allows only a fixed set of `-c` keys. Agents and model backends start provider processes only through `providers.launch`.
+
+### Environment inheritance
+
+| Child process | Environment |
+| --- | --- |
+| Agent CLI (`claude`, `codex`) | The user's environment plus `JAMNIK_INNER=1` (`providers.agent_env`). The CLI needs it to authenticate. |
+| Commands the agent runs | Whatever the CLI passes. With an API key in the environment, the agent's own commands can read it. |
+| Check commands run by JAMNIK | The user's environment without provider credential variables (`providers.check_env`, `providers.CREDENTIAL_ENV`) |
+| JAMNIK's git calls | The user's environment, with hooks, fsmonitor, external diff, and textconv off |
+
+Analysis:
+
+- Provider keys are kept out of repository checks; `tests/test_provider_compliance.py` runs a real check that prints its environment and fails if a credential variable reaches it.
+- Other secrets in the environment (cloud credentials, `GITHUB_TOKEN`) do reach check commands. JAMNIK cannot tell which of them a build needs. Recommendation: start JAMNIK from an environment without unrelated secrets.
+- Variables that change how interpreters load code (`NODE_OPTIONS`, `PYTHONPATH`, `LD_PRELOAD`, `DYLD_*`) come from the user's own environment, not from the repository. JAMNIK passes them on unchanged; it does not add any.
+- `.envrc` (direnv) is a shell hook. JAMNIK starts processes without a shell, so a repository's `.envrc` is never loaded by JAMNIK. JAMNIK also never reads it (it is on the secret list).
+- Recommendation for users: sign in through the CLI's own login flow rather than an API key variable. The credential then stays in the CLI's store and does not reach commands the agent runs ([PRIVACY.md](PRIVACY.md)).
+
+### Verification runs code the agent wrote
+
+Inside a run, JAMNIK runs the trusted check commands in the run's worktree. The command is trusted, but the code it executes (tests, build scripts) may have been changed by the agent. That code runs with the user's permissions and outside the agent CLI's sandbox, without provider credential variables.
+
+This is the largest remaining risk. Possible future controls, not implemented: running checks inside the same OS sandbox the Codex CLI uses, or a macOS sandbox profile with no network and writes limited to the worktree. Until then, review the trust prompt and use JAMNIK on repositories you would build by hand.
+
+### Git local configuration
+
+`.git/config` is not part of a clone, so a hostile repository cannot set it remotely. A malicious `.gitattributes` can name a filter or diff driver, but the driver must be defined in git configuration. JAMNIK's git calls also pass `--no-ext-diff --no-textconv` for diffs. Clean and smudge filters already defined in the user's global git configuration still run on checkout, as they do for any git command the user runs.
+
+## Static tests and runtime enforcement
+
+The static scans in `tests/test_provider_compliance.py` (forbidden strings in shipped code) stay, but each boundary above is also checked by running the code:
+
+- a real check command, a real git hook, and a real fsmonitor that would leave a marker file;
+- the fake agent CLI writing configuration into its worktree, then the run failing before the next turn;
+- the provider launcher refusing arguments, with the process never started;
+- the Core protocol refusing `runs.start` until `trust.grant`.
+
+Tests run against fake agent CLIs. They prove what JAMNIK does with its own processes. They do not prove how a given version of Claude Code or Codex behaves; those statements rest on the providers' documentation, cited above.

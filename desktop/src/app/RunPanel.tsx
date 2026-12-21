@@ -17,6 +17,7 @@ import { keys, useRuns } from "./core";
 import { DiffView } from "./DiffView";
 import { Workspace } from "./layout";
 import { Ledger, Line } from "./SpecView";
+import { TrustReview } from "./TrustPanel";
 
 interface Props {
   project: Project;
@@ -144,6 +145,7 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted }:
           busy={act.isPending}
         />
       )}
+      {run.failure?.kind === "untrusted" && <TrustReview root={run.repo} />}
       {run.interrupted && !run.closed && (
         <Callout title="Interrupted">
           No process is driving this run. Resume continues from the last checkpoint ({run.phase});
@@ -294,6 +296,7 @@ const FAILURE_TITLE: Record<Failure["kind"], string> = {
   auth: "The agent CLI is not signed in",
   missing: "The agent CLI was not found",
   timeout: "The agent ran out of time",
+  untrusted: "The repository is not trusted for this run",
   other: "The agent stopped with an error",
 };
 

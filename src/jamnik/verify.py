@@ -15,7 +15,7 @@ import time
 from collections.abc import Callable
 from enum import StrEnum
 
-from jamnik import policy
+from jamnik import policy, trust
 from jamnik.compiler import is_known_command
 from jamnik.ir import AddTest, Model, Observe, RunCommand, StayIn, TaskSpec
 from jamnik.providers import check_env
@@ -84,6 +84,10 @@ def diff_sha256(repo: Repo, changed: tuple[str, ...]) -> str:
 
 
 def run_command(command: str, repo: Repo, timeout: int = TIMEOUT_S) -> Evidence:
+    """Run one of the repository's check commands. Only a command trusted for the repository
+    (or, in a run's worktree, for the repository the run came from) runs: `trust.require`
+    raises `trust.Untrusted` otherwise, before anything executes."""
+    trust.require(repo.root, command)
     start = time.monotonic()
     try:
         out = subprocess.run(

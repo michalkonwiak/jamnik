@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
-from jamnik import loop, store
+from jamnik import loop, store, trust
 from jamnik.repo import Repo
 
 
@@ -124,6 +124,20 @@ def checks(repo: Repo) -> list[Finding]:
                 f"install the {cli} CLI and sign in",
             )
         )
+
+    workspace = trust.status(repo)
+    found.append(
+        Finding("workspace trust", Level.OK, "trusted: checks and agent runs may execute here")
+        if workspace.level is trust.TrustLevel.TRUSTED
+        else Finding(
+            "workspace trust",
+            Level.WARN,
+            "; ".join(workspace.changes)
+            if workspace.changes
+            else "not trusted: JAMNIK compiles here but runs no check and no agent",
+            "jamnik trust   (shows what it allows, then asks)",
+        )
+    )
 
     commands = {
         r: c.command for r in ("test", "lint", "typecheck", "check") if (c := repo.command(r))

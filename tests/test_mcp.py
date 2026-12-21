@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from jamnik import memory
+from jamnik import memory, trust
 from jamnik.mcp_server import server
 from jamnik.repo import scan
 
@@ -44,6 +44,7 @@ def test_remember_refuses_credentials(shop: Path) -> None:
 
 def test_compile_then_verify_through_mcp(shop_git: Path) -> None:
     (shop_git / "Makefile").write_text("test:\n\ttrue\nlint:\n\tfalse\n")
+    trust.grant(scan(shop_git))  # new check commands need trust
 
     compiled = call(
         "compile", request="fix the discount rounding in apply_discount", repo=str(shop_git)

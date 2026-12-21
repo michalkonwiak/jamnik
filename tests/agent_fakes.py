@@ -11,7 +11,8 @@ from typing import Any
 
 import pytest
 
-from jamnik import loop, store
+from jamnik import loop, store, trust
+from jamnik.repo import scan
 
 # `make test` passes once cart.py says "fixed"; lint and typecheck always pass.
 MAKEFILE = "test:\n\tgrep -q fixed src/shop/cart.py\nlint:\n\ttrue\ntypecheck:\n\ttrue\n"
@@ -36,6 +37,7 @@ if step.get("fail"):
     sys.stderr.write(step["fail"])
     sys.exit(1)
 for path, text in step.get("write", {{}}).items():
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text(text)
 if "-o" in args:
     Path(args[args.index("-o") + 1]).write_text(json.dumps(step["output"]))
@@ -66,6 +68,7 @@ def repo(shop_git: Path) -> Path:
         cwd=shop_git,
         check=True,
     )
+    trust.grant(scan(shop_git))  # the Makefile added check commands
     return shop_git
 
 

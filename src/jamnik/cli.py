@@ -14,7 +14,7 @@ import typer
 from rich.console import Console
 from rich.prompt import Confirm, Prompt
 
-from jamnik import core_version, doctor, loop, memory, store
+from jamnik import core_version, doctor, loop, memory, store, trust
 from jamnik.agents import make_agent
 from jamnik.backends import Backend, BackendError, make_backend
 from jamnik.compiler import Compiled, compile_task
@@ -192,6 +192,8 @@ def run(
     if agent not in loop.TARGETS:
         raise typer.BadParameter(f"agent must be one of {', '.join(loop.TARGETS)}")
     repo = scan(repo_root)
+    if headless or resume is not None:
+        _require_trust(repo)
     if resume is not None:
         _resume_headless(repo, resume, review)
         return
@@ -395,14 +397,20 @@ def verify_cmd(
 ) -> None:
     """Check the working tree against a compiled spec and record the evidence.
 
-    Exit code: 0 when nothing is refuted, 1 when a check is refuted, 2 when there is no spec.
+    Exit code: 0 when nothing is refuted, 1 when a check is refuted, 2 when there is no spec,
+    3 when the repository is not trusted (`jamnik trust`).
     """
     repo = scan(repo_root)
     target = store.target(repo.root, compile_id)
     if target is None:
         err.print("[red]No compiled spec for this repository.[/red] Run `jamnik compile` first.")
         raise typer.Exit(2)
-    bundle = verify(target.spec, target.id, repo, timeout)
+    _require_trust(repo)
+    try:
+        bundle = verify(target.spec, target.id, repo, timeout)
+    except trust.Untrusted as e:
+        err.print(f"[red]{e}[/red]")
+        raise typer.Exit(3) from e
     store.save_evidence(repo.root, target.id, bundle.refuted, bundle.model_dump_json())
     if as_json:
         print(bundle.model_dump_json(indent=2))
@@ -560,6 +568,76 @@ def serve(
         sys.stdout.write(runtime.typescript())
         return
     runtime.Server(sys.stdout).serve(sys.stdin)
+
+
+def _require_trust(repo: Repo) -> None:
+    try:
+        trust.require(repo.root)
+    except trust.Untrusted as e:
+        err.print(f"[red]{e}[/red]")
+        raise typer.Exit(3) from e
+
+
+SURFACE_LABEL = {
+    trust.SurfaceKind.CHECK: "check command",
+    trust.SurfaceKind.CLAUDE_HOOK: "Claude Code hook",
+    trust.SurfaceKind.CLAUDE_PERMISSIONS: "Claude Code permissions",
+    trust.SurfaceKind.MCP_SERVER: "MCP server",
+    trust.SurfaceKind.CLAUDE_FILES: "Claude Code project files",
+    trust.SurfaceKind.CODEX_CONFIG: "Codex project config",
+    trust.SurfaceKind.INSTRUCTIONS: "agent instructions",
+}
+
+
+@app.command("trust")
+def trust_cmd(
+    repo_root: RepoOpt = Path("."),
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Trust without asking")] = False,
+    show: Annotated[bool, typer.Option("--show", help="Only show what trust would allow")] = False,
+    revoke: Annotated[bool, typer.Option("--revoke", help="Stop trusting this repository")] = False,
+) -> None:
+    """Review what JAMNIK would run in this repository, then trust it.
+
+    JAMNIK runs a repository's check commands and starts agents in it only when it is trusted.
+    Trust covers the check commands and agent configuration as they are now; a new check
+    command or a changed agent configuration needs trust again.
+    """
+    repo = scan(repo_root)
+    if revoke:
+        trust.revoke(repo)
+        err.print(f"{repo.root} is no longer trusted.")
+        return
+    t = trust.status(repo)
+    err.print(f"[bold]{t.root}[/bold]: {t.level}")
+    runs = [s for s in t.surfaces if s.runs]
+    idle = [s for s in t.surfaces if not s.runs]
+    if runs:
+        err.print("Runs or steers the agent during JAMNIK checks and runs:")
+        for s in runs:
+            err.print(
+                f"  {SURFACE_LABEL[s.kind]:24} {s.detail}  [dim]{s.source}[/dim]", soft_wrap=True
+            )
+    if idle:
+        err.print("Present, but JAMNIK runs do not load it:")
+        for s in idle:
+            err.print(
+                f"  {SURFACE_LABEL[s.kind]:24} {s.detail}  [dim]{s.source}[/dim]", soft_wrap=True
+            )
+    for change in t.changes:
+        err.print(f"[yellow]changed:[/yellow] {change}")
+    if show or (t.level is trust.TrustLevel.TRUSTED):
+        return
+    if not t.owned:
+        err.print("[red]This repository belongs to another user; JAMNIK will not trust it.[/red]")
+        raise typer.Exit(3)
+    if not yes:
+        if not sys.stdin.isatty():
+            err.print("Pass --yes to trust it without a prompt.")
+            raise typer.Exit(3)
+        if not Confirm.ask("Trust this repository?", console=err, default=False):
+            raise typer.Exit(1)
+    trust.grant(repo)
+    err.print("Trusted.")
 
 
 HOOK_COMMAND = "hook"
