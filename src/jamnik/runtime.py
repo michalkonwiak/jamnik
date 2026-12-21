@@ -82,6 +82,10 @@ class RunParams(RepoParams):
     run_id: int
 
 
+class ResumeParams(RunParams):
+    review: bool = True
+
+
 class MemoryParams(RepoParams):
     memory_id: int
 
@@ -152,6 +156,7 @@ METHODS: dict[str, tuple[type[BaseModel], Any]] = {
     "runs.list": (RepoParams, list[RunView]),
     "runs.show": (RunParams, RunView),
     "runs.cancel": (RunParams, Ok),
+    "runs.resume": (ResumeParams, RunView),
     "runs.take": (RunParams, TakeResult),
     "runs.drop": (RunParams, RunView),
     "memory.list": (RepoParams, list[memory.Memory]),
@@ -398,6 +403,15 @@ class Server:
         except ProcessLookupError as e:
             raise RpcError(REFUSED, f"run #{state.id} already stopped") from e
         return Ok()
+
+    def runs_resume(self, p: ResumeParams) -> RunView:
+        """Continue an interrupted run from its last checkpoint, in a new child process."""
+        state = self._load(p)
+        if not self._view(state).interrupted:
+            now = "still running" if state.status is loop.Status.RUNNING else state.status.value
+            raise RpcError(REFUSED, f"run #{state.id} is {now}; only an interrupted run resumes")
+        self._spawn(state, p.review)
+        return self._view(state)
 
     def runs_take(self, p: RunParams) -> TakeResult:
         try:

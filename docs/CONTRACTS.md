@@ -117,7 +117,7 @@ The hook exits 0 on every error.
 3. Errors: `-32700` not JSON, `-32600` not a request, `-32601` unknown method, `-32602` invalid parameters, `-32001` Core refused (the message says why), `-32603` an internal error. An internal error never stops the server.
 4. `runs.start` creates the run, starts `jamnik run --resume <id>` in its own process group, and returns `run_id` at once. A run outlives the server.
 5. While a run is watched, every change of phase, status, tokens, or closed state sends a `run.event` notification with the run. `interrupted` is true when the run is `running` but no live process drives it.
-6. `runs.cancel` sends SIGINT to the run's process group; the run keeps its last checkpoint and can be resumed.
+6. `runs.cancel` sends SIGINT to the run's process group; the run keeps its last checkpoint and can be resumed. `runs.resume` starts a new child for an interrupted run only; a live, finished, or closed run is refused.
 
 ## Model output
 

@@ -30,11 +30,14 @@ class Client:
         self.server.handle(raw)
         return self.lines()[-1]
 
-    def call(self, method: str, **params: Any) -> Any:
+    def reply(self, method: str, **params: Any) -> dict[str, Any]:
         self.next_id += 1
         request = {"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params}
         self.server.handle(json.dumps(request))
-        reply = next(m for m in self.lines() if m.get("id") == self.next_id)
+        return next(m for m in self.lines() if m.get("id") == self.next_id)
+
+    def call(self, method: str, **params: Any) -> Any:
+        reply = self.reply(method, **params)
         assert "error" not in reply, reply
         return reply["result"]
 
@@ -111,15 +114,16 @@ def test_a_started_run_streams_its_phases_until_it_is_verified(
     assert [r["id"] for r in client.call("runs.list", repo=str(repo))] == [run_id]
 
 
-def test_cancelling_a_run_keeps_its_checkpoint_for_resume(
+def test_a_cancelled_run_resumes_from_its_checkpoint(
     client: Client, repo: Path, fake: Fake
 ) -> None:
-    fake.steps({"sleep": 30, "write": {cart(worktree_of(repo)): FIXED}})
+    fixed = {"write": {cart(worktree_of(repo)): FIXED}}
+    fake.steps({"sleep": 30, **fixed}, fixed)
     compiled = client.call("compile", repo=str(repo), request="napraw rabat")
     run_id = client.call(
         "runs.start", repo=str(repo), compile_id=compiled["compile_id"], agent="codex"
     )["run_id"]
-    client.wait(lambda: any(e["run"]["phase"] == "execute" for e in client.events()))
+    client.wait(fake.log.exists)  # the agent is mid-turn
 
     client.call("runs.cancel", repo=str(repo), run_id=run_id)
 
@@ -127,6 +131,16 @@ def test_cancelling_a_run_keeps_its_checkpoint_for_resume(
     shown = client.call("runs.show", repo=str(repo), run_id=run_id)
     assert shown["status"] == "running"
     assert shown["phase"] == "execute"
+
+    resumed = client.call("runs.resume", repo=str(repo), run_id=run_id, review=False)
+
+    assert not resumed["interrupted"]
+    client.wait(
+        lambda: client.call("runs.show", repo=str(repo), run_id=run_id)["status"] != "running"
+    )
+    assert client.call("runs.show", repo=str(repo), run_id=run_id)["status"] == "verified"
+    refused = client.reply("runs.resume", repo=str(repo), run_id=run_id)
+    assert refused["error"]["code"] == -32001
 
 
 def test_the_typescript_contract_matches_the_core_models() -> None:

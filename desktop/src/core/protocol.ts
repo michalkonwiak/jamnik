@@ -176,6 +176,13 @@ export interface Requirement {
   origin: Stated | FromRepo | Answered;
 }
 
+export interface ResumeParams {
+  /** A path inside the repository */
+  repo: string;
+  run_id: number;
+  review?: boolean;
+}
+
 export interface Review {
   approve: boolean;
   findings: ReviewFinding[];
@@ -306,6 +313,7 @@ export interface Methods {
   "runs.list": { params: RepoParams; result: RunView[] };
   "runs.show": { params: RunParams; result: RunView };
   "runs.cancel": { params: RunParams; result: Ok };
+  "runs.resume": { params: ResumeParams; result: RunView };
   "runs.take": { params: RunParams; result: TakeResult };
   "runs.drop": { params: RunParams; result: RunView };
   "memory.list": { params: RepoParams; result: Memory[] };
