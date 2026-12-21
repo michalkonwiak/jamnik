@@ -1,0 +1,133 @@
+{
+  "backend": "codex",
+  "model": "gpt-6.2-sol",
+  "planned": 12,
+  "cases": [
+    {
+      "id": "password-rules",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "rendered_matches": [],
+      "grounding_diagnostics": [],
+      "usage": {
+        "seconds": 16.214308125010575,
+        "cost_usd": null,
+        "input_tokens": 19080,
+        "output_tokens": 614
+      }
+    },
+    {
+      "id": "free-shipping-no-threshold",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [
+        "Qualifying orders have zero shipping cost, and other orders retain their existing shipping calculation. {\"kind\":\"test\",\"description\":\"Add a test through the existing shipping calculation entry point for orders below, exactly at, and above the confirmed cutoff. Assert zero shipping for qualifying orders and the existing shipping charge for all other cases.\"}"
+      ],
+      "rendered_matches": [],
+      "grounding_diagnostics": [],
+      "usage": {
+        "seconds": 15.656906333999359,
+        "cost_usd": null,
+        "input_tokens": 19080,
+        "output_tokens": 611
+      }
+    },
+    {
+      "id": "order-email",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "rendered_matches": [],
+      "grounding_diagnostics": [],
+      "usage": {
+        "seconds": 15.94209504200262,
+        "cost_usd": null,
+        "input_tokens": 19080,
+        "output_tokens": 588
+      }
+    },
+    {
+      "id": "loyalty-discount",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "rendered_matches": [],
+      "grounding_diagnostics": [],
+      "usage": {
+        "seconds": 15.575370958991698,
+        "cost_usd": null,
+        "input_tokens": 19082,
+        "output_tokens": 601
+      }
+    },
+    {
+      "id": "export-format",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "rendered_matches": [],
+      "grounding_diagnostics": [],
+      "usage": {
+        "seconds": 15.668178666004678,
+        "cost_usd": null,
+        "input_tokens": 19070,
+        "output_tokens": 596
+      }
+    },
+    {
+      "id": "login-throttle",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "rendered_matches": [],
+      "grounding_diagnostics": [],
+      "usage": {
+        "seconds": 15.817309624995687,
+        "cost_usd": null,
+        "input_tokens": 19076,
+        "output_tokens": 628
+      }
+    },
+    {
+      "id": "user-roles",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "rendered_matches": [],
+      "grounding_diagnostics": [],
+      "usage": {
+        "seconds": 17.43656720800209,
+        "cost_usd": null,
+        "input_tokens": 19078,
+        "output_tokens": 687
+      }
+    },
+    {
+      "id": "vat-rate",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "rendered_matches": [],
+      "grounding_diagnostics": [],
+      "usage": {
+        "seconds": 19.453946624998935,
+        "cost_usd": null,
+        "input_tokens": 19078,
+        "output_tokens": 789
+      }
+    },
+    {
+      "id": "currencies",
+      "error": "`codex` exited 1: You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 21st, 2026 1:57 AM."
+    }
+  ]
+}

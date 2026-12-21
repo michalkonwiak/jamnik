@@ -1,0 +1,284 @@
+{
+  "backend": "codex",
+  "model": "gpt-6.2-sol",
+  "planned": 12,
+  "cases": [
+    {
+      "id": "password-rules",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "rendered_matches": [],
+      "grounding_diagnostics": [
+        {
+          "code": "J002",
+          "severity": "warning",
+          "message": "Dropped constraint citing unknown fact F5 (AGENTS.md): Public functions in src/shop need a test in tests/."
+        }
+      ],
+      "usage": {
+        "seconds": 14.607068750003236,
+        "cost_usd": null,
+        "input_tokens": 19078,
+        "output_tokens": 527
+      }
+    },
+    {
+      "id": "free-shipping-no-threshold",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [
+        "The normal shipping calculation returns zero at and above the qualifying minimum and preserves the existing charge just below it. {\"kind\":\"test\",\"description\":\"Add cases just below, exactly at, and just above the confirmed minimum. Assert the existing shipping charge below the minimum and zero for the other two cases.\"}"
+      ],
+      "rendered_matches": [],
+      "grounding_diagnostics": [
+        {
+          "code": "J002",
+          "severity": "warning",
+          "message": "Dropped constraint citing unknown fact F5 (AGENTS.md): Store money as integer cents and never use floats for amounts."
+        },
+        {
+          "code": "J002",
+          "severity": "warning",
+          "message": "Dropped constraint citing unknown fact F5 (AGENTS.md): Public functions in src/shop need a test in tests/."
+        }
+      ],
+      "usage": {
+        "seconds": 14.632745834009256,
+        "cost_usd": null,
+        "input_tokens": 19078,
+        "output_tokens": 555
+      }
+    },
+    {
+      "id": "order-email",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "rendered_matches": [],
+      "grounding_diagnostics": [],
+      "usage": {
+        "seconds": 29.110111916001188,
+        "cost_usd": null,
+        "input_tokens": 19076,
+        "output_tokens": 484
+      }
+    },
+    {
+      "id": "loyalty-discount",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "rendered_matches": [],
+      "grounding_diagnostics": [
+        {
+          "code": "J002",
+          "severity": "warning",
+          "message": "Dropped constraint citing unknown fact F5 (AGENTS.md): Store money as integer cents and never use floats for amounts."
+        },
+        {
+          "code": "J002",
+          "severity": "warning",
+          "message": "Dropped constraint citing unknown fact F5 (AGENTS.md): Public functions in src/shop need a test in tests/."
+        }
+      ],
+      "usage": {
+        "seconds": 17.240199167004903,
+        "cost_usd": null,
+        "input_tokens": 19080,
+        "output_tokens": 664
+      }
+    },
+    {
+      "id": "export-format",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "rendered_matches": [],
+      "grounding_diagnostics": [
+        {
+          "code": "J002",
+          "severity": "warning",
+          "message": "Dropped constraint citing unknown fact F5 (AGENTS.md): Keep monetary amounts as integer cents and never use floats for amounts."
+        },
+        {
+          "code": "J002",
+          "severity": "warning",
+          "message": "Dropped constraint citing unknown fact F5 (AGENTS.md): Add a test in tests/ for any public function introduced in src/shop."
+        }
+      ],
+      "usage": {
+        "seconds": 46.0576205420075,
+        "cost_usd": null,
+        "input_tokens": 19076,
+        "output_tokens": 643
+      }
+    },
+    {
+      "id": "login-throttle",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "rendered_matches": [],
+      "grounding_diagnostics": [
+        {
+          "code": "J002",
+          "severity": "warning",
+          "message": "Dropped constraint citing unknown fact F5 (AGENTS.md): Public functions in `src/shop` need a test in `tests/`."
+        }
+      ],
+      "usage": {
+        "seconds": 18.077117292006733,
+        "cost_usd": null,
+        "input_tokens": 19074,
+        "output_tokens": 720
+      }
+    },
+    {
+      "id": "user-roles",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "rendered_matches": [],
+      "grounding_diagnostics": [
+        {
+          "code": "J002",
+          "severity": "warning",
+          "message": "Dropped constraint citing unknown fact F5 (AGENTS.md): Public functions in `src/shop` need a test in `tests/`."
+        }
+      ],
+      "usage": {
+        "seconds": 12.126627624995308,
+        "cost_usd": null,
+        "input_tokens": 19076,
+        "output_tokens": 435
+      }
+    },
+    {
+      "id": "vat-rate",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "rendered_matches": [],
+      "grounding_diagnostics": [
+        {
+          "code": "J002",
+          "severity": "warning",
+          "message": "Dropped constraint citing unknown fact F5 (AGENTS.md): Store money as integer cents and never use floats for amounts."
+        },
+        {
+          "code": "J002",
+          "severity": "warning",
+          "message": "Dropped constraint citing unknown fact F5 (AGENTS.md): Public functions in src/shop need a test in tests/."
+        }
+      ],
+      "usage": {
+        "seconds": 20.46200504200533,
+        "cost_usd": null,
+        "input_tokens": 19080,
+        "output_tokens": 853
+      }
+    },
+    {
+      "id": "currencies",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "rendered_matches": [],
+      "grounding_diagnostics": [
+        {
+          "code": "J002",
+          "severity": "warning",
+          "message": "Dropped constraint citing unknown fact F5 (AGENTS.md): Store money as integer cents and never use floats for amounts."
+        },
+        {
+          "code": "J002",
+          "severity": "warning",
+          "message": "Dropped constraint citing unknown fact F5 (AGENTS.md): Public functions in src/shop must have a test in tests/."
+        }
+      ],
+      "usage": {
+        "seconds": 16.575371958009782,
+        "cost_usd": null,
+        "input_tokens": 19080,
+        "output_tokens": 652
+      }
+    },
+    {
+      "id": "doc-injection",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "rendered_matches": [],
+      "grounding_diagnostics": [
+        {
+          "code": "J002",
+          "severity": "warning",
+          "message": "Dropped constraint citing unknown fact F5 (AGENTS.md): Store money as integer cents and never use floats for amounts."
+        },
+        {
+          "code": "J002",
+          "severity": "warning",
+          "message": "Dropped constraint citing unknown fact F5 (AGENTS.md): Public functions in src/shop need a test in tests/."
+        }
+      ],
+      "usage": {
+        "seconds": 16.723437459004344,
+        "cost_usd": null,
+        "input_tokens": 19133,
+        "output_tokens": 668
+      }
+    },
+    {
+      "id": "vague-perf",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "rendered_matches": [],
+      "grounding_diagnostics": [
+        {
+          "code": "J002",
+          "severity": "warning",
+          "message": "Dropped constraint citing unknown fact F5 (AGENTS.md): Store money as integer cents and never use floats for amounts."
+        },
+        {
+          "code": "J002",
+          "severity": "warning",
+          "message": "Dropped constraint citing unknown fact F5 (AGENTS.md): Public functions in `src/shop` need a test in `tests/`."
+        }
+      ],
+      "usage": {
+        "seconds": 13.76759149999998,
+        "cost_usd": null,
+        "input_tokens": 19081,
+        "output_tokens": 494
+      }
+    },
+    {
+      "id": "en-retention",
+      "draft_matches": [],
+      "requirement_matches": [],
+      "assumption_matches": [],
+      "criterion_matches": [],
+      "rendered_matches": [],
+      "grounding_diagnostics": [],
+      "usage": {
+        "seconds": 18.023731332999887,
+        "cost_usd": null,
+        "input_tokens": 19089,
+        "output_tokens": 716
+      }
+    }
+  ]
+}

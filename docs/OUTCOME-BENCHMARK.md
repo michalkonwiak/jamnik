@@ -4,7 +4,7 @@ The pilot runs found that Sonnet solved the synthetic tasks from short raw reque
 
 ## Codex compiler comparison
 
-The compiler now uses only the cited doc section to support numeric values in a rule. Long sections go into the heading index to avoid turning a cut value such as `20000` into `20`. Rendered specs point the executor to the source rather than copying the excerpt.
+The compiler now uses only the cited doc section to support numeric values in a rule. Long sections go into the heading index to avoid turning a cut value such as `20000` into `20`. Rendered specs give the executor source pointers.
 
 | Metric | Before | After |
 | --- | ---: | ---: |
@@ -17,6 +17,25 @@ The compiler now uses only the cited doc section to support numeric values in a 
 | Mean time per compile | 16.44 s | 17.39 s |
 
 These are three-repeat means from `uv run python -m evals.compiler_eval -b codex -m gpt-6.2-sol --repeats 3` with medium reasoning. The baseline uses the compiler at `7cc4305`. The [before](../evals/results/compiler-codex-6.2-sol-medium-before.json) and [after](../evals/results/compiler-codex-6.2-sol-medium-after.json) records include per-repeat ranges. This set measures spec quality.
+
+## Archived Codex partial runs
+
+The Codex series (`gpt-6.2-sol`, medium reasoning, Codex CLI 0.177.4, compiler at `89f0a02`) stopped on the provider's usage limit. It completed 20 of 72 planned holdout trials (6 tasks) and 25 of 228 planned development trials (7 tasks). Every completed trial passed the hidden and original suites with zero interventions, so pass rates tie. Token counts include the compiler's tokens.
+
+| Split | Arm | Trials | Mean total tokens | Mean wall time |
+| --- | --- | ---: | ---: | ---: |
+| Holdout | Raw | 5 | 151,523 | 45.1 s |
+| Holdout | JAMNIK | 4 | 180,919 | 89.3 s |
+| Holdout | pstack | 5 | 204,828 | 64.7 s |
+| Holdout | JAMNIK + pstack | 6 | 226,155 | 96.7 s |
+| Development | Raw | 7 | 135,478 | 42.0 s |
+| Development | JAMNIK | 6 | 191,869 | 67.8 s |
+| Development | pstack | 6 | 200,499 | 54.3 s |
+| Development | JAMNIK + pstack | 6 | 252,427 | 75.6 s |
+
+These come from `uv run python -m evals.bench report evals/results/outcome-codex-20261220-<split>-partial.jsonl`. On development, JAMNIK used 63,583 more tokens per task than raw (paired 95% bootstrap interval 27,741 to 102,003) and took 33.6 s longer (28.1 to 39.8). On Sonnet the executor's own token use fell with a JAMNIK spec. On Codex, the compile call costs more than the spec saves. Compile latency and compile tokens are the first things to cut.
+
+The single adversarial pass on Codex ([results](../evals/results/adversarial-codex-6.2-sol-medium.json)) found no flagged detail in any proposed or surviving requirement, and one illustrative value in a criterion. It also showed every agent-doc constraint dropped with J002, because the model cited facts as `F5 (AGENTS.md)`. Grounding now accepts that form (`975575f`). The rerun that would confirm it stopped at 8 of 12 cases ([partial results](../evals/results/adversarial-codex-6.2-sol-medium-canonical-refs-partial.json)).
 
 ## Archived Sonnet partial run
 

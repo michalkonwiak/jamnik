@@ -23,8 +23,11 @@ The question is whether a JAMNIK spec makes an agent ship correct code more ofte
 
 Exit: a committed report with all planned repeats. The [partial report](OUTCOME-BENCHMARK.md) records where the provider quota interrupted the run. If JAMNIK does not beat raw prompts on pass rate or cost, M2 starts with compiler improvements.
 
+Status (2026-12-21): the harness, 25 validated tasks in 5 fixture repositories (4 Python, 1 TypeScript, 1 with SQLite), and the adversarial set are done. The full run is deferred to a benchmark stage the owner approves, with its call budget ([resource policy](RESOURCE-POLICY.md)). The partial Sonnet and Codex runs show every arm tied on pass rate. On Codex, JAMNIK cost more tokens and time than raw because of the compile call. M2 therefore starts by cutting compile cost.
+
 ## M2. Verification and evidence
 
+- Compile cost first: shrink the compile prompt (repository map and doc budget sized to the request and repository) and measure it offline, in estimated tokens, on the fixture repositories. A model check runs only on a minimal approved set.
 - `jamnik verify` reads the last `TaskSpec` for the repository, runs its known commands and the Definition of Done checks, and records an evidence bundle: command, exit code, output tail, diff hash, and time.
 - Each acceptance criterion gets a verdict of `confirmed`, `refuted`, or `inconclusive`. Agent claims count as `inconclusive`.
 - MCP server exposing `compile` and `verify`, so Cursor and other MCP clients get the same contract.
