@@ -30,7 +30,7 @@ SECRET_VALUE = re.compile(
 )
 
 
-class Status(StrEnum):
+class MemoryStatus(StrEnum):
     CANDIDATE = "candidate"
     CONFIRMED = "confirmed"
     REJECTED = "rejected"
@@ -44,7 +44,7 @@ class Memory(Model):
     origin: str
     source: str | None
     pin: str | None
-    status: Status
+    status: MemoryStatus
     seen: int
     at: float
 
@@ -144,7 +144,7 @@ def _pin(repo: Repo, source: str | None) -> str | None:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def _new(repo: Repo, claim: str, source: str | None, user: bool, origin: str, status: Status):
+def _new(repo: Repo, claim: str, source: str | None, user: bool, origin: str, status: MemoryStatus):
     memory = Memory(
         id=0,
         scope=_scope(repo, user),
@@ -156,17 +156,17 @@ def _new(repo: Repo, claim: str, source: str | None, user: bool, origin: str, st
         seen=1,
         at=time.time(),
     )
-    return _write("add" if status is Status.CONFIRMED else "suggest", None, memory)
+    return _write("add" if status is MemoryStatus.CONFIRMED else "suggest", None, memory)
 
 
 def add(repo: Repo, claim: str, source: str | None = None, user: bool = False) -> Memory:
     """A fact the user states directly. It is confirmed at once."""
-    return _new(repo, claim, source, user, "stated by the user", Status.CONFIRMED)
+    return _new(repo, claim, source, user, "stated by the user", MemoryStatus.CONFIRMED)
 
 
 def suggest(repo: Repo, claim: str, source: str | None = None, by: str = "an agent") -> Memory:
     """A fact someone other than the user proposes. It waits as a candidate for the user."""
-    return _new(repo, claim, source, False, f"suggested by {by}", Status.CANDIDATE)
+    return _new(repo, claim, source, False, f"suggested by {by}", MemoryStatus.CANDIDATE)
 
 
 def propose(repo: Repo, question: str, answer: str) -> Memory | None:
@@ -180,7 +180,7 @@ def propose(repo: Repo, question: str, answer: str) -> Memory | None:
     with store.connect() as conn:
         r = conn.execute(
             f"SELECT {_COLUMNS} FROM memory WHERE scope = ? AND claim = ? AND status != ?",
-            (scope, claim, Status.FORGOTTEN),
+            (scope, claim, MemoryStatus.FORGOTTEN),
         ).fetchone()
     if r is None:
         memory = Memory(
@@ -190,19 +190,19 @@ def propose(repo: Repo, question: str, answer: str) -> Memory | None:
             origin=f"answer to: {question}",
             source=None,
             pin=None,
-            status=Status.CANDIDATE,
+            status=MemoryStatus.CANDIDATE,
             seen=1,
             at=time.time(),
         )
         return _write("propose", None, memory)
     before = _row(r)
-    if before.status is not Status.CANDIDATE:
+    if before.status is not MemoryStatus.CANDIDATE:
         return before
-    after = before.model_copy(update={"seen": before.seen + 1, "status": Status.CONFIRMED})
+    after = before.model_copy(update={"seen": before.seen + 1, "status": MemoryStatus.CONFIRMED})
     return _write("promote: the same answer recurred", before, after)
 
 
-def _set(repo: Repo, memory_id: int, status: Status) -> Memory:
+def _set(repo: Repo, memory_id: int, status: MemoryStatus) -> Memory:
     before = _get(memory_id, (str(repo.root), USER))
     if before.status is status:
         return before
@@ -210,15 +210,15 @@ def _set(repo: Repo, memory_id: int, status: Status) -> Memory:
 
 
 def confirm(repo: Repo, memory_id: int) -> Memory:
-    return _set(repo, memory_id, Status.CONFIRMED)
+    return _set(repo, memory_id, MemoryStatus.CONFIRMED)
 
 
 def reject(repo: Repo, memory_id: int) -> Memory:
-    return _set(repo, memory_id, Status.REJECTED)
+    return _set(repo, memory_id, MemoryStatus.REJECTED)
 
 
 def forget(repo: Repo, memory_id: int) -> Memory:
-    return _set(repo, memory_id, Status.FORGOTTEN)
+    return _set(repo, memory_id, MemoryStatus.FORGOTTEN)
 
 
 def repin(repo: Repo, memory_id: int) -> Memory:
@@ -241,7 +241,7 @@ def revert(repo: Repo, event_id: int) -> Memory:
     target = (
         Memory.model_validate_json(r[0])
         if r[0]
-        else current.model_copy(update={"status": Status.FORGOTTEN})
+        else current.model_copy(update={"status": MemoryStatus.FORGOTTEN})
     )
     return _write(f"revert #{event_id}", current, target)
 
@@ -255,7 +255,7 @@ def listing(repo: Repo, include_inactive: bool = False) -> list[Memory]:
     out = [_row(r) for r in rows]
     if include_inactive:
         return out
-    return [m for m in out if m.status in (Status.CANDIDATE, Status.CONFIRMED)]
+    return [m for m in out if m.status in (MemoryStatus.CANDIDATE, MemoryStatus.CONFIRMED)]
 
 
 def events(repo: Repo, limit: int = 20) -> list[Event]:
@@ -291,7 +291,7 @@ def relevant(repo: Repo, raw: str, k: int = RELEVANT) -> list[Fact]:
     query = set(query_terms(raw))
     scored: list[tuple[int, Memory]] = []
     for m in listing(repo):
-        if m.status is Status.CONFIRMED and not is_stale(repo, m):
+        if m.status is MemoryStatus.CONFIRMED and not is_stale(repo, m):
             overlap = len(query & set(query_terms(m.claim)))
             if overlap:
                 scored.append((overlap, m))

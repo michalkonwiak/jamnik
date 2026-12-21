@@ -125,7 +125,7 @@ export interface Memory {
   origin: string;
   source: string | null;
   pin: string | null;
-  status: Status;
+  status: MemoryStatus;
   seen: number;
   at: number;
 }
@@ -135,6 +135,8 @@ export interface MemoryParams {
   repo: string;
   memory_id: number;
 }
+
+export type MemoryStatus = "candidate" | "confirmed" | "rejected" | "forgotten";
 
 export interface NoParams {
 }

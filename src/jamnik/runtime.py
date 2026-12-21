@@ -471,9 +471,14 @@ def _contract() -> tuple[dict[str, Any], dict[str, tuple[Any, Any]], Any]:
         s = TypeAdapter(t).json_schema(mode=mode, ref_template="#/$defs/{model}")
         if mode == "serialization":
             _present(s)
-        defs.update(s.pop("$defs", {}))
+        found = dict(s.pop("$defs", {}))
         if isinstance(t, type) and issubclass(t, BaseModel):
-            defs[t.__name__] = s
+            found[t.__name__] = s
+        for name, definition in found.items():
+            # Two Core types with one name would silently become one type in the contract.
+            if defs.setdefault(name, definition) != definition:
+                raise ValueError(f"two different types are named {name} in the protocol")
+        if isinstance(t, type) and issubclass(t, BaseModel):
             return {"$ref": f"#/$defs/{t.__name__}"}
         return s
 

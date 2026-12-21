@@ -404,10 +404,10 @@ def verify_cmd(
 memory_app = typer.Typer(help="Facts JAMNIK learned from your answers: review, confirm, revert.")
 app.add_typer(memory_app, name="memory")
 MEMORY_STYLE = {
-    memory.Status.CANDIDATE: "yellow",
-    memory.Status.CONFIRMED: "green",
-    memory.Status.REJECTED: "dim",
-    memory.Status.FORGOTTEN: "dim",
+    memory.MemoryStatus.CANDIDATE: "yellow",
+    memory.MemoryStatus.CONFIRMED: "green",
+    memory.MemoryStatus.REJECTED: "dim",
+    memory.MemoryStatus.FORGOTTEN: "dim",
 }
 
 
