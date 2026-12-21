@@ -97,6 +97,7 @@ class RunState(Model):
     review: Review | None = None
     feedback: str | None = None
     commit: str | None = None
+    message: str | None = None
     note: str | None = None
     evidence_ids: list[int] = Field(default_factory=list[int])
     preexisting: list[str] = Field(default_factory=list[str])
@@ -188,7 +189,8 @@ def _step(state: RunState, spec: TaskSpec, agent: Agent, reviewer: Backend | Non
 def _prompt(state: RunState, spec: TaskSpec) -> str:
     """The spec for a first turn, only the feedback for a resumed one. Without a session to
     resume, a fix turn starts fresh and needs both."""
-    task = render(spec, TARGETS[state.agent])
+    unattended = policy.workflow(spec.kind, spec.risk, unattended=True)
+    task = render(spec.model_copy(update={"workflow": unattended}), TARGETS[state.agent])
     if state.phase is Phase.EXECUTE:
         return task
     if state.session:
@@ -224,7 +226,7 @@ def _agent_turn(state: RunState, agent: Agent, prompt: str, spec: TaskSpec) -> R
         "agent_seconds": state.agent_seconds + turn.usage.seconds,
         "rounds": state.rounds + (state.phase is Phase.FIX),
         "phase": Phase.VERIFY,
-        "note": turn.message[-1500:] or None,
+        "message": turn.message[-1500:] or None,
     }
     if turn.error:
         update |= {"status": Status.FAILED, "note": f"{agent.name} failed: {turn.error}"}
@@ -254,7 +256,8 @@ def _verify(state: RunState, spec: TaskSpec, reviewer: Backend | None) -> RunSta
         return state.model_copy(
             update=update | {"phase": Phase.FIX, "feedback": fix_prompt(bundle, state.preexisting)}
         )
-    if spec.risk is Risk.HIGH and reviewer is not None and not state.reviewed:
+    reviewable = spec.risk is Risk.HIGH and reviewer is not None and not state.reviewed
+    if reviewable and bundle.changed_files:
         return state.model_copy(update=update | {"phase": Phase.REVIEW})
     return state.model_copy(update=update | {"phase": Phase.FINISH})
 
@@ -345,7 +348,7 @@ def _finish(state: RunState, spec: TaskSpec) -> RunState:
     findings = (*state.bundle.criteria, *state.bundle.checks) if state.bundle else ()
     status = Status.INCONCLUSIVE
     if not changed and not policy.is_read_only(spec.kind):
-        note = f"the agent changed no file. Its last message: {state.note or '(none)'}"
+        note = "the agent changed no file"
     elif any(f.verdict is Verdict.CONFIRMED for f in findings):
         status = Status.VERIFIED
     return state.model_copy(

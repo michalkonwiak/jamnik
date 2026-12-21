@@ -37,6 +37,7 @@ from jamnik.ir import (
     RunCommand,
     Severity,
     Stated,
+    StayIn,
     TaskSpec,
 )
 from jamnik.repo import IDENTIFIER, Repo, is_test, query_terms, terms
@@ -485,6 +486,12 @@ def _assemble(
 ) -> TaskSpec:
     paths = [f.path for f in files]
     risk, reasons = policy.assess_risk(raw, kind, paths, repo)
+    if (allowed := policy.scope(raw, repo)) and not policy.is_read_only(kind):
+        statement = f"Change only {', '.join(allowed)}, as the request says."
+        criteria = [
+            *criteria,
+            Criterion(id="Scope", statement=statement, covers=(), check=StayIn(paths=allowed)),
+        ]
     if history := repo.history(paths, n=5):
         facts = [
             *facts,

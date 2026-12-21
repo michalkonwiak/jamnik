@@ -29,12 +29,16 @@ Start a session here. Update this file after each finished stage. Rules for mode
   - Compile cost of `7df40fe` (2 calls, `evals/compile_cost.py`): 19,420 to 16,842 input tokens (13% fewer); 14.0 s to 16.8 s, one observation each, so no time claim.
   - Real headless runs (2 calls, `evals/results/headless-real-20261221.json`): Codex `gpt-6.2-sol` and Claude Code `sonnet` each verified the discount-rounding bugfix in one turn; the hidden test passes on both diffs. Codex 140,810 tokens, 30 s; Claude 154,948 tokens, $0.19, 17 s.
   - The Codex run found a real bug: with no git identity, the finish phase crashed after the checks had passed. Fixed in `b6f35c6`: the work stays staged and the run reports why.
-- **M3, headless loop: built; first turn verified in real sessions, fix and review turns on fakes only.**
+- **Second approved check (2026-12-21): done, 6 of 6 calls used.** Session resume and high-risk review on real CLIs (`evals/results/headless-real-resume-review-20261221.json`, ADR 0010).
+  - Resume works on both CLIs: each fix turn continued the same session (checked in the CLIs' own session logs). Codex correctly refused to edit a test outside the stated scope (refuted); Claude rewrote that test and JAMNIK reported verified.
+  - The high-risk run stalled: the spec said "stop for approval", nobody approves in a headless run, and the review then ran on an empty diff.
+  - Fixed without model calls: unattended workflow for headless runs, no review of an empty diff, reviewer uses the agent's model, `RunState.message` kept apart from `note`, and a `Scope` criterion that refutes edits outside paths the request names. Re-verifying Claude's real worktree now refutes `Scope`.
+- **M3, headless loop: built; first turn, resume, and review exercised in real sessions.** The unattended high-risk wording has not had a real run yet.
   - `jamnik run --headless` (`src/jamnik/loop.py`, `src/jamnik/agents.py`, ADR 0008): worktree on `jamnik/run-<id>`, agent turn, `verify`, fix turns in the same session on refuted checks, one fresh-context review for high-risk specs, caps on rounds, tokens, and cost, a commit to the run's branch.
   - Checkpoints in the `runs` table after every phase; `jamnik run --resume <id>`, `jamnik runs`. Spans in `$JAMNIK_HOME/traces/run-<id>.jsonl`.
   - Verified on fakes: `tests/test_loop.py` (9 tests, fake `codex` and `claude` executables) covers the fix round, round cap, token cap, resume, review, secret filtering, the no-change case, and Claude's permission flags.
   - `jamnik runs take <id>` applies a finished run's change to your tree, uncommitted, and removes its worktree and branch; `jamnik runs drop <id>` discards it. Tested on fakes (`tests/test_loop.py`) and used on the two real runs' worktrees.
-  - Verified in a real session: the first-turn flags of both CLIs (Codex `exec --json --sandbox workspace-write`, Claude `-p --permission-mode acceptEdits --allowedTools`). Not yet: the resume flags of fix turns and the review call.
+  - Verified in a real session: the first-turn and resume flags of both CLIs, and the Codex review call.
 
 - **M4, repository intelligence: started, verified offline.**
   - Test-to-code map (`Repo.imports`, `Repo.tests_for`): by file name and by import, through `index.ts` and `__init__.py` re-exports. Python and relative JS/TS imports only.
@@ -62,7 +66,7 @@ Start a session here. Update this file after each finished stage. Rules for mode
 ## Next tasks
 
 1. **M4, continued (no model calls):** stale-fact detection by content hash; run only the tests that cover the changed files when the full suite is slow. Measure with `evals/context_eval.py` and the offline compiler eval.
-2. **Model checks waiting for a budget:** one headless run with a fix turn per CLI (a task whose first attempt fails a check, `--max-rounds 1`) to confirm the resume flags; one high-risk run to exercise the review call. About 2 to 3 calls each. The approved 6 calls of 2026-12-21 are spent.
+2. **Model checks waiting for a budget:** one high-risk headless run with the unattended workflow (about 2 calls) to confirm the agent now carries the task out. The 2026-12-21 budgets (6 + 6 calls) are spent.
 3. **Client registration:** try `jamnik mcp` in Claude Code, Codex, and Cursor (the owner's sessions, no extra eval calls).
 4. **Benchmark stage (needs approval):** the full run with the `jamnik-offline` arm, and harder tasks that separate the arms. Plan and call budget go to the owner first.
 

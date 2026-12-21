@@ -67,25 +67,27 @@ The hook exits 0 on every error.
 1. Only commands the repository defines run: the commands for the `test`, `lint`, `typecheck`, and `check` roles, and criterion commands that pass `compiler.is_known_command` against the current scan. Each runs once, without a shell, with a per-command timeout (600 s by default).
 2. A `Finding` is `confirmed` on exit 0, `refuted` on any other exit code, and `inconclusive` on a timeout or a command that cannot start.
 3. A test to add (`AddTest`) is `refuted` when no test file (`repo.is_test`) changed, `confirmed` when one changed and the repository's test command passes, `refuted` when that command fails, and `inconclusive` when the repository has no test command. Whether the new test checks the right thing is not judged.
-4. A criterion with an unknown command or an observation is `inconclusive`, with the reason. Agent claims never produce a verdict.
-5. For read-only kinds (`investigate`, `review`), the one check is that `git status` shows no change.
-6. `diff_sha256` hashes `git diff HEAD` plus untracked files. Secret-looking untracked files contribute their path only.
-7. Exit codes: 0 when nothing is refuted, 1 when anything is refuted, 2 when the repository has no compiled spec.
+4. A stated scope (`StayIn`, criterion id `Scope`) comes from `policy.scope`: a request such as "zmień tylko src/x.py" or "only touch src/x.py" names paths, and only paths that exist inside the repository count. It is `refuted` when any changed file is outside those paths, otherwise `confirmed`. Read-only tasks get no scope.
+5. A criterion with an unknown command or an observation is `inconclusive`, with the reason. Agent claims never produce a verdict.
+6. For read-only kinds (`investigate`, `review`), the one check is that `git status` shows no change.
+7. `diff_sha256` hashes `git diff HEAD` plus untracked files. Secret-looking untracked files contribute their path only.
+8. Exit codes: 0 when nothing is refuted, 1 when anything is refuted, 2 when the repository has no compiled spec.
 
 ## Headless runs
 
 `jamnik run --headless` produces a `loop.RunState`, stored in the `runs` table after every phase.
 
 1. The run works in a git worktree under `$JAMNIK_HOME/worktrees` on a new branch `jamnik/run-<id>` from HEAD. Uncommitted changes in your working tree are not part of the run. Your working tree is never modified.
-2. Verdicts come from `verify` only. The agent's report never sets a status. Before the agent starts, the Definition of Done checks run once on the clean worktree. A check that fails there is listed in `preexisting`, marked in the fix prompt as failing before the change, and shown in the report. It still counts as refuted, because the task may be about it.
-3. A refuted check costs at most `--max-rounds` (default 2) fix turns, which resume the same agent session. A turn that would start past `--max-tokens` or `--max-usd` does not start; the run ends `over_budget`.
-4. A review runs once, only for `risk: high` specs, and only when `--review` is on (the default). It is a tool-free structured call to the same CLI with a fresh context. Its findings go back to the agent as one fix turn, within the round cap.
-5. The finish phase commits the changed files to the run's branch, leaving out secret-looking paths and dependency or build directories (`repo.SECRET`, `repo.SKIP_DIRS`). If git cannot commit, for example because no git identity is configured, the files stay staged in the worktree, the run's note gives git's reason, and the status still follows the verdicts. JAMNIK never sets an author for you.
-6. Final status: `verified` when something was confirmed and nothing refuted; `refuted` at the round cap; `inconclusive` when no check could decide or the agent changed no file; `over_budget`; or `failed` when the agent CLI failed.
-7. Exit codes: 0 for `verified`, 1 for any other final status, 2 when the run cannot start or the id is unknown.
-8. `jamnik run --resume <id>` continues from the last checkpoint. A phase that was cut off mid-call runs again. A taken or dropped run cannot be resumed (exit 2).
-9. `jamnik runs take <id>` applies a finished run's change (base to worktree, committed or staged) to your working tree as uncommitted edits, then removes the run's worktree and branch. If any hunk does not apply, nothing changes and the run stays (exit 1). Taking a run twice exits 2.
-10. `jamnik runs drop <id>` removes the run's worktree and branch and leaves your tree alone. Dropping twice changes nothing.
+2. The agent gets the spec with the unattended workflow (`policy.workflow(..., unattended=True)`): a high-risk task puts its plan and rollback path in the report instead of stopping for approval, and does not ask for its own review. The agent's last reply is kept in `message`, separate from JAMNIK's `note`.
+3. Verdicts come from `verify` only. The agent's report never sets a status. Before the agent starts, the Definition of Done checks run once on the clean worktree. A check that fails there is listed in `preexisting`, marked in the fix prompt as failing before the change, and shown in the report. It still counts as refuted, because the task may be about it.
+4. A refuted check costs at most `--max-rounds` (default 2) fix turns, which resume the same agent session. A turn that would start past `--max-tokens` or `--max-usd` does not start; the run ends `over_budget`.
+5. A review runs once, only for `risk: high` specs with a non-empty diff, and only when `--review` is on (the default). It is a tool-free structured call to the same CLI and model as the agent, with a fresh context. Its findings go back to the agent as one fix turn, within the round cap.
+6. The finish phase commits the changed files to the run's branch, leaving out secret-looking paths and dependency or build directories (`repo.SECRET`, `repo.SKIP_DIRS`). If git cannot commit, for example because no git identity is configured, the files stay staged in the worktree, the run's note gives git's reason, and the status still follows the verdicts. JAMNIK never sets an author for you.
+7. Final status: `verified` when something was confirmed and nothing refuted; `refuted` at the round cap; `inconclusive` when no check could decide or the agent changed no file; `over_budget`; or `failed` when the agent CLI failed.
+8. Exit codes: 0 for `verified`, 1 for any other final status, 2 when the run cannot start or the id is unknown.
+9. `jamnik run --resume <id>` continues from the last checkpoint. A phase that was cut off mid-call runs again. A taken or dropped run cannot be resumed (exit 2).
+10. `jamnik runs take <id>` applies a finished run's change (base to worktree, committed or staged) to your working tree as uncommitted edits, then removes the run's worktree and branch. If any hunk does not apply, nothing changes and the run stays (exit 1). Taking a run twice exits 2.
+11. `jamnik runs drop <id>` removes the run's worktree and branch and leaves your tree alone. Dropping twice changes nothing.
 
 ## Memory
 

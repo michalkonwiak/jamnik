@@ -1,7 +1,10 @@
+from pathlib import Path
+
 import pytest
 
 from jamnik.ir import Kind, Risk
-from jamnik.policy import classify, workflow
+from jamnik.policy import classify, scope, workflow
+from jamnik.repo import scan
 
 
 @pytest.mark.parametrize(
@@ -42,3 +45,30 @@ def test_agents_are_not_asked_to_prove_or_review_what_the_orchestrator_checks() 
 
     assert not any("review" in step for step in workflow(Kind.FEATURE, Risk.MEDIUM))
     assert any("review" in step for step in workflow(Kind.FEATURE, Risk.HIGH))
+
+
+@pytest.mark.parametrize(
+    ("raw", "paths"),
+    [
+        ("popraw rabat, zmien tylko src/shop/cart.py", ("src/shop/cart.py",)),
+        ("napraw to, edytuj wyłącznie src/shop/cart.py i tests/", ("src/shop/cart.py", "tests")),
+        ("fix rounding. Only touch src/shop/cart.py", ("src/shop/cart.py",)),
+        (
+            "change only src/shop/orders.py, src/shop/cart.py",
+            ("src/shop/orders.py", "src/shop/cart.py"),
+        ),
+        ("zmien tylko src/shop/nope.py", ()),
+        ("popraw rabat w src/shop/cart.py", ()),
+    ],
+)
+def test_a_request_that_limits_the_files_gets_a_scope(
+    shop: Path, raw: str, paths: tuple[str, ...]
+) -> None:
+    assert scope(raw, scan(shop)) == paths
+
+
+def test_unattended_high_risk_work_reports_its_plan_instead_of_stopping() -> None:
+    steps = workflow(Kind.FEATURE, Risk.HIGH, unattended=True)
+    assert not any("stop for approval" in s for s in steps)
+    assert not any("review" in s.lower() and "get" in s.lower() for s in steps)
+    assert any("rollback" in s for s in steps)

@@ -9,6 +9,7 @@ from jamnik.compiler import compile_task
 from jamnik.repo import scan
 from tests.test_compiler import FakeBackend, draft
 
+FIXTURE = Path(__file__).parent / "fixtures" / "shop"
 MAKEFILE = "test:\n\ttrue\nlint:\n\tfalse\ntypecheck:\n\ttrue\n"
 
 
@@ -122,3 +123,22 @@ def test_no_spec_means_nothing_to_verify(shop_git: Path) -> None:
     result = run(shop_git)
     assert result.exit_code == 2
     assert "No compiled spec" in result.stderr
+
+
+def test_a_request_scoped_to_one_file_is_refuted_by_edits_elsewhere(shop_git: Path) -> None:
+    repo = scan(shop_git)
+    spec = compile_task("popraw rabat, zmien tylko src/shop/cart.py", repo, None).spec
+    store.record(repo.root, "offline", None, spec, None)
+    (shop_git / "src/shop/cart.py").write_text("# fixed\n")
+    (shop_git / "tests/test_cart.py").write_text("def test_nothing():\n    pass\n")
+
+    bundle = json.loads(run(shop_git, "--json").stdout)
+
+    scope = next(f for f in bundle["criteria"] if f["id"] == "Scope")
+    assert scope["verdict"] == "refuted"
+    assert "tests/test_cart.py" in scope["reason"]
+
+    (shop_git / "tests/test_cart.py").write_text((FIXTURE / "tests/test_cart.py").read_text())
+    bundle = json.loads(run(shop_git, "--json").stdout)
+    scope = next(f for f in bundle["criteria"] if f["id"] == "Scope")
+    assert scope["verdict"] == "confirmed"

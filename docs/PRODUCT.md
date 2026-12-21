@@ -29,7 +29,7 @@ The product promises:
 | Investigate, Review | Shipped as task kinds | The compiler classifies the request, and `policy.py` gives read-only kinds a no-edit workflow |
 | Plan | Shipped for high risk | High-risk specs require a plan with a rollback path and a stop for approval |
 | Verify | Shipped | `jamnik verify` or MCP `verify` runs the spec's checks and records evidence |
-| Autopilot | Built; first turn verified in one real session per CLI, fix and review turns on fakes only | `jamnik run --headless`: worktree, verify, fix rounds in the same session, review for high risk, caps, resume |
+| Autopilot | Built; first turn and session resume verified in real Codex and Claude Code sessions, review in one real Codex session | `jamnik run --headless`: worktree, verify, fix rounds in the same session, review for high risk, caps, resume |
 | Learn | Built | `jamnik memory`: answers become candidates, confirmed facts reach compiles, every change is revertible |
 
 ## Non-goals

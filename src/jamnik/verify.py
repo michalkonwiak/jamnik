@@ -18,7 +18,7 @@ from enum import StrEnum
 
 from jamnik import policy
 from jamnik.compiler import is_known_command
-from jamnik.ir import AddTest, Model, Observe, RunCommand, TaskSpec
+from jamnik.ir import AddTest, Model, Observe, RunCommand, StayIn, TaskSpec
 from jamnik.repo import SECRET, Repo, is_test
 
 TAIL_CHARS = 1500
@@ -145,6 +145,14 @@ def _test_added(
     return verdict, f"{shown} changed; `{command.command}`: {reason}"
 
 
+def _within(changed: tuple[str, ...], allowed: tuple[str, ...]) -> tuple[Verdict, str]:
+    """A scope the user stated holds when every changed path is one of, or under, `allowed`."""
+    outside = [p for p in changed if not any(p == a or p.startswith(f"{a}/") for a in allowed)]
+    if outside:
+        return Verdict.REFUTED, f"changed outside the stated scope: {', '.join(outside[:5])}"
+    return Verdict.CONFIRMED, f"changed only {', '.join(changed)}" if changed else "no file changed"
+
+
 def verify(spec: TaskSpec, compile_id: int, repo: Repo, timeout: int = TIMEOUT_S) -> Bundle:
     runs: dict[str, Evidence] = {}
 
@@ -201,6 +209,11 @@ def verify(spec: TaskSpec, compile_id: int, repo: Repo, timeout: int = TIMEOUT_S
                 )
             case AddTest():
                 verdict, reason = _test_added(changed, repo, run)
+                criteria.append(
+                    Finding(id=c.id, statement=c.statement, verdict=verdict, reason=reason)
+                )
+            case StayIn(paths=ps):
+                verdict, reason = _within(changed, ps)
                 criteria.append(
                     Finding(id=c.id, statement=c.statement, verdict=verdict, reason=reason)
                 )

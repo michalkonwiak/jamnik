@@ -214,6 +214,46 @@ _RISK_STEPS: dict[Risk, tuple[str, ...]] = {
     ),
 }
 
+# A headless run has no one to approve a plan mid-run, and JAMNIK reviews high-risk diffs
+# itself (ADR 0008). Asking the agent to stop or to get its own review there either stalls the
+# run or pays for a second review.
+_UNATTENDED_RISK_STEPS: dict[Risk, tuple[str, ...]] = {
+    Risk.LOW: (),
+    Risk.MEDIUM: (),
+    Risk.HIGH: (
+        "Start your report with a short plan and its rollback path, then carry it out. No one "
+        "approves it mid-run: JAMNIK verifies and reviews the diff when you finish.",
+        "Keep every step reversible: a flag, a down migration, or a revert-ready commit.",
+    ),
+}
+
+_EDIT = r"(?:zmie[nń]\w*|edytuj|modyfikuj|ruszaj|dotykaj|change|edit|touch|modify)"
+_ONLY = r"(?:tylko|wy[lł][aą]cznie|only)"
+_SCOPE = re.compile(rf"\b(?:{_EDIT}\s+{_ONLY}|{_ONLY}\s+{_EDIT})\s+(.*)", re.IGNORECASE)
+_JOINERS = {"i", "oraz", "lub", "and", "or", "w", "the", "plik", "pliki", "file", "files"}
+
+
+def scope(raw: str, repo: Repo) -> tuple[str, ...]:
+    """Paths the request limits the change to ("zmień tylko src/x.py", "only touch src/x.py").
+    Only paths that exist inside the repository count; a request naming none gets no scope."""
+    m = _SCOPE.search(raw)
+    if not m:
+        return ()
+    root = repo.root.resolve()
+    paths: list[str] = []
+    for token in re.split(r"[\s,]+", m.group(1)):
+        word = token.strip("`'\"").rstrip(".;:!?)")
+        if word.lower() in _JOINERS or not word:
+            continue
+        if "/" not in word and "." not in word:
+            break
+        path = word.rstrip("/")
+        target = (root / path).resolve()
+        if target.is_relative_to(root) and target.exists():
+            paths.append(path)
+    return tuple(paths)
+
+
 _READ_ONLY = (Kind.INVESTIGATE, Kind.REVIEW)
 CHECK_ROLES = ("test", "lint", "typecheck", "check")
 
@@ -223,10 +263,11 @@ def is_read_only(kind: Kind) -> bool:
     return kind in _READ_ONLY
 
 
-def workflow(kind: Kind, risk: Risk) -> tuple[str, ...]:
+def workflow(kind: Kind, risk: Risk, unattended: bool = False) -> tuple[str, ...]:
+    """The steps for the agent. `unattended` is a headless run: nobody answers mid-run."""
     if kind in _READ_ONLY:
         return _WORKFLOW[kind]
-    return _WORKFLOW[kind] + _RISK_STEPS[risk]
+    return _WORKFLOW[kind] + (_UNATTENDED_RISK_STEPS if unattended else _RISK_STEPS)[risk]
 
 
 def definition_of_done(kind: Kind, repo: Repo) -> tuple[str, ...]:

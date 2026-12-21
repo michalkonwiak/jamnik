@@ -239,7 +239,9 @@ def test_a_high_risk_change_is_reviewed_and_findings_go_back_to_the_agent(
     result = run(repo, "napraw rabat na produkcji")
 
     assert result.exit_code == 0, result.output
-    _execute, reviewer, fix = fake.calls
+    execute, reviewer, fix = fake.calls
+    assert "stop for approval" not in execute["stdin"]
+    assert "No one approves it mid-run" in execute["stdin"]
     assert "read-only" in reviewer["argv"]
     assert "+# fixed" in reviewer["stdin"]
     assert "resume" in fix["argv"]
@@ -248,6 +250,23 @@ def test_a_high_risk_change_is_reviewed_and_findings_go_back_to_the_agent(
     assert state.review is not None
     assert not state.review.approve
     assert state.status is loop.Status.VERIFIED
+
+
+def test_a_high_risk_run_with_no_change_skips_the_review_and_keeps_the_agents_reply(
+    repo: Path, fake: Fake
+) -> None:
+    (repo / "src/shop/cart.py").write_text(FIXED)
+    loop.git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "Fix")
+    fake.steps({"message": "Plan: migrate keys, then roll back on collision."})
+
+    result = run(repo, "napraw rabat na produkcji")
+
+    assert result.exit_code == 1
+    assert len(fake.calls) == 1
+    state = last_run(repo)
+    assert state.review is None
+    assert state.status is loop.Status.INCONCLUSIVE
+    assert "Plan: migrate keys" in result.output
 
 
 def test_low_risk_work_that_passes_costs_one_agent_turn(repo: Path, fake: Fake) -> None:
@@ -300,8 +319,8 @@ def test_an_agent_that_changes_nothing_is_not_verified(repo: Path, fake: Fake) -
     assert result.exit_code == 1
     state = last_run(repo)
     assert state.status is not loop.Status.VERIFIED
-    assert state.note is not None
-    assert "Which rounding mode" in state.note
+    assert state.message == "Which rounding mode do you want?"
+    assert "Which rounding mode" in result.output
 
 
 def test_claude_sessions_may_run_only_the_repository_checks(tmp_path: Path, fake: Fake) -> None:

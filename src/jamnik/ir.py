@@ -99,7 +99,14 @@ class Observe(Model):
     how: str
 
 
-Check = Annotated[RunCommand | AddTest | Observe, Field(discriminator="kind")]
+class StayIn(Model):
+    """Only these paths may change: a limit the user stated, checked against the diff."""
+
+    kind: Literal["scope"] = "scope"
+    paths: tuple[str, ...]
+
+
+Check = Annotated[RunCommand | AddTest | Observe | StayIn, Field(discriminator="kind")]
 
 
 class Criterion(Model):

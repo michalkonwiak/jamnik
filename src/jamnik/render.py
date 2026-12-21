@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 
-from jamnik.ir import AddTest, Answered, FromRepo, Observe, RunCommand, Stated, TaskSpec
+from jamnik.ir import AddTest, Answered, FromRepo, Observe, RunCommand, Stated, StayIn, TaskSpec
 
 
 class Target(StrEnum):
@@ -79,6 +79,8 @@ def _check(c: object) -> str:
             return f"add test: {d}"
         case Observe(how=h):
             return f"observe: {h}"
+        case StayIn():
+            return "JAMNIK checks the diff stays within these paths"
         case _:
             return ""
 

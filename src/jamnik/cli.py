@@ -213,7 +213,7 @@ def _resume_headless(repo: Repo, run_id: int, review: bool) -> None:
 
 
 def _drive(state: loop.RunState, spec: TaskSpec, review: bool) -> None:
-    reviewer = make_backend(state.agent, None) if review else None
+    reviewer = make_backend(state.agent, state.model) if review else None
     with err.status(f"run #{state.id}: {state.agent} working in {state.worktree}..."):
         state = loop.drive(state, spec, make_agent(state.agent, state.model), reviewer)
     _report_run(state)
@@ -238,8 +238,10 @@ def _report_run(state: loop.RunState) -> None:
     if state.review:
         verdict = "approved" if state.review.approve else f"{len(state.review.findings)} findings"
         err.print(f"[dim]review: {verdict}[/dim]")
+    if state.message:
+        err.print(f"[dim]agent: {state.message[:600]}[/dim]")
     if state.note:
-        err.print(f"[dim]{state.note[:600]}[/dim]")
+        err.print(f"[yellow]{state.note[:600]}[/yellow]")
     if state.preexisting:
         err.print(f"[yellow]failed before the run too: {', '.join(state.preexisting)}[/yellow]")
     style = RUN_STYLE[state.status]
