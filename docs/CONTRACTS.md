@@ -88,6 +88,7 @@ The hook exits 0 on every error.
 9. `jamnik run --resume <id>` continues from the last checkpoint. A phase that was cut off mid-call runs again. A taken or dropped run cannot be resumed (exit 2). One process drives a run at a time: driving, taking, or dropping holds `$JAMNIK_HOME/locks/run-<id>.pid`, and a run held by a live process exits 2 ("in progress"). A lock left by a dead process is taken over. `jamnik runs` lists a `running` run with no live holder as interrupted, with the resume command. Ctrl-C keeps the last checkpoint and exits 130.
 10. `jamnik runs take <id>` applies a finished run's change (base to worktree, committed or staged) to your working tree as uncommitted edits, then removes the run's worktree and branch. If any hunk does not apply, nothing changes and the run stays (exit 1). Taking a run twice exits 2.
 11. `jamnik runs drop <id>` removes the run's worktree and branch and leaves your tree alone. Dropping twice changes nothing.
+12. `jamnik runs show <id>` prints the run's last report (verdicts, the agent's reply, JAMNIK's note, changed files, the trace path) and changes nothing.
 
 ## Memory
 
