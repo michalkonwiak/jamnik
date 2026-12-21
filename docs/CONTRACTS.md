@@ -63,3 +63,5 @@ The hook exits 0 on every error.
 ## Model output
 
 The model fills `compiler.Draft` through a strict JSON schema from `compiler.draft_schema()`. Every object lists all properties as required and sets `additionalProperties: false`, which both the Claude and Codex CLIs accept.
+
+A draft constraint can cite a bare fact id such as `F5` or include its exact source as `F5 (AGENTS.md)`. Grounding stores the canonical id and rejects a reference whose source does not match.

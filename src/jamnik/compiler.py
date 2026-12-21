@@ -322,18 +322,19 @@ def ground(
             continue
         index_to_id[i] = rid
 
-    docs_by_id = {f.id: f for f in docs}
-    fact_ids = {f.id for f in facts} | docs_by_id.keys()
+    doc_ids = {f.id for f in docs}
+    facts_by_ref = {f.id: f for f in [*facts, *docs]}
+    facts_by_ref.update({f"{f.id} ({f.source})": f for f in [*facts, *docs]})
     for c in draft.constraints:
-        if c.fact not in fact_ids:
+        fact = facts_by_ref.get(c.fact)
+        if fact is None:
             diag(
                 "J002",
                 Severity.WARNING,
                 f"Dropped constraint citing unknown fact {c.fact}: {c.text}",
             )
             continue
-        doc = docs_by_id.get(c.fact)
-        allowed_numbers = _numbers(doc.claim) if doc else repo_numbers
+        allowed_numbers = _numbers(fact.claim) if fact.id in doc_ids else repo_numbers
         if invented := _numbers(c.text) - allowed_numbers:
             diag(
                 "J008",
@@ -342,7 +343,7 @@ def ground(
             )
         else:
             reqs.append(
-                Requirement(id=f"R{len(reqs) + 1}", text=c.text, origin=FromRepo(fact=c.fact))
+                Requirement(id=f"R{len(reqs) + 1}", text=c.text, origin=FromRepo(fact=fact.id))
             )
 
     if not any(isinstance(r.origin, Stated | Answered) for r in reqs):

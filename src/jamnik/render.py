@@ -138,7 +138,7 @@ def sections(spec: TaskSpec, outline_lines: int, max_files: int) -> list[Section
                 [
                     f"- {f.id}: [{f.source}]"
                     if f.id.startswith("D")
-                    else f"- {f.claim} [{f.source}]"
+                    else f"- {f.id}: {f.claim} [{f.source}]"
                     for f in spec.facts
                 ],
             )

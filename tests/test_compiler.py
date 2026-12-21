@@ -269,6 +269,28 @@ def test_constraints_cannot_invent_values_either(shop: Path) -> None:
     assert "J008" in {d.code for d in spec.diagnostics}
 
 
+def test_constraint_id_can_include_its_exact_source(shop: Path) -> None:
+    repo = scan(shop)
+    fact = next(f for f in repo.facts() if f.source == "AGENTS.md")
+    valid = "Use integer cents"
+    invalid = "Use floating point amounts"
+    backend = FakeBackend(
+        draft(
+            constraints=[
+                {"text": valid, "fact": f"{fact.id} ({fact.source})"},
+                {"text": invalid, "fact": f"{fact.id} (docs/missing.md)"},
+            ]
+        )
+    )
+    spec = compile_task(RAW, repo, backend).spec
+    constraints = [
+        (r.text, r.origin.fact) for r in spec.requirements if isinstance(r.origin, FromRepo)
+    ]
+    assert constraints == [(valid, fact.id)]
+    assert any(d.code == "J002" and invalid in d.message for d in spec.diagnostics)
+    assert f"{fact.id}: {fact.claim} [{fact.source}]" in render(spec)
+
+
 @pytest.mark.parametrize(
     ("command", "known"),
     [
