@@ -20,11 +20,11 @@ export function Welcome({
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="mx-auto flex min-h-full max-w-[880px] flex-col justify-center px-10 py-14">
-        <div className="eyebrow rise">Agentic engineering, verified</div>
+        <div className="eyebrow rise">Agentic engineering, with evidence</div>
         <h1 className="display rise mt-4 text-[clamp(44px,6.4vw,76px)] [animation-delay:40ms]">
           Say what should change.
           <br />
-          <em className="text-accent">Get proof it did.</em>
+          <em className="text-accent">See whether it did.</em>
         </h1>
         <p className="rise mt-6 max-w-[540px] text-[15px] leading-relaxed text-muted [animation-delay:80ms]">
           JAMNIK turns a request into a checked spec, hands it to Claude Code or Codex in an

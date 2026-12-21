@@ -216,17 +216,24 @@ export function Switch({
   );
 }
 
+/** The mark: a long, low dachshund whose body and tail are also a check (assets/brand). */
 export function Sygnet({ className = "" }: { className?: string }) {
   return (
-    <svg viewBox="0 0 64 64" fill="none" aria-hidden className={className}>
-      <circle cx="38" cy="13" r="5.5" fill="currentColor" />
+    <svg
+      viewBox="0 0 64 64"
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      className={className}
+    >
       <path
-        d="M38 26 V41 C38 50.5 31.5 55 25 55 C20 55 16.5 52 15 47.5"
-        stroke="currentColor"
-        strokeWidth="9"
-        strokeLinecap="round"
-        strokeLinejoin="round"
+        d="M6 32.5 Q7 26 12.5 25.5 Q15.5 25.5 17.5 29 L20.5 34 Q22 36.5 25 36.5 H44 L56.5 16.5"
+        strokeWidth="7"
       />
+      <path d="M12.5 28 Q11 33 13 37" strokeWidth="3.5" />
+      <path d="M24.5 37 V46 M41.5 37 V46" strokeWidth="5.5" />
     </svg>
   );
 }

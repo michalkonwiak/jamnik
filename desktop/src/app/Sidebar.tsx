@@ -142,7 +142,7 @@ export function Sidebar({
       </nav>
 
       <footer className="flex h-10 shrink-0 items-center gap-2 border-t border-line px-4">
-        <Sygnet className="size-3.5 text-accent" />
+        <Sygnet className="size-5 text-accent" />
         <span className="font-mono text-[10.5px] tracking-[0.12em] text-muted">JAMNIK</span>
         <span className="ml-auto flex items-center gap-1.5 font-mono text-[10.5px] text-faint" title={coreTitle(status)}>
           <Dot
