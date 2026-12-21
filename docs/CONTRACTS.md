@@ -66,10 +66,11 @@ The hook exits 0 on every error.
 
 1. Only commands the repository defines run: the commands for the `test`, `lint`, `typecheck`, and `check` roles, and criterion commands that pass `compiler.is_known_command` against the current scan. Each runs once, without a shell, with a per-command timeout (600 s by default).
 2. A `Finding` is `confirmed` on exit 0, `refuted` on any other exit code, and `inconclusive` on a timeout or a command that cannot start.
-3. A criterion with an unknown command, a test to add, or an observation is `inconclusive`, with the reason. Agent claims never produce a verdict.
-4. For read-only kinds (`investigate`, `review`), the one check is that `git status` shows no change.
-5. `diff_sha256` hashes `git diff HEAD` plus untracked files. Secret-looking untracked files contribute their path only.
-6. Exit codes: 0 when nothing is refuted, 1 when anything is refuted, 2 when the repository has no compiled spec.
+3. A test to add (`AddTest`) is `refuted` when no test file (`repo.is_test`) changed, `confirmed` when one changed and the repository's test command passes, `refuted` when that command fails, and `inconclusive` when the repository has no test command. Whether the new test checks the right thing is not judged.
+4. A criterion with an unknown command or an observation is `inconclusive`, with the reason. Agent claims never produce a verdict.
+5. For read-only kinds (`investigate`, `review`), the one check is that `git status` shows no change.
+6. `diff_sha256` hashes `git diff HEAD` plus untracked files. Secret-looking untracked files contribute their path only.
+7. Exit codes: 0 when nothing is refuted, 1 when anything is refuted, 2 when the repository has no compiled spec.
 
 ## Headless runs
 

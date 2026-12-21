@@ -67,6 +67,25 @@ def test_search_ranks_files_that_use_an_identifier_named_in_the_request(shop: Pa
     assert "src/shop/report.py" in hits[:4]
 
 
+def test_tests_are_found_by_name_and_by_import(shop: Path) -> None:
+    (shop / "tests" / "test_checkout.py").write_text("from shop.orders import order_total_cents\n")
+    (shop / "tests" / "test_misc.py").write_text("def test_nothing():\n    pass\n")
+    repo = scan(shop)
+
+    assert repo.tests_for("src/shop/cart.py") == ["tests/test_cart.py"]
+    assert repo.tests_for("src/shop/orders.py") == ["tests/test_checkout.py"]
+    assert repo.tests_for("src/shop/auth.py") == []
+
+
+def test_typescript_tests_reach_code_through_an_index_file(shop: Path) -> None:
+    (shop / "web").mkdir()
+    (shop / "web" / "money.ts").write_text("export function formatMoney(c: number) {}\n")
+    (shop / "web" / "index.ts").write_text('export { formatMoney } from "./money.ts";\n')
+    (shop / "web" / "app.test.ts").write_text('import { formatMoney } from "./index";\n')
+
+    assert scan(shop).tests_for("web/money.ts") == ["web/app.test.ts"]
+
+
 def test_outline_lists_python_symbols_with_line_numbers(shop: Path) -> None:
     outline = scan(shop).outline("src/shop/cart.py")
     assert "class Cart [add, subtotal_cents] :12" in outline

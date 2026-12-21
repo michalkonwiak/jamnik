@@ -55,7 +55,7 @@ def test_verdicts_come_from_exit_codes_and_judgment_stays_inconclusive(shop_git:
     assert criteria["Suite passes"] == ("confirmed", "exit 0")
     assert criteria["Smoke run"][0] == "inconclusive"
     assert "did not run" in criteria["Smoke run"][1]
-    assert criteria["Rounding is covered"][0] == "inconclusive"
+    assert criteria["Rounding is covered"] == ("refuted", "no test file was added or changed")
     assert sorted(r["command"] for r in bundle["runs"]) == [
         "make lint",
         "make test",
@@ -64,8 +64,26 @@ def test_verdicts_come_from_exit_codes_and_judgment_stays_inconclusive(shop_git:
     assert bundle["changed_files"] == ["Makefile"]
 
 
+def test_a_test_criterion_is_met_by_a_changed_test_file_and_a_passing_suite(
+    shop_git: Path,
+) -> None:
+    (shop_git / "Makefile").write_text(MAKEFILE.replace("false", "true"))
+    compiled(shop_git)
+    with (shop_git / "tests" / "test_cart.py").open("a") as f:
+        f.write("\n\ndef test_rounding():\n    assert True\n")
+
+    bundle = json.loads(run(shop_git, "--json").stdout)
+
+    criteria = {f["statement"]: (f["verdict"], f["reason"]) for f in bundle["criteria"]}
+    assert criteria["Rounding is covered"] == (
+        "confirmed",
+        "tests/test_cart.py changed and `make test` passes",
+    )
+
+
 def test_evidence_is_stored_per_repository(shop_git: Path) -> None:
     (shop_git / "Makefile").write_text(MAKEFILE.replace("false", "true"))
+    (shop_git / "tests" / "test_rounding.py").write_text("def test_it():\n    pass\n")
     compiled(shop_git)
 
     assert run(shop_git).exit_code == 0

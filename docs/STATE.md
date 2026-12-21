@@ -30,6 +30,13 @@ Start a session here. Update this file after each finished stage. Rules for mode
   - Verified on fakes: `tests/test_loop.py` (9 tests, fake `codex` and `claude` executables) covers the fix round, round cap, token cap, resume, review, secret filtering, the no-change case, and Claude's permission flags.
   - Not verified in a real session: the Codex and Claude resume and permission flags come from their installed `--help`, not from a run.
 
+- **M4, repository intelligence: started, verified offline.**
+  - Test-to-code map (`Repo.imports`, `Repo.tests_for`): by file name and by import, through `index.ts` and `__init__.py` re-exports. Python and relative JS/TS imports only.
+  - The offline spec lists the test of each of its top three source files (`why: tests <file>`). Spec size 315 to 321 estimated tokens in the compiler eval; file recall unchanged at 0.88 (`evals/results/context-offline-20261221-tests.json`). The benefit to the agent is an estimate: the reference solutions rarely touch tests.
+  - `verify` now decides test criteria: `refuted` when no test file changed, `confirmed` when one did and the test command passes.
+  - Cost on a synthetic 5,600-file repository with 1,400 test files: offline compile 0.45 to 0.49 s and 0.23 to 0.27 s for two requests (script in the session scratchpad, not committed; estimate-grade).
+  - Known limit: `repo.MAX_FILES` (6,000) cuts the scan in path order, so on larger repositories whole directories late in the alphabet (often `tests/`) are invisible.
+
 ## What the measurements say
 
 - Every arm passes every completed task on Sonnet and on `gpt-6.2-sol`. The fixture tasks do not separate the arms on correctness.
@@ -45,7 +52,7 @@ Start a session here. Update this file after each finished stage. Rules for mode
 
 ## Next tasks
 
-1. **M4, repository intelligence (no model calls):** tree-sitter symbols, an import graph, a test-to-code map (lets `verify` run the tests that cover the changed files and map `AddTest` criteria), and stale-fact detection by content hash. Measure with `evals/context_eval.py`.
+1. **M4, continued (no model calls):** replace the path-order `MAX_FILES` cut with one that keeps every directory represented; stale-fact detection by content hash; run only the tests that cover the changed files when the full suite is slow. Measure with `evals/context_eval.py` and the offline compiler eval.
 2. **Model checks waiting for a budget:**
    - One real headless run per agent CLI on a fixture task (one Codex, one Claude session) to confirm the resume and permission flags.
    - The compiler eval after the `repo.search` change (2 Codex calls): `--cases vat,free-shipping`, compared with `evals/results/compiler-codex-6.2-sol-medium-after.json`.

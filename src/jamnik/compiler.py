@@ -39,7 +39,7 @@ from jamnik.ir import (
     Stated,
     TaskSpec,
 )
-from jamnik.repo import IDENTIFIER, Repo, query_terms, terms
+from jamnik.repo import IDENTIFIER, Repo, is_test, query_terms, terms
 
 MAP_CHARS = 16_000
 PATHS_CHARS = 4_000
@@ -48,6 +48,7 @@ DOMAIN_CHARS = 8_000
 DOC_INDEX_LINES = 60
 OUTLINE_LINES = 12
 OFFLINE_DOC_SECTIONS = 3
+OFFLINE_TESTED_FILES = 3
 
 
 class DraftRequirement(Model):
@@ -443,6 +444,16 @@ def _offline(raw: str, repo: Repo, facts: list[Fact]) -> TaskSpec:
                 outline=repo.outline(path)[:OUTLINE_LINES],
             )
         )
+    listed = {f.path for f in files}
+    for src in [f.path for f in files if not is_test(f.path)][:OFFLINE_TESTED_FILES]:
+        for test in repo.tests_for(src)[:1]:
+            if test not in listed:
+                listed.add(test)
+                files.append(
+                    FileRef(
+                        path=test, why=f"tests {src}", outline=repo.outline(test)[:OUTLINE_LINES]
+                    )
+                )
     rules = [
         Fact(id=f"D{i}", claim=f'{s.path} "{s.heading}": {s.body}', source=f"{s.path}:{s.line}")
         for i, s in enumerate(repo.doc_search(raw, matched_only=True)[:OFFLINE_DOC_SECTIONS], 1)

@@ -44,6 +44,7 @@ Status (2026-12-21): built and tested with fake agent CLIs ([ADR 0008](adr/0008-
 ## M4. Repository intelligence
 
 - Tree-sitter symbols for the top languages, an import graph, and a mapping between tests and the code they exercise.
+- Status (2026-12-21): a test-to-code map without tree-sitter is done. `Repo.imports` resolves Python and relative JS/TS imports, `Repo.tests_for` finds tests by name and by import (through re-export files), the offline spec lists the test of each top source file, and `verify` decides test criteria from git and the test command. Tree-sitter waits for an eval that shows the regex outlines failing.
 - Facts carry content hashes. A fact whose source changed is marked stale and not shown.
 - A larger fixture (more than 10,000 files) to find where lexical ranking fails, and graph ranking only if it measurably helps.
 

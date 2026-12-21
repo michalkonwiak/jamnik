@@ -166,6 +166,15 @@ def test_process_comes_from_policy_not_from_the_model(shop: Path) -> None:
     assert "This passes, run as one command: `uv run pytest && uv run ruff check .`." in spec.done
 
 
+def test_offline_compile_points_to_the_tests_of_the_code_it_lists(shop: Path) -> None:
+    (shop / "tests" / "test_checkout.py").write_text("from shop.orders import order_total_cents\n")
+
+    spec = compile_task("zmień liczenie dostawy", scan(shop), None).spec
+
+    why = {f.path: f.why for f in spec.files}
+    assert why["tests/test_checkout.py"] == "tests src/shop/orders.py"
+
+
 def test_offline_compile_uses_no_model_and_finds_context(shop: Path) -> None:
     compiled = compile_task("fix the discount rounding in cart totals", scan(shop), None)
     spec = compiled.spec

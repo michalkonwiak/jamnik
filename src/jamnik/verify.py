@@ -1,8 +1,9 @@
 """Check a TaskSpec against the working tree and keep the evidence.
 
 Only commands the repository defines are run, each once, without a shell. A verdict
-comes from an exit code or from git, never from what an agent reported: a criterion that
-needs judgment (a test to add, something to observe) stays `inconclusive` and says why.
+comes from an exit code or from git, never from what an agent reported. A test to add is
+met when a test file changed and the suite passes. A criterion that needs judgment
+(something to observe) stays `inconclusive` and says why.
 """
 
 from __future__ import annotations
@@ -12,12 +13,13 @@ import os
 import shlex
 import subprocess
 import time
+from collections.abc import Callable
 from enum import StrEnum
 
 from jamnik import policy
 from jamnik.compiler import is_known_command
 from jamnik.ir import AddTest, Model, Observe, RunCommand, TaskSpec
-from jamnik.repo import SECRET, Repo
+from jamnik.repo import SECRET, Repo, is_test
 
 TAIL_CHARS = 1500
 TIMEOUT_S = 600
@@ -125,6 +127,24 @@ def _from_run(ev: Evidence) -> tuple[Verdict, str]:
     return Verdict.REFUTED, f"exit {ev.exit_code}"
 
 
+def _test_added(
+    changed: tuple[str, ...], repo: Repo, run: Callable[[str], Evidence]
+) -> tuple[Verdict, str]:
+    """A test criterion is met when a test file changed and the test suite passes. Whether the
+    new test checks the right thing stays a judgment the evidence cannot make."""
+    tests = [p for p in changed if is_test(p)]
+    if not tests:
+        return Verdict.REFUTED, "no test file was added or changed"
+    shown = ", ".join(tests[:3])
+    command = repo.command("test")
+    if command is None:
+        return Verdict.INCONCLUSIVE, f"{shown} changed, but the repository defines no test command"
+    verdict, reason = _from_run(run(command.command))
+    if verdict is Verdict.CONFIRMED:
+        return verdict, f"{shown} changed and `{command.command}` passes"
+    return verdict, f"{shown} changed; `{command.command}`: {reason}"
+
+
 def verify(spec: TaskSpec, compile_id: int, repo: Repo, timeout: int = TIMEOUT_S) -> Bundle:
     runs: dict[str, Evidence] = {}
 
@@ -179,14 +199,10 @@ def verify(spec: TaskSpec, compile_id: int, repo: Repo, timeout: int = TIMEOUT_S
                         command=cmd,
                     )
                 )
-            case AddTest(description=d):
+            case AddTest():
+                verdict, reason = _test_added(changed, repo, run)
                 criteria.append(
-                    Finding(
-                        id=c.id,
-                        statement=c.statement,
-                        verdict=Verdict.INCONCLUSIVE,
-                        reason=f"needs a test that JAMNIK cannot map yet: {d}",
-                    )
+                    Finding(id=c.id, statement=c.statement, verdict=verdict, reason=reason)
                 )
             case Observe(how=h):
                 criteria.append(

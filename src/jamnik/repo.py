@@ -233,6 +233,7 @@ class Repo:
     agent_docs: dict[str, str]
     is_git: bool
     _outline_cache: dict[str, tuple[str, ...]] = field(default_factory=dict[str, tuple[str, ...]])
+    _import_cache: dict[str, frozenset[str]] = field(default_factory=dict[str, frozenset[str]])
 
     @property
     def languages(self) -> list[tuple[str, int]]:
@@ -331,6 +332,82 @@ class Repo:
         scores = self._doc_index.score(q)
         order = sorted(range(len(scores)), key=lambda i: (-scores[i], i))
         return [self.doc_sections[i] for i in order if scores[i] > 0 or not matched_only]
+
+    @cached_property
+    def test_files(self) -> list[str]:
+        return [f for f in self.files if is_test(f)]
+
+    @cached_property
+    def _test_texts(self) -> dict[str, str]:
+        return {t: self.text(t) or "" for t in self.test_files}
+
+    @cached_property
+    def _modules(self) -> dict[str, list[str]]:
+        """Every dotted-name suffix of every Python file: `src/shop/cart.py` registers
+        `src.shop.cart`, `shop.cart`, and `cart`, so `import shop.cart` resolves in a src layout."""
+        out: dict[str, list[str]] = {}
+        for f in self.files:
+            if f.endswith(".py"):
+                parts = f[:-3].split("/")
+                if parts[-1] == "__init__":
+                    parts = parts[:-1]
+                for i in range(len(parts)):
+                    out.setdefault(".".join(parts[i:]), []).append(f)
+        return out
+
+    def imports(self, path: str) -> frozenset[str]:
+        """Repository files that `path` imports. Python and relative JS/TS imports only."""
+        if path not in self._import_cache:
+            text = self.text(path) or ""
+            if path.endswith(".py"):
+                found = {
+                    f
+                    for name in _py_imports(path, text)
+                    if len(hits := self._modules.get(name, [])) == 1 or "." in name
+                    for f in hits
+                }
+            else:
+                found = {
+                    f for spec in _JS_IMPORT.findall(text) if (f := self._resolve_js(path, spec))
+                }
+            self._import_cache[path] = frozenset(found - {path})
+        return self._import_cache[path]
+
+    def _resolve_js(self, path: str, spec: str) -> str | None:
+        base = os.path.normpath(os.path.join(os.path.dirname(path), spec))
+        stems = [base, base.removesuffix(".js")] if base.endswith(".js") else [base]
+        for stem in stems:
+            for cand in (
+                stem,
+                *(stem + e for e in _JS_EXT),
+                *(f"{stem}/index{e}" for e in _JS_EXT),
+            ):
+                if cand in self._file_set:
+                    return cand
+        return None
+
+    def tests_for(self, path: str) -> list[str]:
+        """Test files that exercise `path`: those named after it (`test_cart.py`,
+        `cart.test.ts`) and those that import it, named matches first."""
+        stem = Path(path).parent.name if Path(path).stem == "__init__" else Path(path).stem
+        named = [t for t in self.test_files if _test_subject(t) == stem]
+        # Parsing every test file is slow on large repositories, so only tests that mention
+        # the file's name or one of its symbols are parsed.
+        words = {stem, *_DEFINED.findall("\n".join(self.outline(path)))}
+        importing = [
+            t
+            for t in self.test_files
+            if t not in named
+            and any(w in self._test_texts[t] for w in words)
+            and path in self._reachable(t)
+        ]
+        return named + importing
+
+    def _reachable(self, path: str) -> frozenset[str]:
+        """Direct imports plus whatever re-export hubs (`index.ts`, `__init__.py`) import."""
+        direct = self.imports(path)
+        hubs = [f for f in direct if Path(f).stem in ("index", "__init__")]
+        return direct.union(*(self.imports(h) for h in hubs))
 
     def exists(self, path: str) -> bool:
         return path in self._file_set
@@ -496,6 +573,49 @@ def _signature(args: ast.arguments) -> str:
     if args.kwarg:
         out.append(f"**{args.kwarg.arg}")
     return ", ".join(out)
+
+
+TEST_FILE = re.compile(
+    r"(?:^|/)(?:tests?|__tests__|spec)/|(?:^|/)test_[^/]*\.py$|_test\.(?:py|go)$|"
+    r"\.(?:test|spec)\.[cm]?[jt]sx?$"
+)
+_JS_IMPORT = re.compile(r"""(?:from\s+|import\s*\(?\s*|require\(\s*)["'](\.{1,2}/[^"']+)["']""")
+_JS_EXT = (".ts", ".tsx", ".js", ".jsx", ".mjs")
+# The symbol an outline line names: `def apply_discount(...) :22`, `formatMoney :6`.
+_DEFINED = re.compile(
+    r"^(?:(?:async\s+)?(?:def|class|function|const|interface|type|fn|func|struct|enum)\s+)?(\w{3,})",
+    re.MULTILINE,
+)
+
+
+def is_test(path: str) -> bool:
+    return Path(path).suffix in LANG and bool(TEST_FILE.search(path))
+
+
+def _test_subject(path: str) -> str:
+    """`tests/test_cart.py`, `cart_test.go`, and `cart.spec.ts` are all about `cart`."""
+    name = Path(path).name.split(".")[0]
+    return name.removeprefix("test_").removesuffix("_test")
+
+
+def _py_imports(path: str, text: str) -> set[str]:
+    """Dotted module names a Python file imports, with relative imports made absolute."""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return set()
+    package = path.split("/")[:-1]
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names |= {a.name for a in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            base = package[: len(package) - node.level + 1] if node.level else []
+            module = ".".join([*base, *([node.module] if node.module else [])])
+            if module:
+                names.add(module)
+            names |= {f"{module}.{a.name}" if module else a.name for a in node.names}
+    return names
 
 
 def _outline(path: str, text: str) -> tuple[str, ...]:
