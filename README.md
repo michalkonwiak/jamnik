@@ -50,6 +50,28 @@ jamnik verify           # the latest spec for this repository; --id N for anothe
 
 `verify` runs only commands the repository defines (the Definition of Done checks and known criterion commands), each once and without a shell. Each check and criterion gets a verdict: `confirmed` or `refuted` from an exit code or from git, or `inconclusive` with the reason, for a test to add, something to observe, or a command the repository does not define. The evidence bundle (commands, exit codes, output tails, HEAD, and a hash of the diff) is stored with the compile. The exit code is 1 when anything is refuted.
 
+### From any MCP client
+
+`jamnik mcp` serves two tools over stdio: `compile` (request, optional `answers`, `backend` defaulting to `offline`) and `verify` (the latest or a given compile). The client is already a model, so `compile` makes no model call unless you pass `backend="claude"` or `"codex"`.
+
+```sh
+claude mcp add jamnik -- jamnik mcp                                    # Claude Code
+```
+
+```toml
+# ~/.codex/config.toml
+[mcp_servers.jamnik]
+command = "jamnik"
+args = ["mcp"]
+```
+
+```json
+// .cursor/mcp.json
+{ "mcpServers": { "jamnik": { "command": "jamnik", "args": ["mcp"] } } }
+```
+
+The stdio server is tested with the MCP Python SDK client. Registration in each of the three clients is not tested yet.
+
 ## What a spec contains
 
 | Section | Source | Checked by |

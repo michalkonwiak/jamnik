@@ -71,6 +71,13 @@ The hook exits 0 on every error.
 5. `diff_sha256` hashes `git diff HEAD` plus untracked files. Secret-looking untracked files contribute their path only.
 6. Exit codes: 0 when nothing is refuted, 1 when anything is refuted, 2 when the repository has no compiled spec.
 
+## MCP tools
+
+`jamnik mcp` serves over stdio.
+
+- `compile(request, repo=".", backend="offline", model=None, answers=None, target="markdown")` returns `compile_id`, `ready`, `questions`, `prompt` (rendered for `target`), and `spec` (the `TaskSpec` as JSON). Every call is recorded like `jamnik compile`.
+- `verify(repo=".", compile_id=None, timeout=600)` returns the `verify.Bundle` fields plus `refuted`, and stores the bundle. With no compile for the repository it fails with an error.
+
 ## Model output
 
 The model fills `compiler.Draft` through a strict JSON schema from `compiler.draft_schema()`. Every object lists all properties as required and sets `additionalProperties: false`, which both the Claude and Codex CLIs accept.

@@ -183,11 +183,7 @@ def verify_cmd(
     Exit code: 0 when nothing is refuted, 1 when a check is refuted, 2 when there is no spec.
     """
     repo = scan(repo_root)
-    if compile_id is None:
-        latest = store.recent(repo.root, limit=1)
-        target = latest[0] if latest else None
-    else:
-        target = store.entry(repo.root, compile_id)
+    target = store.target(repo.root, compile_id)
     if target is None:
         err.print("[red]No compiled spec for this repository.[/red] Run `jamnik compile` first.")
         raise typer.Exit(2)
@@ -207,6 +203,14 @@ def verify_cmd(
             f"HEAD {bundle.head[:12] or '-'}[/dim]"
         )
     raise typer.Exit(1 if bundle.refuted else 0)
+
+
+@app.command()
+def mcp() -> None:
+    """Serve `compile` and `verify` over MCP (stdio) for Cursor, Codex, and Claude."""
+    from jamnik.mcp_server import main
+
+    main()
 
 
 @app.command(hidden=True)

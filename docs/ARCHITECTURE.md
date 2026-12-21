@@ -48,7 +48,7 @@ The model compile fills an 8,000-character budget with ranked doc sections. Unma
 
 `store.py` keeps compile history, evidence bundles, and the symbol-outline cache in one SQLite file (`~/.local/state/jamnik/jamnik.db`, or `$JAMNIK_HOME`). Every row is keyed by repository root.
 
-`hook.py` is the Claude Code `UserPromptSubmit` hook. `cli.py` is the Typer shell. Neither holds logic that the other modules do not already own.
+`mcp_server.py` exposes `compile` and `verify` over MCP (stdio) with the same records as the CLI; `compile` defaults to the offline backend. `hook.py` is the Claude Code `UserPromptSubmit` hook. `cli.py` is the Typer shell. Neither holds logic that the other modules do not already own.
 
 ## Why these technologies
 

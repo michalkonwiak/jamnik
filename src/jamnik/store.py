@@ -163,3 +163,11 @@ def entry(repo: Path, compile_id: int) -> Entry | None:
         seconds=r[4],
         cost_usd=r[5],
     )
+
+
+def target(repo: Path, compile_id: int | None) -> Entry | None:
+    """The given compile of this repository, or its latest when `compile_id` is None."""
+    if compile_id is not None:
+        return entry(repo, compile_id)
+    latest = recent(repo, limit=1)
+    return latest[0] if latest else None
