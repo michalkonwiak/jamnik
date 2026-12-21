@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import stat
 from pathlib import Path
 
@@ -191,3 +192,35 @@ def test_codex_compile_ignores_the_users_plugins_and_mcp_servers(
     args = args_file.read_text().splitlines()
     assert {"--ignore-user-config", "--ignore-rules"} <= set(args)
     assert args[args.index("--sandbox") + 1] == "read-only"
+
+
+def test_doctor_names_a_missing_git_identity_and_how_to_fix_it(
+    shop_git: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = tmp_path / "gitconfig"
+    config.write_text("[user]\n\tuseConfigOnly = true\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+    result = runner.invoke(cli.app, ["doctor", "-C", str(shop_git)])
+
+    assert result.exit_code == 0, result.output
+    assert "git identity" in result.output
+    assert "git config --global user.email" in result.output
+    assert "Claude Code hook" in result.output
+
+
+def test_doctor_fails_when_no_agent_cli_is_installed(
+    shop_git: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    git = shutil.which("git")
+    assert git
+    (bin_dir / "git").symlink_to(git)
+    monkeypatch.setenv("PATH", str(bin_dir))
+
+    result = runner.invoke(cli.app, ["doctor", "-C", str(shop_git)])
+
+    assert result.exit_code == 1
+    assert "neither claude nor codex is on PATH" in result.output

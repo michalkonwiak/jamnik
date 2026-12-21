@@ -15,6 +15,8 @@ git clone https://github.com/michalkonwiak/jamnik && cd jamnik
 uv tool install .
 ```
 
+Then, in the repository you work on, run `jamnik doctor`. It checks git and your git identity, the agent CLIs, the test and lint commands JAMNIK found, the Claude Code hook, and runs left interrupted or unclaimed, and prints the command that fixes each problem. It makes no model calls.
+
 ## Use it
 
 Compile a request and print the spec:

@@ -14,7 +14,7 @@ import typer
 from rich.console import Console
 from rich.prompt import Confirm, Prompt
 
-from jamnik import loop, memory, store
+from jamnik import doctor, loop, memory, store
 from jamnik.agents import make_agent
 from jamnik.backends import Backend, BackendError, make_backend
 from jamnik.compiler import Compiled, compile_task
@@ -523,6 +523,19 @@ def hook() -> None:
 
 
 HOOK_COMMAND = "hook"
+DOCTOR_STYLE = {doctor.Level.OK: "green", doctor.Level.WARN: "yellow", doctor.Level.FAIL: "red"}
+
+
+@app.command("doctor")
+def doctor_cmd(repo_root: RepoOpt = Path(".")) -> None:
+    """Check what JAMNIK relies on here: git, agent CLIs, checks, the hook, leftover runs."""
+    found = doctor.checks(scan(repo_root))
+    for f in found:
+        style = DOCTOR_STYLE[f.level]
+        err.print(f"[{style}]{f.level:5}[/{style}] {f.name}: {f.detail}")
+        if f.fix:
+            err.print(f"      fix: {f.fix}", soft_wrap=True)
+    raise typer.Exit(1 if any(f.level is doctor.Level.FAIL for f in found) else 0)
 
 
 @app.command()
