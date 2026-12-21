@@ -50,6 +50,8 @@ Mean over 3 runs, with the range in parentheses where runs differed. Offline is 
 | claude haiku | 0.96 (0.89 to 1.00) | 1.00 | 0.78 (0.67 to 0.83) | 0.78 (0.67 to 0.83) | 0.02 (0 to 0.06) | 1004 | 11.5 | $0.0015 |
 | claude sonnet | 1.00 | 1.00 | 1.00 | 0.67 | 0 | 790 | 7.5 | $0.013 |
 
+Update, 2026-12-21: offline now scores kind 1.00 and file recall 1.00 with 321-token specs (`evals/results/compiler-offline-20261221-search.json` and later runs), after a Polish-to-English glossary, exact-identifier matching, and two bugfix patterns. Those rules were written against these cases, so the result is in-sample. `uv run python -m evals.context_eval` scores offline file selection on the 25 outcome tasks: 0.567 before, 0.88 after, also in-sample.
+
 What the numbers say:
 
 - Offline misses files mostly on Polish requests against English code. Lexical matching cannot bridge languages. That is why the hook offers `jj ` for a model compile.

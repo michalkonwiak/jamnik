@@ -24,13 +24,13 @@ The product promises:
 
 | Mode | Status | How |
 | --- | --- | --- |
-| Compile | Shipped | `jamnik compile`, or the hook with the `jj ` prefix |
+| Compile | Shipped | `jamnik compile` (offline by default), the hook, or MCP `compile`; `-b` or the `jj ` prefix for a model compile |
 | Execute | Shipped (hand-off) | `jamnik run` compiles, shows the spec, and starts `claude` or `codex` with it |
 | Investigate, Review | Shipped as task kinds | The compiler classifies the request, and `policy.py` gives read-only kinds a no-edit workflow |
 | Plan | Shipped for high risk | High-risk specs require a plan with a rollback path and a stop for approval |
-| Verify | M2 | `jamnik verify` runs the spec's checks and records evidence |
-| Autopilot | M3 | Headless run with an independent reviewer, inside granted permissions |
-| Learn | M5 | Answers and corrections become repository facts, gated by evals |
+| Verify | Shipped | `jamnik verify` or MCP `verify` runs the spec's checks and records evidence |
+| Autopilot | Built, tested on fake CLIs only | `jamnik run --headless`: worktree, verify, fix rounds in the same session, review for high risk, caps, resume |
+| Learn | Built | `jamnik memory`: answers become candidates, confirmed facts reach compiles, every change is revertible |
 
 ## Non-goals
 

@@ -116,11 +116,11 @@ On 12 labeled requests (8 Polish, 4 English) against the fixture repository, `uv
 
 | Backend | Kind accuracy | File recall | Question precision | Question recall | Spec tokens | Cost per compile |
 | --- | --- | --- | --- | --- | --- | --- |
-| offline | 0.78 | 0.60 | n/a | 0.00 | 274 | $0 |
+| offline (default) | 1.00* | 1.00* | n/a | 0.00 | 321 | $0 |
 | claude haiku (3 runs) | 0.96 | 1.00 | 0.78 | 0.78 | 1004 | $0.0015 |
-| claude sonnet (3 runs, default) | 1.00 | 1.00 | 1.00 | 0.67 | 790 | $0.013 |
+| claude sonnet (3 runs, default model compile) | 1.00 | 1.00 | 1.00 | 0.67 | 790 | $0.013 |
 
-One case moves question recall by 17 points. [docs/TESTING.md](docs/TESTING.md) has the ranges and the commands to repeat the checks. The [outcome benchmark report](docs/OUTCOME-BENCHMARK.md) compares raw prompts, JAMNIK, and pstack on hidden tests and records the partial run.
+\* In-sample: the offline rules (Polish glossary, identifier matching, bugfix patterns) were tuned on these 12 cases on 2026-12-21; before that, offline scored 0.78 and 0.60. On the 25 outcome-benchmark tasks, offline file recall against the reference solutions is 0.88 (`uv run python -m evals.context_eval`), also in-sample. The model rows predate the change. One case moves question recall by 17 points. [docs/TESTING.md](docs/TESTING.md) has the ranges and the commands to repeat the checks. The [outcome benchmark report](docs/OUTCOME-BENCHMARK.md) compares raw prompts, JAMNIK, and pstack on hidden tests and records the partial run.
 
 ## Docs
 
