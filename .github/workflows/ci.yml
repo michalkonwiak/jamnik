@@ -43,7 +43,10 @@ jobs:
         run: uv run --no-project python ../scripts/third_party.py desktop --check
       - run: pnpm typecheck
       - run: pnpm test
+      - run: pnpm test:output
       - run: pnpm build
+      - run: uv sync --locked --project ..
+      - run: pnpm test:workspace
       - run: cargo fmt --check
         working-directory: desktop/src-tauri
       - run: cargo clippy --all-targets -- -D warnings

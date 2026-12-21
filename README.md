@@ -1,21 +1,21 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/brand/hero-dark.svg">
-    <img alt="jamnik: Say what should change. See whether it did." src="assets/brand/hero-light.svg" width="720">
+    <img alt="JAMNIK. A smiling dachshund with a pixel tail and terminal prompt. Check agent changes with your own tests." src="assets/brand/hero-light.svg" width="900">
   </picture>
 </p>
 
 <p align="center">
   <a href="https://github.com/michalkonwiak/jamnik/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/michalkonwiak/jamnik/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-a3532a"></a>
-  <img alt="Desktop app: macOS, Apple Silicon" src="https://img.shields.io/badge/desktop-macOS%20%C2%B7%20Apple%20Silicon-1b1a18">
-  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-5b6470">
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-191919"></a>
+  <img alt="Desktop app: macOS, Apple Silicon" src="https://img.shields.io/badge/desktop-macOS%20%C2%B7%20Apple%20Silicon-333333">
+  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-686868">
 </p>
 
 JAMNIK sits between you and the coding agent you already use. You write a short request, in any language. JAMNIK reads the repository and turns the request into a spec: the files to read, the facts it relied on, and the checks that will decide whether the work is done. Then it runs Claude Code or Codex on that spec in a separate git worktree, runs your own tests and linters before and after, and shows each criterion as **confirmed**, **refuted**, or **inconclusive**, with the evidence. Nothing reaches your branch until you take it.
 
 <p align="center">
-  <img alt="The JAMNIK desktop app: a new task in a Python project, with setup checks on the right" src="assets/screenshots/new-task-dark.png" width="900">
+  <img alt="The JAMNIK desktop app: a compiled Python task with its agent prompt and repository permissions" src="assets/screenshots/new-task-dark.png" width="900">
 </p>
 
 ## Why

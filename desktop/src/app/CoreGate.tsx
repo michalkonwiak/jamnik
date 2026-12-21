@@ -1,7 +1,7 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { type CoreStatus, inDesktop, restartCore } from "../core/client";
 import { type Initialized, PROTOCOL } from "../core/protocol";
-import { Button, ErrorNote, Mono } from "../ui/kit";
+import { Button, ErrorNote, Sygnet, Mono } from "../ui/kit";
 
 const INSTALL = "uv tool install git+https://github.com/michalkonwiak/jamnik";
 
@@ -14,9 +14,9 @@ export function CoreGate({
   init: UseQueryResult<Initialized>;
 }) {
   return (
-    <div className="flex flex-1 items-center justify-center p-10">
-      <div className="flex w-full max-w-md flex-col gap-4">
-        <div className="eyebrow">JAMNIK Core</div>
+    <div className="flex flex-1 overflow-y-auto p-8">
+      <div className="rise m-auto flex w-full max-w-md flex-col gap-4">
+        <div className="eyebrow flex items-center gap-3"><Sygnet className="w-14"/> JAMNIK Core</div>
         <h1 className="display text-[40px]">{title(status, init)}</h1>
         {body(status, init)}
       </div>

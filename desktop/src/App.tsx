@@ -1,11 +1,12 @@
+import { PanelLeft, PanelRight, Search } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { pickProject } from "./app/actions";
 import { Composer } from "./app/Composer";
 import { CoreGate } from "./app/CoreGate";
 import { keys, useCoreStatus, useInitialize, useRunEvents, useRuns } from "./app/core";
-import { useWide } from "./app/layout";
-import { Palette } from "./app/Palette";
+import { Panel, useWide } from "./app/layout";
+
 import { RunPanel } from "./app/RunPanel";
 import { Sidebar } from "./app/Sidebar";
 import { useTheme } from "./app/theme";
@@ -15,6 +16,7 @@ import { setHome } from "./core/paths";
 import { PROTOCOL, type Project } from "./core/protocol";
 import { Kbd } from "./ui/kit";
 
+const Palette = lazy(() => import("./app/Palette"));
 const LAST_PROJECT = "jamnik.project";
 
 export type View = { kind: "new" } | { kind: "run"; id: number };
@@ -28,6 +30,9 @@ export function App() {
   useRunEvents(ready);
   const [theme, setTheme] = useTheme();
   const wide = useWide();
+  const docked = useWide(850);
+  const [navigation, setNavigation] = useState<boolean | null>(null);
+  useEffect(() => setNavigation(null), [docked]);
 
   // A major protocol change means this app and Core disagree on the contract.
   const compatible = init.data?.protocol.split(".")[0] === PROTOCOL.split(".")[0];
@@ -49,6 +54,7 @@ export function App() {
   const inspectorOpen = inspector ?? wide;
 
   const openProject = (p: Project) => {
+    if (!docked) setNavigation(false);
     setRoot(p.root);
     localStorage.setItem(LAST_PROJECT, p.root);
     setView({ kind: "new" });
@@ -71,6 +77,15 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if (!e.metaKey || e.altKey || e.ctrlKey) return;
       const key = e.key.toLowerCase();
+      if (document.querySelector("dialog[open]")) {
+        if (key !== "k" && key !== "\\") return;
+        if (!docked) setNavigation(false);
+        if (!wide) setInspector(false);
+        if (key === "\\") {
+          e.preventDefault();
+          return;
+        }
+      }
       if (key === "k") {
         e.preventDefault();
         setPalette((o) => !o);
@@ -89,36 +104,57 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [connected, project, inspectorOpen, openRepository]);
+  }, [connected, project, inspectorOpen, openRepository, docked, wide]);
 
   const title = !connected || !project ? null : view.kind === "new" ? "New task" : `Run ${view.id}`;
+  const showNav = navigation ?? (docked && !!title);
+  const dismissDrawer = () => {
+    if (!docked) setNavigation(false);
+  };
   const workspace = {
     wide,
     inspectorOpen,
+    onOpenInspector: () => setInspector(true),
     onCloseInspector: () => setInspector(false),
-    onStarted: (id: number) => setView({ kind: "run", id }),
+    onStarted: (id: number) => {
+      if (!wide) setInspector(false);
+      setView({ kind: "run", id });
+    },
   };
 
   return (
     <div className="flex h-full">
-      <Sidebar
-        connected={connected}
-        status={status}
-        init={init.data}
-        projects={projects.data}
-        project={project}
-        runs={runs.data}
-        onProject={openProject}
-        onAdd={() => add.mutate()}
-        addError={add.error}
-        view={view}
-        onView={setView}
-      />
+      <Panel side="navigation" docked={docked} open={showNav} onClose={() => setNavigation(false)}>
+        <Sidebar
+          connected={connected}
+          status={status}
+          init={init.data}
+          projects={projects.data}
+          project={project}
+          runs={runs.data}
+          onProject={openProject}
+          onAdd={() => add.mutate()}
+          addError={add.error}
+          view={view}
+          onView={(v) => {
+            setView(v);
+            dismissDrawer();
+          }}
+        />
+      </Panel>
       <main className="flex min-w-0 flex-1 flex-col bg-surface">
         <header
           data-tauri-drag-region
-          className="flex h-11 shrink-0 items-center gap-3 border-b border-line px-5"
+          className={`toolbar flex h-12 shrink-0 items-center gap-3 border-b border-line px-4 ${showNav && docked ? "" : "pl-21"}`}
         >
+          <button
+            aria-label="Toggle navigation"
+            aria-pressed={showNav}
+            title="Toggle navigation"
+            onClick={() => setNavigation(!showNav)}
+          >
+            <PanelLeft size={17} />
+          </button>
           {title && project && (
             <nav
               aria-label="Location"
@@ -135,7 +171,7 @@ export function App() {
               onClick={() => setPalette(true)}
               className="flex h-7 items-center gap-2 rounded-[7px] px-2 text-[12px] text-faint hover:bg-sunken hover:text-ink"
             >
-              Commands <Kbd>⌘K</Kbd>
+              <Search size={14} /> Commands <Kbd>⌘K</Kbd>
             </button>
             {connected && project && (
               <button
@@ -148,17 +184,7 @@ export function App() {
                   inspectorOpen ? "text-ink" : "text-faint"
                 }`}
               >
-                <svg
-                  viewBox="0 0 16 16"
-                  className="size-4"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.3"
-                  aria-hidden
-                >
-                  <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
-                  <path d="M10 2.5v11" />
-                </svg>
+                <PanelRight size={17} />
               </button>
             )}
           </div>
@@ -170,30 +196,30 @@ export function App() {
         ) : view.kind === "new" ? (
           <Composer key={project.root} project={project} {...workspace} />
         ) : (
-          <RunPanel
-            key={`${project.root}#${view.id}`}
-            project={project}
-            runId={view.id}
-            {...workspace}
-          />
+          <RunPanel key={`${project.root}#${view.id}`} project={project} runId={view.id} {...workspace} />
         )}
       </main>
-      <Palette
-        open={palette}
-        onOpenChange={setPalette}
-        projects={projects.data ?? []}
-        project={connected ? project : null}
-        runs={runs.data ?? []}
-        theme={theme}
-        actions={{
-          newTask: () => setView({ kind: "new" }),
-          openRepository: () => add.mutate(),
-          toggleInspector: () => setInspector(!inspectorOpen),
-          setTheme,
-          openProject,
-          openRun: (id) => setView({ kind: "run", id }),
-        }}
-      />
+      {palette && (
+        <Suspense fallback={null}>
+          <Palette
+            connected={connected}
+            open={palette}
+            onOpenChange={setPalette}
+            projects={projects.data ?? []}
+            project={connected ? project : null}
+            runs={runs.data ?? []}
+            theme={theme}
+            actions={{
+              newTask: () => setView({ kind: "new" }),
+              openRepository: () => add.mutate(),
+              toggleInspector: () => setInspector(!inspectorOpen),
+              setTheme,
+              openProject,
+              openRun: (id) => setView({ kind: "run", id }),
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

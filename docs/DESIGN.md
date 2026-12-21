@@ -1,65 +1,43 @@
-# Design system
+# Desktop design system
 
-The desktop app's visual language. Tokens live in `desktop/src/styles.css`; primitives in `desktop/src/ui/kit.tsx`. Components use the semantic token names only, never raw colors, so light and dark mode stay in step.
+The editor, spec, and run evidence share one reading column. Navigation owns projects and runs. The inspector owns run settings, trust, and usage. Core supplies every phase, verdict, and command.
 
-## Concept: the spec sheet
+## Identity and color
 
-JAMNIK's product is a contract and its evidence, so the interface reads like a precise engineering document rather than a chat. Titles are set in an editorial serif; clauses carry their ids in a mono margin (`C1`, `DoD-test`, `F3`); parts are divided by hairline rules; verdicts are stamped. Light mode is warm paper, dark mode is ink-graphite, and one copper accent marks intent.
+Use the graphite dachshund and uppercase wordmark together. The tail climbs in pixel steps. The terminal prompt on the dog matches the laptop illustration. Both masks inherit the foreground tone. The welcome screen pairs them with the engineer illustration. The [artwork guide](../assets/brand/README.md) covers the source paths and icon export.
 
-## Principles
+Use semantic tokens from `desktop/src/styles.css`. Components live in `desktop/src/ui/kit.tsx`.
 
-1. **Evidence first.** The screen shows what Core reported: verdicts, commands, files, tokens. Nothing is decorative, and nothing implies more certainty than the data holds.
-2. **Quiet by default.** Graphite neutrals carry the layout. Color appears only for intent (the accent) and for verdicts.
-3. **Native feel.** System fonts, macOS window chrome, system light and dark, standard keyboard shortcuts.
-4. **Every control is wired.** A control either calls Core or is disabled with the reason next to it.
+| Role | Light | Dark |
+| --- | --- | --- |
+| Window and side panels | #f5f5f4 | #151515 |
+| Reading column | #fdfdfc | #1b1b1b |
+| Editor and menus | #ffffff | #242424 |
+| Type, primary action, and mark | #191919 | #f7f7f6 |
+| Selected row | #e6e6e3 | #323232 |
 
-## Color
+Use color for outcomes and operational state. Pair green, red, and muted yellow with explicit labels. Keep selection neutral. The workspace test allows at most five levels of difference between RGB channels on the main surfaces. This leaves room for warm grays.
 
-| Token | Use |
-|---|---|
-| `canvas`, `surface`, `raised`, `sunken` | Backgrounds, from the window frame to inset wells |
-| `line`, `line-strong` | Dividers and control borders |
-| `ink`, `muted`, `faint` | Text: primary, secondary, metadata |
-| `accent`, `accent-soft`, `accent-ink` | The primary action, focus, selection. A warm copper. |
-| `confirmed`, `refuted`, `inconclusive` | Verify verdicts, and only those |
-| `running` | Work in progress |
+Use the system sans at 13 px for controls and 16 px for task input. Headings use weight 600 and scale with the reading column. Use monospace for commands, paths, identifiers, and aligned values.
 
-Each verdict and state color has a `-soft` background for badges. The dark palette is tuned separately, not inverted.
+## Window behavior
 
-## Type
+The minimum window is 540 × 420 px. The 48 px toolbar reserves space for the macOS window controls when navigation closes.
 
-- Display: Instrument Serif (SIL OFL 1.1, bundled in `desktop/src/fonts/` with its license), for page titles, intents, and tallies. Never below 20 px.
-- Sans: the system font (SF Pro on macOS), 13 px body.
-- Mono: SF Mono, for paths, commands, ids, metadata, and numbers that line up.
-- Eyebrows (section labels): mono, 10.5 px, uppercase, 0.08 em tracking, `faint`.
+| Window width | Navigation | Inspector |
+| --- | --- | --- |
+| Below 850 px | Modal drawer | Modal drawer |
+| 850 to 1119 px | Docked | Modal drawer |
+| 1120 px or more | Docked | Docked |
 
-## Components
+Drag a separator or focus it and use the left and right arrows. Double-click to reset. Navigation starts at 246 px and the inspector at 312 px. Each panel remembers its preferred width. The window limits it to keep the document usable. Each column scrolls independently.
 
-`Button` (primary, secondary, ghost, danger; optional shortcut hint), `Stamp` and `Dot` (by tone), `Eyebrow`, `Clause` (a titled part under a hairline), `Ledger` and `Line` (numbered clauses with the id in the margin), `Callout`, `Segmented`, `Switch`, `Kbd`, `Mono`, `Empty`, `Sygnet`, `TrustReview` and `TrustStatus` (workspace trust: an amber card listing what the repository can run, with the Trust button, and a clause in the inspector with Revoke). The command menu uses `cmdk` (MIT).
+The command menu opens with ⌘K. Use ⌘O to open a project, ⌘N for a task, and ⌘\\ for the inspector. In the editor, ⌘Enter compiles and ⌘Shift Enter starts an eligible run. Escape dismisses a drawer. Arrow keys move between enabled options in a segmented control.
 
-## Layout
+## Motion and long output
 
-Three columns: the sidebar (project, runs, projects), the work area (at most 860 px of text width), and a 300 px inspector (run controls, readiness, usage). From 1120 px wide the inspector sits beside the work; below that it slides over on demand (`⌘\`). The window has an overlay title bar; the 44 px header row is a drag region.
+Motion for React animates dock width over 180 ms. Dragging tracks the pointer directly. A damped spring moves the selection inside each segmented control. View transitions travel 4 px. Reduced motion removes travel, repeated pulses, and spring delays.
 
-## Keyboard
+Use `OutputRows` for line-based output. It measures wrapped rows and keeps eight extra rows on each side. Text follows appends at the bottom. Scrolling up keeps the reader in place. **Show all for selection** mounts all rows so users can copy across the visible boundary. Protocol 1.1 supplies run snapshots and check tails. Preserve those limits in UI copy.
 
-| Keys | Action |
-|---|---|
-| `⌘K` | Command menu: every action, project, run, and theme |
-| `⌘N` | New task |
-| `⌘O` | Open a repository |
-| `⌘↵` | Compile the request |
-| `⌘⇧↵` | Start the run |
-| `⌘\` | Toggle the inspector |
-
-## Motion and accessibility
-
-- Transitions stay under 150 ms on color and opacity; new content rises 4 px over 220 ms. A running state pulses. `prefers-reduced-motion` turns all of it off.
-- The theme follows the system, or is set to light or dark from the command menu; the native window chrome follows it.
-- Focus is always visible (a 2 px accent ring).
-- Text a user may copy (specs, paths, errors, agent output) is selectable; chrome is not.
-- Verdicts never rely on color alone: each badge also carries its word.
-
-## Brand
-
-The mark is a long, low dachshund (*jamnik* in Polish) whose body and tail are also a check mark. The wordmark is lowercase `jamnik` in Instrument Serif. Every brand file is generated by `assets/brand/build.py`; usage rules and provenance are in [assets/brand/README.md](../assets/brand/README.md).
+See the [desktop verification procedure](AGENTIC-SDLC.md) before changing these behaviors.

@@ -1,3 +1,4 @@
+import { Search, SquarePen, FolderOpen, PanelRight, Moon, Sun, Monitor } from "lucide-react";
 import { Command } from "cmdk";
 import type { ReactNode } from "react";
 import { tildify } from "../core/paths";
@@ -16,7 +17,8 @@ export interface PaletteActions {
 }
 
 /** ⌘K: every action and destination in the app, by keyboard. */
-export function Palette({
+export default function Palette({
+  connected,
   open,
   onOpenChange,
   projects,
@@ -25,6 +27,7 @@ export function Palette({
   theme,
   actions,
 }: {
+  connected: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   projects: Project[];
@@ -42,11 +45,11 @@ export function Palette({
       open={open}
       onOpenChange={onOpenChange}
       label="Command menu"
-      overlayClassName="fixed inset-0 z-40 bg-ink/15 backdrop-blur-[1px]"
-      contentClassName="rise fixed top-[14vh] left-1/2 z-50 w-[min(600px,92vw)] -translate-x-1/2 overflow-hidden rounded-[14px] border border-line bg-raised shadow-pop"
+      overlayClassName="fixed inset-0 z-40 bg-black/30"
+      contentClassName="rise fixed top-[14vh] left-1/2 z-50 w-[min(600px,92vw)] -translate-x-1/2 overflow-hidden rounded-[11px] border border-line bg-raised shadow-pop"
     >
       <div className="flex items-center gap-3 border-b border-line px-4">
-        <span className="eyebrow">jamnik</span>
+        <Search size={17} className="text-faint" />
         <Command.Input
           autoFocus
           placeholder="Search actions, projects, runs…"
@@ -58,22 +61,26 @@ export function Palette({
         <Command.Empty className="px-3 py-6 text-center text-[12.5px] text-faint">
           Nothing matches.
         </Command.Empty>
-        <Command.Group heading="Actions">
-          {project && (
-            <Item onSelect={run(actions.newTask)} shortcut="⌘N">
-              New task in {project.name}
+        {connected && (
+          <Command.Group heading="Actions">
+            {project && (
+              <Item onSelect={run(actions.newTask)} shortcut="⌘N">
+                <SquarePen size={16} /> <span className="truncate">New task in {project.name}</span>
+              </Item>
+            )}
+            <Item onSelect={run(actions.openRepository)} shortcut="⌘O">
+              <FolderOpen size={16} /> Open a repository…
             </Item>
-          )}
-          <Item onSelect={run(actions.openRepository)} shortcut="⌘O">
-            Open a repository…
-          </Item>
-          <Item onSelect={run(actions.toggleInspector)} shortcut="⌘\">
-            Toggle the inspector
-          </Item>
-        </Command.Group>
+            {project && (
+              <Item onSelect={run(actions.toggleInspector)} shortcut="⌘\">
+                <PanelRight size={16} /> Toggle the inspector
+              </Item>
+            )}
+          </Command.Group>
+        )}
         {runs.length > 0 && (
           <Command.Group heading={`Runs in ${project?.name ?? ""}`}>
-            {runs.slice(0, 30).map((r) => (
+            {runs.map((r) => (
               <Item
                 key={r.id}
                 value={`run ${r.id} ${r.intent ?? ""} ${statusLabel(r)}`}
@@ -95,7 +102,7 @@ export function Palette({
                 value={`project ${p.name} ${p.root}`}
                 onSelect={run(() => actions.openProject(p))}
               >
-                <span>{p.name}</span>
+                <span className="truncate">{p.name}</span>
                 <span className="ml-auto truncate font-mono text-[11px] text-faint">{tildify(p.root)}</span>
               </Item>
             ))}
@@ -104,7 +111,8 @@ export function Palette({
         <Command.Group heading="Appearance">
           {(["system", "light", "dark"] as const).map((t) => (
             <Item key={t} value={`theme ${t}`} onSelect={run(() => actions.setTheme(t))}>
-              {t === "system" ? "Match the system" : t === "light" ? "Light (paper)" : "Dark (ink)"}
+              {t === "system" ? <Monitor size={16} /> : t === "dark" ? <Moon size={16} /> : <Sun size={16} />}
+              {t === "system" ? "Match the system" : t === "light" ? "Light" : "Dark"}
               {theme === t && <span className="ml-auto text-[11px] text-faint">current</span>}
             </Item>
           ))}

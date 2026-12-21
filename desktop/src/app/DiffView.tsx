@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { type DiffFile, parseDiff } from "../core/diff";
+import { OutputRows } from "../ui/Output";
 import { Empty } from "../ui/kit";
 
 const COLLAPSE_OVER = 400;
@@ -15,7 +16,7 @@ const ROW = {
 const SIGN = { add: "+", del: "−", ctx: " ", hunk: "", meta: "" } as const;
 
 export function DiffView({ text, truncated }: { text: string; truncated: boolean }) {
-  const files = parseDiff(text);
+  const files = useMemo(() => parseDiff(text), [text]);
   if (files.length === 0) return <Empty>No changes against the base commit.</Empty>;
   return (
     <div className="flex flex-col gap-4">
@@ -58,29 +59,21 @@ function FileDiff({ file }: { file: DiffFile }) {
         </span>
       </button>
       {open && (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse font-mono text-[11.5px] leading-[1.6]">
-            <tbody>
-              {file.lines.map((l, i) => (
-                <tr key={i} className={ROW[l.kind]}>
-                  <td className="w-10 pr-2 text-right align-top text-faint/70 select-none">
-                    {l.old ?? ""}
-                  </td>
-                  <td className="w-10 pr-2 text-right align-top text-faint/70 select-none">
-                    {l.new ?? ""}
-                  </td>
-                  <td
-                    className={`w-4 align-top select-none ${
-                      l.kind === "add" ? "text-confirmed" : l.kind === "del" ? "text-refuted" : ""
-                    }`}
-                  >
-                    {SIGN[l.kind]}
-                  </td>
-                  <td className="selectable pr-4 whitespace-pre">{l.text || " "}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="font-mono text-[12px] leading-[21px]">
+          <OutputRows
+            rows={file.lines}
+            label={`Changes to ${file.path}`}
+            render={(line) => (
+              <div className={`grid grid-cols-[6ch_6ch_2ch_minmax(0,1fr)] ${ROW[line.kind]}`}>
+                <span className="pr-2 text-right text-faint">{line.old}</span>
+                <span className="pr-2 text-right text-faint">{line.new}</span>
+                <span className={line.kind === "add" ? "text-confirmed" : line.kind === "del" ? "text-refuted" : ""}>
+                  {SIGN[line.kind]}
+                </span>
+                <span className="selectable pr-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{line.text || " "}</span>
+              </div>
+            )}
+          />
         </div>
       )}
     </section>

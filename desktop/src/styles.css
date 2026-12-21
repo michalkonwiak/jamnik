@@ -1,86 +1,64 @@
 @import "tailwindcss";
 
-/*
- * JAMNIK design tokens (docs/DESIGN.md). The app reads like an engineering spec sheet: warm
- * paper or ink-graphite, hairline rules, an editorial serif for titles, mono for evidence,
- * one copper accent for intent. Verdict colors carry meaning and are never decoration.
- * Components use the semantic names below, never raw colors.
- */
-
-@font-face {
-  font-family: "Instrument Serif";
-  src: url("./fonts/InstrumentSerif-Regular.ttf") format("truetype");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Instrument Serif";
-  src: url("./fonts/InstrumentSerif-Italic.ttf") format("truetype");
-  font-weight: 400;
-  font-style: italic;
-  font-display: swap;
-}
-
 :root {
   color-scheme: light;
 
-  --canvas: #ebe8e1;
-  --surface: #f7f5f0;
-  --raised: #fdfcfa;
-  --sunken: #e6e2d9;
-  --line: #dcd7cc;
-  --line-strong: #c8c2b5;
-  --ink: #1b1a18;
-  --muted: #5a564e;
-  --faint: #8b867b;
+  --canvas: #f5f5f4;
+  --surface: #fdfdfc;
+  --raised: #ffffff;
+  --sunken: #ececea;
+  --line: #e4e4e2;
+  --line-strong: #c9c9c6;
+  --ink: #191919;
+  --muted: #484846;
+  --faint: #666664;
 
-  --accent: #a3532a;
-  --accent-ink: #fffaf5;
-  --accent-soft: #f0dfd1;
+  --accent: #202020;
+  --accent-ink: #ffffff;
+  --accent-soft: #e6e6e3;
 
   --confirmed: #2b744b;
   --confirmed-soft: #dcebe0;
   --refuted: #ad3628;
   --refuted-soft: #f3ddd7;
-  --inconclusive: #5b6470;
-  --inconclusive-soft: #e3e3df;
-  --running: #956419;
-  --running-soft: #f1e5cd;
+  --inconclusive: #5c5c58;
+  --inconclusive-soft: #e9e9e7;
+  --running: #655820;
+  --running-soft: #f5f1dc;
 
-  --shadow-pop: 0 1px 0 rgb(255 255 255 / 0.6) inset, 0 12px 32px -8px rgb(40 30 20 / 0.22),
+  --floating-shadow:
+    0 1px 0 rgb(255 255 255 / 0.6) inset, 0 12px 32px -8px rgb(40 30 20 / 0.22),
     0 2px 6px rgb(40 30 20 / 0.08);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --canvas: #0d0e10;
-  --surface: #141517;
-  --raised: #1b1c1f;
-  --sunken: #0a0b0c;
-  --line: #24262a;
-  --line-strong: #34363b;
-  --ink: #ecebe6;
-  --muted: #a19d95;
-  --faint: #6d6a64;
+  --canvas: #151515;
+  --surface: #1b1b1b;
+  --raised: #242424;
+  --sunken: #111111;
+  --line: #303030;
+  --line-strong: #494949;
+  --ink: #f7f7f6;
+  --muted: #c3c3c0;
+  --faint: #a3a3a0;
 
-  --accent: #e2966a;
-  --accent-ink: #170d07;
-  --accent-soft: #2f2118;
+  --accent: #e9e9e7;
+  --accent-ink: #191919;
+  --accent-soft: #323232;
 
   --confirmed: #66c493;
   --confirmed-soft: #13231a;
   --refuted: #ee7a6c;
   --refuted-soft: #2b1512;
-  --inconclusive: #a2a8b2;
-  --inconclusive-soft: #1c1e22;
-  --running: #e2b46b;
-  --running-soft: #2a2113;
+  --inconclusive: #b0b0ac;
+  --inconclusive-soft: #282828;
+  --running: #d4c784;
+  --running-soft: #302e22;
 
-  --shadow-pop: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 16px 40px -8px rgb(0 0 0 / 0.6),
-    0 2px 8px rgb(0 0 0 / 0.4);
+  --floating-shadow:
+    0 1px 0 rgb(255 255 255 / 0.04) inset, 0 16px 40px -8px rgb(0 0 0 / 0.6), 0 2px 8px rgb(0 0 0 / 0.4);
 }
 
 @theme inline {
@@ -106,13 +84,13 @@
   --color-running-soft: var(--running-soft);
 
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
-  --font-display: "Instrument Serif", "New York", ui-serif, Georgia, serif;
+  --font-display: var(--font-sans);
   --font-mono: "SF Mono", ui-monospace, Menlo, monospace;
 
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1rem;
 
-  --shadow-pop: var(--shadow-pop);
+  --shadow-pop: var(--floating-shadow);
 }
 
 @layer base {
@@ -170,6 +148,7 @@
     *,
     *::before,
     *::after {
+      animation-iteration-count: 1 !important;
       animation-duration: 0.01ms !important;
       transition-duration: 0.01ms !important;
     }
@@ -177,19 +156,19 @@
 }
 
 @utility eyebrow {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 11px;
   line-height: 1rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0.015em;
   color: var(--faint);
 }
 
 @utility display {
   font-family: var(--font-display);
-  font-weight: 400;
-  letter-spacing: -0.012em;
-  line-height: 1.05;
+  font-weight: 600;
+  letter-spacing: -0.036em;
+  line-height: 1.13;
 }
 
 @keyframes pulse-dot {
@@ -232,4 +211,184 @@
 
 .sweep {
   animation: sweep 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.sygnet,
+.wordmark {
+  display: inline-block;
+  flex: none;
+  background: currentColor;
+  mask: url("../../assets/brand/wordmark.svg") center / contain no-repeat;
+  width: 90px;
+  aspect-ratio: 290/56;
+  font-size: 0;
+}
+.sygnet {
+  width: 48px;
+  aspect-ratio: 2;
+  background: var(--ink);
+  mask-image: url("../../assets/brand/mark.svg");
+}
+.primary {
+  background: var(--ink);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.primary:hover {
+  background: color-mix(in srgb, var(--ink) 88%, var(--surface));
+}
+.primary:disabled {
+  background: var(--sunken);
+  color: var(--faint);
+  opacity: 1;
+  box-shadow: none;
+}
+button:not(:disabled) {
+  cursor: pointer;
+  transition:
+    background-color 0.13s,
+    color 0.13s,
+    scale 0.1s,
+    box-shadow 0.13s;
+}
+button:enabled:active {
+  scale: 0.98;
+}
+.toolbar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.toolbar button:hover,
+.toolbar button[aria-pressed="true"] {
+  background: var(--sunken);
+  color: var(--ink);
+}
+.toolbar,
+aside {
+  overflow-wrap: anywhere;
+}
+.toolbar > div {
+  flex-shrink: 0;
+}
+aside [aria-current="page"],
+[cmdk-item][data-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: none;
+}
+.dock {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+}
+.panel-body {
+  position: absolute;
+  inset-block: 0;
+}
+.navigation .panel-body {
+  right: 0;
+}
+.inspector .panel-body {
+  left: 0;
+}
+.grip {
+  position: absolute;
+  inset-block: 0;
+  width: 6px;
+  touch-action: none;
+  cursor: col-resize;
+}
+.navigation .grip {
+  right: 0;
+}
+.inspector .grip {
+  left: 0;
+}
+.grip:is(:focus-visible, :hover, :active) {
+  background: var(--accent);
+  opacity: 0.6;
+}
+.drawer {
+  position: fixed;
+  inset: 0;
+  width: min(360px, 92vw);
+  height: 100%;
+  max-height: 100%;
+  color: var(--ink);
+  background: var(--canvas);
+  box-shadow: var(--floating-shadow);
+  animation: slide 0.18s ease-out;
+}
+.drawer.inspector {
+  margin-left: auto;
+  padding-top: 40px;
+}
+.drawer.navigation {
+  margin-right: auto;
+}
+.drawer::backdrop {
+  background: rgb(0 0 0 / 0.34);
+}
+@keyframes slide {
+  from {
+    opacity: 0;
+    translate: 16px;
+  }
+}
+.drawer.navigation {
+  animation-name: slide-left;
+}
+@keyframes slide-left {
+  from {
+    opacity: 0;
+    translate: -16px;
+  }
+}
+.document {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+  scrollbar-gutter: stable;
+}
+.document > div {
+  padding-inline: clamp(20px, 6cqw, 56px);
+  padding-top: clamp(28px, 6vh, 68px);
+  max-width: 960px;
+}
+.editor {
+  box-shadow: 0 3px 8px #00000008;
+  transition:
+    box-shadow 0.15s,
+    border-color 0.15s;
+}
+.editor:focus-within {
+  border-color: var(--faint);
+  box-shadow:
+    0 0 0 2px var(--accent-soft),
+    0 6px 20px #00000008;
+}
+.editor textarea {
+  outline: none;
+}
+.document > .composer {
+  padding-top: clamp(32px, 10vh, 108px);
+  max-width: 864px;
+}
+@container (width < 490px) {
+  .document h1 {
+    font-size: 26px;
+  }
+}
+@media (width < 650px) {
+  .welcome {
+    flex-direction: column-reverse;
+    justify-content: center;
+  }
+  .welcome img {
+    width: 140px;
+  }
 }

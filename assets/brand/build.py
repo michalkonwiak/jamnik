@@ -1,169 +1,112 @@
-"""Generate every JAMNIK brand asset from one definition of the mark.
-
-    uv run --with fonttools python assets/brand/build.py
-
-Needs `rsvg-convert` (librsvg) for the PNGs. The wordmark is Instrument Serif (SIL OFL 1.1,
-desktop/src/fonts/) converted to outlines, so no asset depends on an installed font.
-Outputs land next to this file; desktop app icons are then made with `pnpm tauri icon`.
-"""
-
-from __future__ import annotations
+"""Generate JAMNIK artwork. Run with Python 3 and librsvg installed."""
 
 import subprocess
 from pathlib import Path
 
-from fontTools.pens.svgPathPen import SVGPathPen
-from fontTools.pens.transformPen import TransformPen
-from fontTools.ttLib import TTFont
-
 HERE = Path(__file__).parent
-FONT = HERE.parent.parent / "desktop/src/fonts/InstrumentSerif-Regular.ttf"
+INK, PAPER = "#191919", "#f7f7f6"
 
-INK, PAPER = "#1b1a18", "#f7f5f0"
-INK_DARK, PAPER_DARK = "#ecebe6", "#141517"
-COPPER, COPPER_LIGHT = "#a3532a", "#e2966a"
-
-# The mark, on a 64-unit grid: a long, low dachshund (ear, body, two short legs, raised tail)
-# whose body and tail are also a check mark. Round caps and joins throughout.
-MARK = (
-    '<path d="M6 32.5 Q7 26 12.5 25.5 Q15.5 25.5 17.5 29 L20.5 34 Q22 36.5 25 36.5 H44 L56.5 16.5"'
-    ' stroke-width="7"/>'
-    '<path d="M12.5 28 Q11 33 13 37" stroke-width="3.5"/>'
-    '<path d="M24.5 37 V46 M41.5 37 V46" stroke-width="5.5"/>'
+DOG = (
+    "M2 8h6v6H2z M8 14h6v6H8z M14 20h6v6h5 Q28 25 32 25 H80 "
+    "Q86 25 88 17 C90 7 96 3 104 3 Q114 3 116 13 L121 13 Q120 9 125 9 Q128 9 127 14 "
+    "Q126 16 125 16 Q126 26 113 27 H108 L105 36 Q104 41 98 43 "
+    "V51 Q104 51 104 57 Q104 59 102 59 H94 Q90 59 90 55 L88 43 "
+    "H38 L34 51 Q40 51 40 57 Q40 59 38 59 H28 Q24 59 24 55 V42 "
+    "Q18 38 21 32 H14 Z "
+    "M99 10 Q96 9 94 13 L88 25 C84 35 99 39 101 29 L102 15 "
+    "Q102 12 100 12 L98 28 C97 34 88 32 91 26 Z "
+    "M107 13 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 "
+    "M110 19 Q116 22 121 18 Q118 25 111 22 Q109 21 110 19 Z "
+    "M37 28 L44 34 L37 40 L35 38 L40 34 L35 30 Z M46 37 H55 V40 H46 Z"
+)
+LETTERS = (
+    "M25 0 H39 V36 Q39 56 19 56 Q0 56 0 36 H14 Q14 44 19 44 Q25 44 25 36 Z "
+    "M41 56 L59 0 H77 L95 56 H80 L77 46 H59 L56 56 Z M62 35 H74 L68 13 Z "
+    "M99 56 V0 H116 L128 30 L140 0 H157 V56 H143 V23 L132 49 H124 L113 23 V56 Z "
+    "M164 56 V0 H178 L199 32 V0 H213 V56 H199 L178 24 V56 Z "
+    "M220 56 V0 H234 V56 Z "
+    "M241 56 V0 H255 V22 L272 0 H289 L268 26 L290 56 H272 L255 31 V56 Z"
 )
 
 
-def mark_group(color: str, transform: str = "") -> str:
-    t = f' transform="{transform}"' if transform else ""
+def path(data: str, fill: str, transform: str = "") -> str:
+    return f'<path fill-rule="evenodd" fill="{fill}" transform="{transform}" d="{data}"/>'
+
+
+def svg(w: int, h: int, body: str, title: str = "JAMNIK") -> str:
     return (
-        f'<g fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round"{t}>'
-        f"{MARK}</g>"
-    )
-
-
-def wordmark(text: str = "jamnik", tracking: float = -0.01) -> tuple[str, float, float]:
-    """The word as one outlined path in font units: (path, advance width, ascent)."""
-    font = TTFont(FONT)
-    glyphs, cmap = font.getGlyphSet(), font.getBestCmap()
-    ascent, upm = font["hhea"].ascent, font["head"].unitsPerEm
-    x, parts = 0.0, []
-    for ch in text:
-        name = cmap[ord(ch)]
-        pen = SVGPathPen(glyphs)
-        glyphs[name].draw(TransformPen(pen, (1, 0, 0, -1, x, ascent)))
-        parts.append(pen.getCommands())
-        x += glyphs[name].width + tracking * upm
-    return " ".join(parts), x, ascent
-
-
-def svg(w: float, h: float, body: str, title: str = "JAMNIK") -> str:
-    return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w:.0f} {h:.0f}">'
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}">'
         f"<title>{title}</title>{body}</svg>\n"
     )
 
 
-def lockup(ink: str, accent: str) -> str:
-    path, advance, ascent = wordmark()
-    scale = 0.052
-    width = 70 + advance * scale + 6
-    text = (
-        f'<path transform="translate(70 {50 - ascent * scale:.2f}) scale({scale})" '
-        f'fill="{ink}" d="{path}"/>'
-    )
-    return svg(width, 72, mark_group(accent, "translate(0 4)") + text)
+def lockup(ink: str) -> str:
+    return path(DOG, ink) + path(LETTERS, ink, "translate(144 4)")
 
 
-def app_icon() -> str:
-    """macOS icon grid: an 824 px body with a 100 px margin, ink ground, copper mark."""
-    body = (
-        '<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">'
-        '<stop offset="0" stop-color="#26272b"/><stop offset="1" stop-color="#121315"/>'
-        "</linearGradient></defs>"
-        '<rect x="100" y="100" width="824" height="824" rx="186" fill="url(#g)"/>'
-        '<rect x="100.5" y="100.5" width="823" height="823" rx="185.5" fill="none" '
-        'stroke="#fff" stroke-opacity="0.07"/>'
-        + mark_group(COPPER_LIGHT, "translate(196 202) scale(10)")
-    )
-    return svg(1024, 1024, body, "JAMNIK app icon")
-
-
-def favicon() -> str:
-    style = (
-        "<style>g{stroke:" + COPPER + "}"
-        "@media (prefers-color-scheme: dark){g{stroke:" + COPPER_LIGHT + "}}</style>"
-    )
-    return svg(64, 64, style + mark_group(COPPER), "JAMNIK")
-
-
-def hero(ink: str, muted: str, accent: str, rule: str) -> str:
-    """The README header: lockup, one line of what it does, and a hairline."""
-    path, _, ascent = wordmark()
-    scale = 0.06
-    text = (
-        f'<path transform="translate(96 {70 - ascent * scale:.2f}) scale({scale})" '
-        f'fill="{ink}" d="{path}"/>'
-    )
-    tagline = (
-        f'<text x="2" y="138" fill="{muted}" font-family="-apple-system, Segoe UI, Helvetica, '
-        f'Arial, sans-serif" font-size="19">Say what should change. See whether it did.</text>'
-    )
-    line = f'<path d="M2 168 H898" stroke="{rule}" stroke-width="1"/>'
-    return svg(900, 172, mark_group(accent, "translate(0 6) scale(1.3)") + text + tagline + line)
-
-
-def social() -> str:
-    """GitHub social preview, 1280 x 640, ink ground, the lockup centered over one line."""
-    path, advance, ascent = wordmark()
-    mark_scale, text_scale, baseline = 2.6, 0.115, 330
-    width = 64 * mark_scale + 12 + advance * text_scale
-    left = (1280 - width) / 2
-    text = (
-        f'<path transform="translate({left + 64 * mark_scale + 12:.1f} '
-        f'{baseline - ascent * text_scale:.2f}) scale({text_scale})" '
-        f'fill="{INK_DARK}" d="{path}"/>'
-    )
-    tagline = (
-        '<text x="640" y="450" text-anchor="middle" fill="#a19d95" '
-        'font-family="Helvetica, Arial, sans-serif" font-size="32">'
-        "Coding agents, checked by your own tests. Local-first and open source.</text>"
-    )
-    feet = 46 * mark_scale
+def tile(size: int, margin: int) -> str:
+    side = size - 2 * margin
     return svg(
-        1280,
-        640,
-        f'<rect width="1280" height="640" fill="{PAPER_DARK}"/>'
-        + mark_group(
-            COPPER_LIGHT, f"translate({left:.1f} {baseline - feet:.1f}) scale({mark_scale})"
-        )
-        + text
-        + tagline,
-        "JAMNIK",
+        size,
+        size,
+        f'<rect x="{margin}" y="{margin}" width="{side}" height="{side}" '
+        f'rx="{side * 0.225}" fill="{INK}"/>'
+        + path(
+            DOG, PAPER, f"translate({size / 2} {size / 2}) scale({side / 149}) translate(-64 -32)"
+        ),
     )
 
 
-def png(source: Path, width: int, out: Path) -> None:
-    subprocess.run(["rsvg-convert", "-w", str(width), str(source), "-o", str(out)], check=True)
+def character() -> str:
+    engineer = (HERE / "engineer.svg").read_text()
+    return (
+        engineer
+        + '<g transform="translate(167 217) scale(1.09)">'
+        + f'<path d="{DOG}" stroke="{PAPER}" stroke-width="5" stroke-linejoin="round" fill="{PAPER}"/>'
+        + path(DOG, INK)
+        + "</g>"
+    )
+
+
+def hero(ink: str, paper: str, social: bool = False) -> str:
+    scene = (
+        f'<rect width="900" height="300" fill="{paper}"/>'
+        f'<g transform="translate(48 98) scale(1.12)">{lockup(ink)}</g>'
+        f'<text x="52" y="214" fill="{ink}" font-family="Helvetica, Arial, sans-serif" '
+        'font-size="22">Check agent changes with your own tests.</text>'
+        f'<g transform="translate(562 0)">{character()}</g>'
+    )
+    if social:
+        return svg(
+            1280,
+            640,
+            f'<rect width="1280" height="640" fill="{paper}"/>'
+            f'<g transform="translate(10 110) scale(1.4)">{scene}</g>',
+        )
+    return svg(900, 300, scene)
 
 
 def main() -> None:
     files = {
-        "mark.svg": svg(64, 64, mark_group("currentColor"), "JAMNIK mark"),
-        "mark-copper.svg": svg(64, 64, mark_group(COPPER), "JAMNIK mark"),
-        "lockup-light.svg": lockup(INK, COPPER),
-        "lockup-dark.svg": lockup(INK_DARK, COPPER_LIGHT),
-        "lockup-mono.svg": lockup("currentColor", "currentColor"),
-        "app-icon.svg": app_icon(),
-        "favicon.svg": favicon(),
-        "hero-light.svg": hero(INK, "#5a564e", COPPER, "#dcd7cc"),
-        "hero-dark.svg": hero(INK_DARK, "#a19d95", COPPER_LIGHT, "#34363b"),
-        "social-preview.svg": social(),
+        "mark.svg": svg(128, 64, path(DOG, "currentColor")),
+        "wordmark.svg": svg(290, 56, path(LETTERS, "currentColor")),
+        "character.svg": svg(320, 300, character(), "Engineer and dachshund"),
+        "lockup-light.svg": svg(434, 64, lockup(INK)),
+        "lockup-dark.svg": svg(434, 64, lockup(PAPER)),
+        "lockup-mono.svg": svg(434, 64, lockup("currentColor")),
+        "app-icon.svg": tile(1024, 100),
+        "favicon.svg": tile(64, 0),
+        "hero-light.svg": hero(INK, PAPER),
+        "hero-dark.svg": hero(PAPER, INK),
+        "social-preview.svg": hero(PAPER, INK, social=True),
     }
     for name, text in files.items():
         (HERE / name).write_text(text)
-    png(HERE / "app-icon.svg", 1024, HERE / "app-icon.png")
-    png(HERE / "social-preview.svg", 1280, HERE / "social-preview.png")
-    print("\n".join(sorted([*files, "app-icon.png", "social-preview.png"])))
+    for name, width in [("app-icon", 1024), ("social-preview", 1280)]:
+        subprocess.run(
+            ["rsvg-convert", "-w", str(width), HERE / f"{name}.svg", "-o", HERE / f"{name}.png"],
+            check=True,
+        )
 
 
 if __name__ == "__main__":

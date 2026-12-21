@@ -46,15 +46,14 @@ export function TrustReview({ root }: { root: string }) {
   return (
     <section
       aria-labelledby="trust-title"
-      className="rise flex flex-col gap-4 rounded-[12px] border border-running/40 bg-running/[0.06] p-4"
+      className="rise flex flex-col gap-3 border-y border-running/40 py-4"
     >
       <div className="flex flex-col gap-1.5">
         <h2 id="trust-title" className="text-[13.5px] font-medium">
           {t.level === "changed" ? "This repository changed since you trusted it" : "Trust this repository to run it"}
         </h2>
         <p className="text-[12px] leading-relaxed text-muted">
-          Compiling a spec runs nothing. Verifying and running an agent execute what this
-          repository defines, with your permissions. JAMNIK runs nothing here until you trust it.
+          Compilation runs no commands. Agents and checks can execute repository code with your permissions. Review it before granting trust.
         </p>
       </div>
       {t.changes.length > 0 && (
@@ -64,18 +63,18 @@ export function TrustReview({ root }: { root: string }) {
           ))}
         </ul>
       )}
-      <Surfaces title="Runs during checks and agent runs" items={runs} />
+      <Surfaces title="Runs with your permissions" items={runs} />
       <Surfaces title="Present, not loaded by JAMNIK runs" items={idle} />
       {!t.owned && (
         <p className="text-[12px] text-refuted">
           This folder belongs to another user. JAMNIK trusts only your own repositories.
         </p>
       )}
-      <div className="flex items-center gap-3">
+      <div className="flex flex-col items-start gap-2">
         <Button variant="primary" disabled={!t.owned || act.isPending} onClick={() => act.mutate("grant")}>
           {act.isPending ? "Trusting…" : t.level === "changed" ? "Trust again" : "Trust repository"}
         </Button>
-        <span className="text-[11.5px] text-faint">Trust covers what is listed here, as it is now.</span>
+        <span className="text-[11.5px] text-faint">Trust applies to the listed configuration.</span>
       </div>
       <ErrorNote error={act.error ?? trust.error} />
     </section>
@@ -88,11 +87,13 @@ function Surfaces({ title, items }: { title: string; items: Surface[] }) {
     <div className="flex flex-col gap-2">
       <span className="eyebrow">{title}</span>
       <ul className="flex flex-col gap-1.5">
-        {items.map((s) => (
+        {items.map((s,i) => (
           <li key={`${s.kind}:${s.source}:${s.detail}`} className="flex flex-col gap-0.5">
-            <span className="text-[11.5px] text-faint">
-              {KIND[s.kind]} · <span className="font-mono text-[10.5px]">{s.source}</span>
-            </span>
+            {(items[i-1]?.kind !== s.kind || items[i-1]?.source !== s.source) && (
+              <span className="text-[11.5px] text-faint">
+                {KIND[s.kind]} · <span className="font-mono text-[10.5px]">{s.source}</span>
+              </span>
+            )}
             <Mono className="selectable break-words text-muted">{s.detail}</Mono>
           </li>
         ))}

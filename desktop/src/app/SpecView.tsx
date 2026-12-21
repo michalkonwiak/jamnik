@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import type { CompileResult, Criterion, Requirement } from "../core/protocol";
 import { formatTokens } from "../core/runs";
 import { Clause, Inline, Mono, Segmented, Stamp } from "../ui/kit";
+import { OutputText } from "../ui/Output";
 
 /** The compiled spec, set as a sheet: what the agent will be told and how it will be checked. */
 export function SpecView({
@@ -39,7 +40,7 @@ export function SpecView({
             />
           </div>
         </div>
-        <dl className="grid grid-cols-3 gap-px overflow-hidden rounded-[10px] border border-line bg-line">
+        <dl className="grid grid-cols-3 divide-x divide-line border-y border-line py-3">
           <Meta label="Compile" value={`#${result.compile_id}`} />
           <Meta label="Prompt" value={`≈ ${formatTokens(result.tokens)} tokens`} />
           <Meta
@@ -50,14 +51,12 @@ export function SpecView({
       </header>
 
       {tab === "prompt" ? (
-        <pre className="selectable overflow-x-auto rounded-[10px] border border-line bg-sunken/60 p-5 font-mono text-[12px] leading-relaxed whitespace-pre-wrap text-ink/85">
-          {result.prompt}
-        </pre>
+        <OutputText label="Agent prompt" text={result.prompt} />
       ) : (
         <>
           {spec.intent && (
-            <p className="selectable display text-[26px] leading-snug text-ink">
-              <em>{spec.intent}</em>
+            <p className="selectable display text-[22px] leading-snug text-ink">
+              {spec.intent}
             </p>
           )}
 
@@ -199,7 +198,7 @@ export function SpecView({
 
 function Meta({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex flex-col gap-0.5 bg-surface px-3.5 py-2.5">
+    <div className="flex flex-col gap-1 px-3 first:pl-0 last:pr-0">
       <dt className="eyebrow">{label}</dt>
       <dd className="font-mono text-[12px]">{value}</dd>
     </div>

@@ -13,6 +13,7 @@ import {
   timeline,
 } from "../core/runs";
 import { Button, Callout, Clause, Empty, ErrorNote, Mono, Segmented, Stamp } from "../ui/kit";
+import { OutputText } from "../ui/Output";
 import { keys, useRuns } from "./core";
 import { DiffView } from "./DiffView";
 import { Workspace } from "./layout";
@@ -31,7 +32,7 @@ interface Props {
 export function RunPanel(props: Props) {
   const runs = useRuns(props.project.root);
   const run = runs.data?.find((r) => r.id === props.runId);
-  if (runs.isPending) return <div className="flex-1" />;
+  if (runs.isPending) return <div role="status" className="m-auto text-muted">Loading run…</div>;
   if (!run)
     return (
       <div className="mx-auto w-full max-w-[860px] px-10 pt-10">
@@ -107,7 +108,7 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted }:
             <Stamp tone={run.closed ? "neutral" : statusTone(run)}>{statusLabel(run)}</Stamp>
           </span>
         </div>
-        <h1 className="display selectable line-clamp-3 text-[36px] leading-[1.1]">
+        <h1 className="display selectable line-clamp-3 text-[clamp(25px,4cqw,36px)] leading-[1.1]">
           {run.intent ?? `Run ${run.id}`}
         </h1>
         <div className="flex flex-wrap gap-2">
@@ -182,7 +183,31 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted }:
 
         {tab === "evidence" &&
           (bundle ? (
-            <Evidence findings={findings} preexisting={run.preexisting} />
+            <>
+              <Evidence findings={findings} preexisting={run.preexisting} />
+              {bundle.runs.length > 0 && (
+                <Clause title="Check output tails" aside={bundle.runs.length}>
+                  <div className="divide-y divide-line">
+                    {bundle.runs.map((check, i) => (
+                      <details key={i} className="py-2">
+                        <summary className="cursor-pointer text-muted hover:text-ink">
+                          <span className="mr-3 font-mono text-[12px] break-all">{check.command}</span>
+                          <span className={check.exit_code === 0 ? "text-confirmed" : "text-refuted"}>
+                            {check.timed_out ? "Timed out" : check.exit_code == null ? "Failed to start" : `Exit ${check.exit_code}`}
+                          </span>
+                          <span className="ml-2 text-faint">{formatSeconds(check.seconds)}</span>
+                        </summary>
+                        <div className="mt-2">
+                          {check.tail ? (
+                            <OutputText label={`Output tail for ${check.command}`} text={check.tail} />
+                          ) : <Empty>No output.</Empty>}
+                        </div>
+                      </details>
+                    ))}
+                  </div>
+                </Clause>
+              )}
+            </>
           ) : (
             <Empty>
               {run.status === "running"
@@ -209,7 +234,7 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted }:
     <div className="flex flex-col gap-7 p-5">
       <section className="flex flex-col gap-3">
         <div className="eyebrow">Usage</div>
-        <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-[10px] border border-line bg-line">
+        <dl className="grid grid-cols-2 gap-y-3 border-y border-line py-3">
           <Stat label="Agent tokens" value={formatTokens(run.tokens)} />
           <Stat label="Cost" value={run.cost_usd ? `$${run.cost_usd.toFixed(2)}` : "—"} />
           <Stat label="Agent time" value={formatSeconds(run.agent_seconds)} />
@@ -326,9 +351,7 @@ function FailureNote({
       {note && (
         <details className="mt-2">
           <summary className="cursor-default text-[11.5px] text-faint">What the CLI said</summary>
-          <pre className="mt-1.5 max-h-40 overflow-auto rounded-[6px] bg-surface/70 p-2 font-mono text-[11px] whitespace-pre-wrap text-muted">
-            {note}
-          </pre>
+          <OutputText label="CLI output" text={note} />
         </details>
       )}
     </Callout>
@@ -339,7 +362,7 @@ function Evidence({ findings, preexisting }: { findings: Finding[]; preexisting:
   const count = (v: Finding["verdict"]) => findings.filter((f) => f.verdict === v).length;
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-3 gap-px overflow-hidden rounded-[10px] border border-line bg-line">
+      <div className="grid grid-cols-3 divide-x divide-line border-y border-line py-3">
         <Tally label="Confirmed" n={count("confirmed")} tone="text-confirmed" />
         <Tally label="Refuted" n={count("refuted")} tone="text-refuted" />
         <Tally label="Inconclusive" n={count("inconclusive")} tone="text-inconclusive" />
@@ -377,7 +400,7 @@ function AgentNotes({ run }: { run: RunView }) {
     <div className="flex flex-col gap-6">
       {run.message && (
         <Clause title="Agent's summary">
-          <p className="selectable text-[13.5px] leading-relaxed whitespace-pre-wrap">{run.message}</p>
+          <OutputText prose label="Agent summary" text={run.message} />
         </Clause>
       )}
       {run.review && (
@@ -397,7 +420,7 @@ function AgentNotes({ run }: { run: RunView }) {
       )}
       {run.note && !run.failure && (
         <Clause title="Note">
-          <p className="selectable text-[13px] text-muted">{run.note}</p>
+          <OutputText prose label="Agent note" text={run.note} />
         </Clause>
       )}
     </div>
@@ -406,9 +429,9 @@ function AgentNotes({ run }: { run: RunView }) {
 
 function Tally({ label, n, tone }: { label: string; n: number; tone: string }) {
   return (
-    <div className="flex items-baseline justify-between bg-surface px-4 py-3">
+    <div className="flex flex-col gap-1 px-4 first:pl-0">
       <span className="eyebrow">{label}</span>
-      <span className={`display text-[30px] ${n ? tone : "text-faint/60"}`}>{n}</span>
+      <span className={`display text-[26px] tabular-nums ${n ? tone : "text-faint/60"}`}>{n}</span>
     </div>
   );
 }
@@ -435,7 +458,7 @@ function Budget({ used, cap }: { used: number; cap: number }) {
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex flex-col gap-0.5 bg-surface px-3 py-2.5">
+    <div className="flex flex-col gap-1">
       <dt className="eyebrow">{label}</dt>
       <dd className="font-mono text-[13px] tabular-nums">{value}</dd>
     </div>

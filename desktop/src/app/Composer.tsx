@@ -1,9 +1,10 @@
+import { LockKeyhole, ChevronRight } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { call } from "../core/client";
 import type { CompileResult, DoctorFinding, Project } from "../core/protocol";
 import { type AgentName, installedAgents } from "../core/runs";
-import { Button, Clause, Dot, Empty, ErrorNote, Inline, Kbd, Segmented, Switch } from "../ui/kit";
+import { Button, Clause, Dot, Empty, ErrorNote, Inline, Segmented, Switch } from "../ui/kit";
 import { keys, useDoctor } from "./core";
 import { Workspace } from "./layout";
 import { SpecView } from "./SpecView";
@@ -14,12 +15,14 @@ export function Composer({
   wide,
   inspectorOpen,
   onCloseInspector,
+  onOpenInspector,
   onStarted,
 }: {
   project: Project;
   wide: boolean;
   inspectorOpen: boolean;
   onCloseInspector: () => void;
+  onOpenInspector: () => void;
   onStarted: (runId: number) => void;
 }) {
   const client = useQueryClient();
@@ -53,12 +56,7 @@ export function Composer({
   const stale = compiled !== null && compiled.spec.raw !== request.trim();
   const canCompile = request.trim().length > 0 && !compile.isPending;
   const canStart =
-    compiled !== null &&
-    compiled.ready &&
-    !stale &&
-    chosen !== null &&
-    trusted &&
-    !start.isPending;
+    compiled !== null && compiled.ready && !stale && chosen !== null && trusted && !start.isPending;
 
   const runCompile = () => {
     setAnswers({});
@@ -74,10 +72,10 @@ export function Composer({
   };
 
   const main = (
-    <div className="mx-auto flex max-w-[860px] flex-col gap-8 px-10 pt-10 pb-16">
+    <div className="composer mx-auto flex max-w-[860px] flex-col gap-5 px-10 pt-10 pb-16">
       <div className="flex flex-col gap-5">
-        <h1 className="display text-[44px]">What should change?</h1>
-        <div className="group flex flex-col rounded-[12px] border border-line-strong bg-raised shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-colors focus-within:border-accent/70">
+        <h1 className="display text-[clamp(28px,4.6cqw,40px)]">What should change?</h1>
+        <div className="editor group flex flex-col rounded-[12px] border border-line-strong bg-raised shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-colors focus-within:border-accent/70">
           <textarea
             autoFocus
             aria-label="Task request"
@@ -89,13 +87,13 @@ export function Composer({
               if (e.shiftKey) runStart();
               else if (canCompile) runCompile();
             }}
-            placeholder="Discounts over 100% must be rejected with a clear error. Don't touch the tests."
+            placeholder="Describe the change, constraints, and expected result…"
             rows={4}
-            className="field-sizing-content max-h-[40vh] min-h-[112px] resize-none bg-transparent px-4 pt-3.5 pb-2 text-[16px] leading-relaxed outline-none placeholder:text-faint/80"
+            className="field-sizing-content max-h-[40vh] min-h-[clamp(116px,19vh,220px)] resize-none bg-transparent px-4 pt-3.5 pb-2 text-[16px] leading-relaxed outline-none placeholder:text-faint"
           />
           <div className="flex items-center gap-3 px-3 pb-3">
-            <span className="font-mono text-[10.5px] text-faint">
-              offline compile · no model call · {request.trim().length} chars
+            <span className="flex items-center gap-2 text-xs text-faint">
+              <LockKeyhole size={13} /> Compiles locally
             </span>
             <Button
               className="ml-auto"
@@ -112,27 +110,30 @@ export function Composer({
       </div>
 
       {compiled ? (
-        <div
-          key={compiled.compile_id}
-          className={`rise transition-opacity ${stale ? "opacity-45" : ""}`}
-          aria-busy={compile.isPending}
-        >
+        <div key={compiled.compile_id} className="rise" aria-busy={compile.isPending}>
           {stale && (
             <p className="mb-4 font-mono text-[11px] text-running">
               The request changed since this spec was compiled. Recompile with ⌘↵.
             </p>
           )}
-          <SpecView result={compiled} answers={answers} onAnswer={answer} />
+          {!inspectorOpen && (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
+              <span className="text-xs text-muted">Review agent settings and repository trust.</span>
+              <Button onClick={onOpenInspector}>Run settings</Button>
+            </div>
+          )}
+          <div className={stale ? "opacity-70" : ""}>
+            <SpecView result={compiled} answers={answers} onAnswer={answer} />
+          </div>
         </div>
       ) : (
-        <Hints />
+        <Hints onUse={!request.trim() ? setRequest : undefined} />
       )}
     </div>
   );
 
   const inspector = (
     <div className="flex flex-col gap-7 p-5">
-      <TrustReview root={project.root} />
       <section className="flex flex-col gap-4">
         <div className="eyebrow">Run</div>
         <div className="flex flex-col gap-2">
@@ -150,6 +151,7 @@ export function Composer({
           />
         </div>
         <Switch checked={review} onChange={setReview} label="Review the diff afterwards" />
+        <TrustReview root={project.root} />
         <Button variant="primary" size="lg" disabled={!canStart} onClick={runStart} shortcut="⌘⇧↵">
           {start.isPending ? "Starting…" : "Start run"}
         </Button>
@@ -184,24 +186,21 @@ export function Composer({
   );
 }
 
-function Hints() {
+function Hints({ onUse }: { onUse?: (example: string) => void }) {
+  const example = "Reject discounts over 100% in cart.py with a clear error. Keep the public API unchanged.";
   return (
-    <div className="grid grid-cols-1 gap-px overflow-hidden rounded-[12px] border border-line bg-line sm:grid-cols-3">
-      {[
-        ["Name the outcome", "“Reject discounts over 100%” beats “fix discounts”."],
-        ["State the limits", "“Don't touch the tests” becomes a scope check on the diff."],
-        ["Mention files", "Paths and symbols you name are looked up in the repository."],
-      ].map(([title, text]) => (
-        <div key={title} className="flex flex-col gap-1 bg-surface p-4">
-          <span className="text-[12.5px] font-medium">{title}</span>
-          <span className="text-[12px] leading-relaxed text-faint">{text}</span>
-        </div>
-      ))}
-      <div className="col-span-full flex items-center gap-2 bg-surface px-4 py-2.5 text-[11.5px] text-faint">
-        <Kbd>⌘↵</Kbd> compile <span className="text-line-strong">·</span> <Kbd>⌘⇧↵</Kbd> start
-        <span className="text-line-strong">·</span> <Kbd>⌘K</Kbd> everything else
-      </div>
-    </div>
+    <details className="group text-[13px] text-muted">
+      <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 hover:text-ink">
+        <ChevronRight className="transition-transform group-open:rotate-90" size={14} />
+        Example task
+      </summary>
+      <p className="selectable mt-3 max-w-[55ch] border-l-2 border-line pl-4 leading-relaxed">{example}</p>
+      {onUse && (
+        <Button variant="ghost" className="mt-2" onClick={() => onUse(example)}>
+          Use example
+        </Button>
+      )}
+    </details>
   );
 }
 
@@ -240,10 +239,8 @@ function startHint(
   trusted: boolean,
 ) {
   if (agent === null)
-    return checking
-      ? "Looking for agent CLIs…"
-      : "Install Claude Code or Codex and sign in to run tasks.";
-  if (compiled === null) return "Compile the task first. The run uses your own agent sign-in and quota.";
+    return checking ? "Looking for agent CLIs…" : "Install Claude Code or Codex and sign in to run tasks.";
+  if (compiled === null) return "Compile a task to enable the run. Runs use your agent account and quota.";
   if (stale) return "The request changed. Recompile before starting.";
   if (!compiled.ready) return "Answer the open questions and resolve errors first.";
   if (!trusted) return "Trust the repository first: a run executes its checks and agent configuration.";

@@ -1,3 +1,4 @@
+import { FolderGit2, FolderPlus } from "lucide-react";
 import type { ReactNode } from "react";
 import type { View } from "../App";
 import type { CoreStatus } from "../core/client";
@@ -32,25 +33,39 @@ export function Sidebar({
   onView: (v: View) => void;
 }) {
   return (
-    <aside className="flex w-[248px] shrink-0 flex-col border-r border-line bg-canvas">
-      <div data-tauri-drag-region className="h-11 shrink-0" />
+    <aside className="flex h-full min-h-0 shrink-0 flex-col border-r border-line bg-canvas">
+      <div data-tauri-drag-region className="h-12 shrink-0" />
+      <div className="mb-6 flex items-center gap-2 px-4">
+        <Sygnet className="w-12" />
+        <span className="wordmark">JAMNIK</span>
+      </div>
 
       <nav aria-label="Workspace" className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-3">
         {project && (
           <div className="px-4 pt-1 pb-4">
-            <div className="eyebrow">Project</div>
-            <div className="display mt-1 truncate text-[26px]" title={tildify(project.root)}>
+            <div className="display mt-1 truncate text-[16px]" title={tildify(project.root)}>
               {project.name}
             </div>
             <div className="mt-1 flex items-center gap-1.5 font-mono text-[11px] text-faint">
-              <svg viewBox="0 0 16 16" className="size-3" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
+              <svg
+                viewBox="0 0 16 16"
+                className="size-3"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.4"
+                aria-hidden
+              >
                 <circle cx="4.5" cy="3.5" r="1.6" />
                 <circle cx="4.5" cy="12.5" r="1.6" />
                 <circle cx="11.5" cy="5.5" r="1.6" />
                 <path d="M4.5 5.1v5.8M11.5 7.1c0 2.6-7 1.8-7 3.8" />
               </svg>
-              {project.branch ?? "detached"}
-              {project.languages[0] && <span>· {project.languages.slice(0, 2).join(", ")}</span>}
+              <span className="truncate" title={project.branch ?? "detached"}>
+                {project.branch ?? "detached"}
+              </span>
+              {project.languages[0] && (
+                <span className="truncate">· {project.languages.slice(0, 2).join(", ")}</span>
+              )}
             </div>
           </div>
         )}
@@ -59,7 +74,14 @@ export function Sidebar({
           <div className="flex flex-col gap-px px-2">
             <Row active={view.kind === "new"} onClick={() => onView({ kind: "new" })}>
               <span className="flex size-4 items-center justify-center text-accent">
-                <svg viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+                <svg
+                  viewBox="0 0 16 16"
+                  className="size-3.5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  aria-hidden
+                >
                   <path d="M8 3v10M3 8h10" strokeLinecap="round" />
                 </svg>
               </span>
@@ -105,9 +127,7 @@ export function Sidebar({
                 </Row>
               ))}
               {runs?.length === 0 && (
-                <p className="px-2 py-1 text-[12px] leading-relaxed text-faint">
-                  No runs yet. Compile a task and start one.
-                </p>
+                <p className="px-2 py-1 text-[12px] leading-relaxed text-faint">No runs yet.</p>
               )}
             </div>
           </div>
@@ -123,36 +143,32 @@ export function Sidebar({
               className="flex h-5 items-center gap-1 rounded px-1 font-mono text-[10.5px] text-faint hover:bg-sunken hover:text-ink disabled:opacity-40"
               title="Open a repository (⌘O)"
             >
-              + Open
+              <FolderPlus size={14} /> Open
             </button>
           </div>
           <div className="flex flex-col gap-px px-2">
             {projects?.map((p) => (
               <Row key={p.root} active={project?.root === p.root} onClick={() => onProject(p)} subtle>
+                <FolderGit2 size={15} className="shrink-0" />
                 <span className="truncate" title={tildify(p.root)}>
                   {p.name}
                 </span>
               </Row>
             ))}
-            {connected && projects?.length === 0 && (
-              <p className="px-2 text-[12px] text-faint">None yet.</p>
-            )}
+            {connected && projects?.length === 0 && <p className="px-2 text-[12px] text-faint">None yet.</p>}
             {addError && <p className="px-2 text-[12px] text-refuted">{addError.message}</p>}
           </div>
         </div>
       </nav>
 
       <footer className="flex h-10 shrink-0 items-center gap-2 border-t border-line px-4">
-        <Sygnet className="size-5 text-accent" />
-        <span className="font-mono text-[10.5px] tracking-[0.12em] text-muted">JAMNIK</span>
-        <span className="ml-auto flex items-center gap-1.5 font-mono text-[10.5px] text-faint" title={coreTitle(status)}>
+        <span
+          className="flex items-center gap-1.5 font-mono text-[10.5px] text-faint"
+          title={coreTitle(status)}
+        >
           <Dot
             tone={
-              connected
-                ? "confirmed"
-                : status === null || status.state === "starting"
-                  ? "running"
-                  : "refuted"
+              connected ? "confirmed" : status === null || status.state === "starting" ? "running" : "refuted"
             }
           />
           {connected && init ? `core ${init.core_version}` : coreLabel(status)}
@@ -191,14 +207,10 @@ function Row({
     <button
       type="button"
       onClick={onClick}
-      aria-current={active ? "page" : undefined}
-      className={`relative flex w-full items-start gap-2.5 rounded-[7px] px-2 text-left text-[13px] transition-colors ${
-        tall ? "py-1.5" : "h-7 items-center"
-      } ${
-        active
-          ? "bg-surface shadow-[0_0_0_1px_var(--line),0_1px_2px_rgb(0_0_0/0.05)]"
-          : `hover:bg-sunken/70 ${subtle ? "text-muted" : ""}`
-      }`}
+      aria-current={active ? (subtle ? "location" : "page") : undefined}
+      className={`relative flex w-full gap-2.5 rounded-[7px] px-2 text-left text-[13px] transition-colors ${
+        tall ? "py-2 items-start" : "h-9 items-center"
+      } ${active ? "bg-surface font-medium" : `hover:bg-sunken/70 ${subtle ? "text-muted" : ""}`}`}
     >
       {children}
     </button>

@@ -1,3 +1,4 @@
+import { motion, useReducedMotion } from "motion/react";
 // Design-system primitives. Every screen builds on these and the tokens in styles.css.
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import type { Tone } from "../core/runs";
@@ -5,8 +6,7 @@ import type { Tone } from "../core/runs";
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 
 const VARIANTS: Record<Variant, string> = {
-  primary:
-    "bg-ink text-surface hover:bg-ink/88 active:bg-ink/80 shadow-[0_1px_0_rgb(255_255_255/0.12)_inset,0_1px_2px_rgb(0_0_0/0.2)]",
+  primary: "primary shadow-[0_1px_0_rgb(255_255_255/0.12)_inset,0_1px_2px_rgb(0_0_0/0.2)]",
   secondary:
     "bg-raised text-ink border border-line-strong hover:border-faint/60 active:bg-sunken shadow-[0_1px_1px_rgb(0_0_0/0.04)]",
   ghost: "text-muted hover:text-ink hover:bg-sunken",
@@ -25,7 +25,7 @@ export function Button({
   size?: "md" | "lg";
   shortcut?: string;
 }) {
-  const height = size === "lg" ? "h-9 px-4 text-[13px]" : "h-7 px-2.5 text-[12.5px]";
+  const height = size === "lg" ? "h-10 px-4 text-[13px]" : "h-8 px-3 text-[12.5px]";
   return (
     <button
       type="button"
@@ -39,7 +39,7 @@ export function Button({
 }
 
 export function Kbd({ children, onDark = false }: { children: ReactNode; onDark?: boolean }) {
-  const look = onDark ? "text-surface/60" : "text-faint border border-line bg-surface";
+  const look = onDark ? "text-current/80" : "text-faint border border-line bg-surface";
   return (
     <kbd
       className={`inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] px-1 font-mono text-[10.5px] leading-none ${look}`}
@@ -161,8 +161,36 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void;
   label: string;
 }) {
+  const index = options.findIndex((o) => o.value === value);
+  const reduced = useReducedMotion();
+  const available = options.filter((o) => !o.disabled);
+  const selected = available.find((o) => o.value === value) ?? available[0];
   return (
-    <div role="radiogroup" aria-label={label} className="flex gap-0.5 rounded-[8px] bg-sunken p-[3px]">
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="relative isolate flex rounded-[8px] bg-sunken p-[3px]"
+      onKeyDown={(e) => {
+        if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) || !selected) return;
+        e.preventDefault();
+        const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1;
+        const index = (available.indexOf(selected) + step + available.length) % available.length;
+        const next = available[index]!;
+        e.currentTarget.querySelectorAll("button")[options.indexOf(next)]?.focus();
+        onChange(next.value);
+      }}
+    >
+      {index >= 0 && (
+        <span aria-hidden className="pointer-events-none absolute inset-[3px] -z-10">
+          <motion.span
+            initial={false}
+            style={{ width: `${100 / options.length}%` }}
+            animate={{ x: `${index * 100}%` }}
+            transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 560, damping: 39 }}
+            className="block h-full rounded-[6px] bg-raised shadow-sm"
+          />
+        </span>
+      )}
       {options.map((o) => (
         <button
           key={o.value}
@@ -171,12 +199,9 @@ export function Segmented<T extends string>({
           aria-checked={value === o.value}
           disabled={o.disabled}
           title={o.title}
+          tabIndex={o === selected ? 0 : -1}
           onClick={() => onChange(o.value)}
-          className={`h-[26px] flex-1 rounded-[6px] px-2 text-[12px] font-medium transition-colors disabled:opacity-35 ${
-            value === o.value
-              ? "bg-raised text-ink shadow-[0_1px_2px_rgb(0_0_0/0.1)]"
-              : "text-muted hover:text-ink"
-          }`}
+          className="relative min-h-7 min-w-0 flex-1 rounded-[6px] px-2 text-[12px] font-medium text-muted hover:text-ink disabled:opacity-45 aria-checked:text-ink"
         >
           {o.label}
         </button>
@@ -207,7 +232,7 @@ export function Switch({
         }`}
       >
         <span
-          className={`absolute top-[2px] left-[2px] size-[14px] rounded-full bg-white shadow transition-transform ${
+          className={`absolute top-[2px] left-[2px] size-[14px] rounded-full bg-accent-ink shadow transition-transform ${
             checked ? "translate-x-[12px]" : ""
           }`}
         />
@@ -216,26 +241,8 @@ export function Switch({
   );
 }
 
-/** The mark: a long, low dachshund whose body and tail are also a check (assets/brand). */
 export function Sygnet({ className = "" }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 64 64"
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-      className={className}
-    >
-      <path
-        d="M6 32.5 Q7 26 12.5 25.5 Q15.5 25.5 17.5 29 L20.5 34 Q22 36.5 25 36.5 H44 L56.5 16.5"
-        strokeWidth="7"
-      />
-      <path d="M12.5 28 Q11 33 13 37" strokeWidth="3.5" />
-      <path d="M24.5 37 V46 M41.5 37 V46" strokeWidth="5.5" />
-    </svg>
-  );
+  return <span aria-hidden className={`sygnet ${className}`} />;
 }
 
 /** Core's messages mark commands and paths with backticks; show those parts as code. */
