@@ -353,6 +353,20 @@ def test_claude_sessions_may_run_only_the_repository_checks(tmp_path: Path, fake
     assert "Bash" not in start_argv
     assert resume_argv[-2:] == ["--resume", "sess-1"]
     assert again.session == "sess-1"
+    assert {"--strict-mcp-config", "--disable-slash-commands"} <= set(start_argv)
+
+
+def test_user_tools_are_loaded_only_when_asked(repo: Path, fake: Fake) -> None:
+    fake.steps({"write": {cart(worktree_of(repo)): FIXED}})
+    assert run(repo, "napraw rabat").exit_code == 0
+    fake.steps({"write": {cart(worktree_of(repo)): FIXED}})
+    assert run(repo, "napraw rabat", "--user-tools").exit_code == 0
+
+    isolated, with_user = (c["argv"] for c in fake.calls)
+    assert "--ignore-user-config" in isolated
+    assert "--ignore-user-config" not in with_user
+    assert last_run(repo).user_tools
+    assert "--strict-mcp-config" not in ClaudeAgent(user_tools=True)._cmd(())
 
 
 def runs_cli(repo: Path, *args: str):

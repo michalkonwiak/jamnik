@@ -155,6 +155,13 @@ def run(
     review: Annotated[
         bool, typer.Option(help="Review high-risk changes with a fresh-context model call")
     ] = True,
+    user_tools: Annotated[
+        bool,
+        typer.Option(
+            "--user-tools",
+            help="Give a headless agent your own MCP servers, skills, and Codex config",
+        ),
+    ] = False,
     repo_root: RepoOpt = Path("."),
 ) -> None:
     """Compile a request, then start an agent session with it.
@@ -182,7 +189,9 @@ def run(
         _report(compiled, text)
         limits = loop.Limits(max_rounds=max_rounds, max_tokens=max_tokens, max_usd=max_usd)
         try:
-            state = loop.start(compiled.spec, compile_id, repo, agent, agent_model, limits)
+            state = loop.start(
+                compiled.spec, compile_id, repo, agent, agent_model, limits, user_tools
+            )
         except (ValueError, subprocess.CalledProcessError) as e:
             err.print(f"[red]cannot start a headless run:[/red] {e}")
             raise typer.Exit(2) from e
@@ -217,7 +226,9 @@ def _drive(state: loop.RunState, spec: TaskSpec, review: bool) -> None:
     reviewer = make_backend(state.agent, state.model) if review else None
     try:
         with err.status(f"run #{state.id}: {state.agent} working in {state.worktree}..."):
-            state = loop.drive(state, spec, make_agent(state.agent, state.model), reviewer)
+            state = loop.drive(
+                state, spec, make_agent(state.agent, state.model, state.user_tools), reviewer
+            )
     except loop.RunBusy as e:
         err.print(f"[red]{e}[/red]")
         raise typer.Exit(2) from e

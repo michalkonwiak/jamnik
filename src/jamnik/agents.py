@@ -68,10 +68,12 @@ class CodexAgent:
     persisted (no `--ephemeral`) so `codex exec resume` can continue it."""
 
     model: str | None = None
+    user_tools: bool = False
     name: str = "codex"
 
     def _flags(self) -> list[str]:
-        flags = ["--json", "--ignore-user-config", "-c", 'approval_policy="never"']
+        isolation = [] if self.user_tools else ["--ignore-user-config"]
+        flags = ["--json", *isolation, "-c", 'approval_policy="never"']
         return flags + (["--model", self.model] if self.model else [])
 
     def start(self, prompt: str, cwd: str, allowed: tuple[str, ...]) -> Turn:
@@ -104,10 +106,16 @@ class ClaudeAgent:
     """`claude -p` that may edit files and run only the repository's own check commands."""
 
     model: str | None = None
+    user_tools: bool = False
     name: str = "claude"
 
     def _cmd(self, allowed: tuple[str, ...]) -> list[str]:
         cmd = ["claude", "-p", "--output-format", "json", "--permission-mode", "acceptEdits"]
+        if not self.user_tools:
+            # The user's MCP servers and skills add their definitions to every turn of a task
+            # that needs only file tools and the repository's checks. The project's CLAUDE.md
+            # still loads.
+            cmd += ["--strict-mcp-config", "--disable-slash-commands"]
         tools = ["Read", "Edit", "Write", "Glob", "Grep"] + [f"Bash({c}:*)" for c in allowed]
         cmd += ["--allowedTools", *tools]
         return cmd + (["--model", self.model] if self.model else [])
@@ -153,10 +161,12 @@ AGENTS: dict[str, type[CodexAgent] | type[ClaudeAgent]] = {
 }
 
 
-def make_agent(name: str, model: str | None = None) -> Agent:
+def make_agent(name: str, model: str | None = None, user_tools: bool = False) -> Agent:
+    """An agent CLI isolated from the user's own MCP servers, skills, and Codex config, unless
+    `user_tools` asks for them."""
     if name not in AGENTS:
         raise ValueError(f"agent must be one of {', '.join(AGENTS)}, not {name!r}")
-    return AGENTS[name](model=model)
+    return AGENTS[name](model=model, user_tools=user_tools)
 
 
 def command_prefixes(commands: list[str]) -> tuple[str, ...]:

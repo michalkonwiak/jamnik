@@ -18,7 +18,7 @@ JAMNIK reads a repository and sends parts of it to a model through an agent CLI.
 ## What JAMNIK does not do
 
 - It does not sandbox an interactive agent session (`jamnik run` without `--headless`). That agent runs with its own permissions.
-- In a headless run, the agent works in a separate git worktree. Codex runs with its `workspace-write` sandbox and no approval prompts. Claude runs with `acceptEdits` and may run only the repository's own check commands through Bash. The run commits to its own branch and never merges; merging is yours. Secret-looking files and dependency directories are left out of the commit and of the diff a reviewer sees.
+- In a headless run, the agent works in a separate git worktree. Codex runs with its `workspace-write` sandbox and no approval prompts. Claude runs with `acceptEdits` and may run only the repository's own check commands through Bash. Neither agent loads your own MCP servers, skills, or Codex config unless you pass `--user-tools`, so a headless agent cannot reach the services those connect to. The run commits to its own branch and never merges; `jamnik runs take` applies it to your tree as uncommitted edits. Secret-looking files and dependency directories are left out of the commit and of the diff a reviewer sees.
 - It does not scan file contents for secrets. Outlines hold symbol names, parameter names, and type annotations, never default values or assigned values. `tests/test_repo.py` checks the default-value case. A secret in a file that is not secret-named can still reach the model if you ask the agent to read that file.
 
 ## Memory stores your answers locally

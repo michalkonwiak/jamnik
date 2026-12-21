@@ -83,6 +83,7 @@ class RunState(Model):
     compile_id: int
     agent: str
     model: str | None
+    user_tools: bool = False
     worktree: str
     branch: str
     base: str
@@ -168,7 +169,13 @@ def claimed(run_id: int) -> Generator[None]:
 
 
 def start(
-    spec: TaskSpec, compile_id: int, repo: Repo, agent_name: str, model: str | None, limits: Limits
+    spec: TaskSpec,
+    compile_id: int,
+    repo: Repo,
+    agent_name: str,
+    model: str | None,
+    limits: Limits,
+    user_tools: bool = False,
 ) -> RunState:
     """Reserve a run, create its worktree on a new branch from HEAD, and checkpoint."""
     if not repo.is_git:
@@ -186,6 +193,7 @@ def start(
         compile_id=compile_id,
         agent=agent_name,
         model=model,
+        user_tools=user_tools,
         worktree=str(path),
         branch=branch,
         base=base,

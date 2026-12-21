@@ -40,6 +40,7 @@ Start a session here. Update this file after each finished stage. Rules for mode
   - Verified on fakes: `tests/test_loop.py` (9 tests, fake `codex` and `claude` executables) covers the fix round, round cap, token cap, resume, review, secret filtering, the no-change case, and Claude's permission flags.
   - `jamnik runs take <id>` applies a finished run's change to your tree, uncommitted, and removes its worktree and branch; `jamnik runs drop <id>` discards it. Tested on fakes (`tests/test_loop.py`) and used on the two real runs' worktrees.
   - `Scope` also covers "nie ruszaj X" / "don't touch X" and frozen tests ("nie ruszaj testów": existing test files may not change, new ones may be added). Re-verifying Claude's real worktree with that wording refutes `Scope`.
+  - Agent isolation: headless Claude no longer loads the user's MCP servers and skills (`--strict-mcp-config --disable-slash-commands`, flags from `claude --help` 2.1.346), matching Codex's `--ignore-user-config`; `--user-tools` opts back in. The token effect is unmeasured: the real Claude runs above used 112k tokens on a first turn with them loaded. Measuring needs one approved call.
   - Adaptive fix turns: outside bugfixes, a run whose only failures were already red at baseline spends no fix turn (one measured fix turn cost 50k to 118k tokens) and ends `inconclusive` with a note. Tested on fakes.
   - Interrupted sessions: one process per run (pid lock, stale locks taken over), interrupted runs listed with their resume command, Ctrl-C exits 130 with the checkpoint kept. Tested on fakes.
   - Verified in a real session: the first-turn and resume flags of both CLIs, and the Codex review call.
@@ -70,7 +71,7 @@ Start a session here. Update this file after each finished stage. Rules for mode
 ## Next tasks
 
 1. **M4, continued (no model calls):** stale-fact detection by content hash; run only the tests that cover the changed files when the full suite is slow. Measure with `evals/context_eval.py` and the offline compiler eval.
-2. **Model checks waiting for a budget:** one high-risk headless run with the unattended workflow (about 2 calls) to confirm the agent now carries the task out. The 2026-12-21 budgets (6 + 6 calls) are spent.
+2. **Model checks waiting for a budget:** one high-risk headless run with the unattended workflow (about 2 calls) to confirm the agent now carries the task out; one isolated Claude headless run on `shop_discount_rounding` (1 call) to compare its tokens with the 154,948 of the non-isolated run in `evals/results/headless-real-20261221.json`. The 2026-12-21 budgets (6 + 6 calls) are spent.
 3. **Client registration:** try `jamnik mcp` in Claude Code, Codex, and Cursor (the owner's sessions, no extra eval calls).
 4. **Benchmark stage (needs approval):** the full run with the `jamnik-offline` arm, and harder tasks that separate the arms. Plan and call budget go to the owner first.
 
