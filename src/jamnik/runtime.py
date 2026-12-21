@@ -20,13 +20,12 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable
-from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Literal, TextIO, cast
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from jamnik import doctor, loop, memory, store
+from jamnik import core_version, doctor, loop, memory, store
 from jamnik.backends import BackendError, make_backend
 from jamnik.compiler import compile_task
 from jamnik.failures import Failure, classify
@@ -101,6 +100,7 @@ class Initialized(Model):
     protocol: str
     core_version: str
     methods: list[str]
+    home: str = Field(description="The user's home directory, for showing paths as ~/...")
 
 
 class Project(Model):
@@ -329,11 +329,13 @@ class Server:
     # Methods
 
     def initialize(self, _: NoParams) -> Initialized:
-        try:
-            core = version("jamnik")
-        except PackageNotFoundError:
-            core = "unknown"
-        return Initialized(protocol=PROTOCOL, core_version=core, methods=sorted(self.methods))
+        core = core_version()
+        return Initialized(
+            protocol=PROTOCOL,
+            core_version=core,
+            methods=sorted(self.methods),
+            home=str(Path.home()),
+        )
 
     def doctor(self, p: RepoParams) -> list[DoctorFinding]:
         return [

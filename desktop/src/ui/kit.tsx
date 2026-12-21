@@ -237,3 +237,21 @@ export function Sygnet({ className = "" }: { className?: string }) {
     </svg>
   );
 }
+
+/** Core's messages mark commands and paths with backticks; show those parts as code. */
+export function Inline({ text }: { text: string }) {
+  const parts = text.split(/`([^`]+)`/g);
+  return (
+    <>
+      {parts.map((part, i) =>
+        i % 2 === 1 ? (
+          <code key={i} className="rounded-[4px] bg-sunken px-1 font-mono text-[0.92em]">
+            {part}
+          </code>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}

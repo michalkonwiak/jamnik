@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { call } from "../core/client";
+import { tildify } from "../core/paths";
 import type { Failure, Finding, Project, RunView } from "../core/protocol";
 import {
   actions,
@@ -221,7 +222,7 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted }:
         <dl className="flex flex-col gap-2.5 text-[12px]">
           <Field label="Agent" value={run.model ? `${run.agent} · ${run.model}` : run.agent} />
           {!run.closed && <Field label="Branch" value={run.branch} mono />}
-          {!run.closed && <Field label="Worktree" value={run.worktree} mono />}
+          {!run.closed && <Field label="Worktree" value={tildify(run.worktree)} mono />}
           <Field label="Base" value={run.base.slice(0, 12)} mono />
           {run.commit && <Field label="Commit" value={run.commit.slice(0, 12)} mono />}
           <Field label="Spec" value={`compile #${run.compile_id}`} mono />

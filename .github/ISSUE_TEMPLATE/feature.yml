@@ -1,0 +1,23 @@
+name: Feature request
+description: Propose a change in what JAMNIK does.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What you would like JAMNIK to do. Alternatives you considered are welcome too.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Examples, measurements, or prior issues that show the need.

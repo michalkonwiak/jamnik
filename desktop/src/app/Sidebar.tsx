@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { View } from "../App";
 import type { CoreStatus } from "../core/client";
+import { tildify } from "../core/paths";
 import type { Initialized, Project, RunView } from "../core/protocol";
 import { statusLabel, statusTone } from "../core/runs";
 import { Dot, Kbd, Sygnet } from "../ui/kit";
@@ -38,7 +39,7 @@ export function Sidebar({
         {project && (
           <div className="px-4 pt-1 pb-4">
             <div className="eyebrow">Project</div>
-            <div className="display mt-1 truncate text-[26px]" title={project.root}>
+            <div className="display mt-1 truncate text-[26px]" title={tildify(project.root)}>
               {project.name}
             </div>
             <div className="mt-1 flex items-center gap-1.5 font-mono text-[11px] text-faint">
@@ -128,7 +129,7 @@ export function Sidebar({
           <div className="flex flex-col gap-px px-2">
             {projects?.map((p) => (
               <Row key={p.root} active={project?.root === p.root} onClick={() => onProject(p)} subtle>
-                <span className="truncate" title={p.root}>
+                <span className="truncate" title={tildify(p.root)}>
                   {p.name}
                 </span>
               </Row>
@@ -163,6 +164,7 @@ export function Sidebar({
 
 function coreLabel(status: CoreStatus | null): string {
   if (status?.state === "missing") return "core missing";
+  if (status?.state === "outdated") return "core outdated";
   if (status?.state === "stopped") return "core stopped";
   return "starting";
 }

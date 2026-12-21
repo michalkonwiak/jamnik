@@ -8,6 +8,7 @@ export type CoreStatus =
   | { state: "starting"; command: string }
   | { state: "ready"; command: string }
   | { state: "missing"; tried: string[] }
+  | { state: "outdated"; command: string }
   | { state: "stopped"; command: string; reason: string };
 
 /** Core declined the request; the message says why and is safe to show. */

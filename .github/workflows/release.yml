@@ -1,0 +1,78 @@
+name: release
+# Push a tag v<version> to build the Core wheel and the macOS app and open a draft release.
+# Signing and notarization run only when the Apple secrets are set (docs/DISTRIBUTION.md).
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check that every manifest carries the tag's version
+        run: |
+          want="${GITHUB_REF_NAME#v}"
+          py=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)
+          cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' desktop/src-tauri/Cargo.toml | head -1)
+          node=$(node -p 'require("./desktop/package.json").version')
+          tauri=$(node -p 'require("./desktop/src-tauri/tauri.conf.json").version')
+          for v in "$py" "$cargo" "$node" "$tauri"; do
+            if [ "$v" != "$want" ]; then
+              echo "::error::tag $want, manifests: pyproject $py, Cargo $cargo, package.json $node, tauri.conf $tauri"
+              exit 1
+            fi
+          done
+
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - run: uv run pytest
+      - name: Build Core
+        run: uv build --out-dir artifacts
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: desktop/pnpm-lock.yaml
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+      - name: Build the desktop app
+        working-directory: desktop
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          pnpm install --frozen-lockfile
+          # Empty secrets would make the bundler try to sign with nothing: unset them instead.
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            [ -n "${!name}" ] || unset "$name"
+          done
+          pnpm tauri build --bundles dmg
+          cp src-tauri/target/release/bundle/dmg/*.dmg ../artifacts/
+
+      - name: Checksums
+        working-directory: artifacts
+        run: shasum -a 256 * > SHA256SUMS && cat SHA256SUMS
+
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          signed="unsigned"
+          [ -n "${{ secrets.APPLE_SIGNING_IDENTITY }}" ] && signed="signed and notarized"
+          gh release create "$GITHUB_REF_NAME" artifacts/* --draft --title "JAMNIK ${GITHUB_REF_NAME#v}" \
+            --notes "See CHANGELOG.md for what changed. The macOS app in this build is ${signed}. Install Core with \`uv tool install\` and the wheel below, or from source as the README describes."

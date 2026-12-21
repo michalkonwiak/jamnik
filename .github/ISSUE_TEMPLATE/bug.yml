@@ -1,0 +1,55 @@
+name: Bug report
+description: Something JAMNIK did that it should not have, or did not do.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please never paste secrets, tokens, or private code. Security issues go through a private advisory instead (see SECURITY.md).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest steps that show the problem, ideally on a small public repository.
+      placeholder: |
+        1. jamnik compile "..."
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where
+      options:
+        - Command line
+        - Desktop app
+        - Claude Code hook
+        - MCP server
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `jamnik --version`
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: jamnik doctor
+      description: Output of `jamnik doctor` in the affected repository. Remove anything private.
+      render: text
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: macOS 15.4 on Apple Silicon, codex-cli 0.177

@@ -21,6 +21,14 @@ JAMNIK reads a repository and sends parts of it to a model through an agent CLI.
 - In a headless run, the agent works in a separate git worktree. Codex runs with its `workspace-write` sandbox and no approval prompts. Claude runs with `acceptEdits` and may run only the repository's own check commands through Bash. Neither agent loads your own MCP servers, skills, or Codex config unless you pass `--user-tools`, so a headless agent cannot reach the services those connect to. The run commits to its own branch and never merges; `jamnik runs take` applies it to your tree as uncommitted edits. Secret-looking files and dependency directories are left out of the commit and of the diff a reviewer sees.
 - It does not scan file contents for secrets. Outlines hold symbol names, parameter names, and type annotations, never default values or assigned values. `tests/test_repo.py` checks the default-value case. A secret in a file that is not secret-named can still reach the model if you ask the agent to read that file.
 
+## The desktop app
+
+- The app opens no network port. It runs `jamnik serve` as a child process and exchanges JSON-RPC messages over its stdin and stdout ([ADR 0011](docs/adr/0011-desktop-shell-over-a-local-core-protocol.md)).
+- The web view can call only three shell commands (call Core, read Core's status, restart Core), and the shell forwards only the methods Core defines. Its Tauri capabilities are limited to the folder picker, window dragging, and the window theme (`desktop/src-tauri/capabilities/default.json`).
+- The content security policy allows scripts, fonts, and images from the app bundle only (plus inline styles), and connections only to the shell's IPC.
+- Every rule (what is ready, what a run may do, which files a diff may show) is enforced in Core, so the app cannot bypass a check the command line applies. The diff view filters secret-looking files the same way staging does.
+- The build is not code-signed or notarized yet. Build it from source, or verify a release's checksum, until signed builds are published.
+
 ## Memory stores your answers locally
 
 Answers to compiler questions and facts added with `jamnik memory add` are stored in the local SQLite file. A claim that looks like a credential is refused. Memories from one repository never appear in another repository's compiles; `--user` memories appear in all of them. `jamnik memory forget` takes a memory out of use, but the audit log keeps its text. Delete `$JAMNIK_HOME/jamnik.db` to erase everything.
@@ -29,6 +37,12 @@ Answers to compiler questions and facts added with `jamnik memory add` are store
 
 `jamnik verify` executes the repository's own commands: the `test`, `lint`, `typecheck`, and `check` commands detected from `Makefile`, `justfile`, `package.json`, `pyproject.toml`, `Cargo.toml`, and `go.mod`, plus criterion commands that match one of them. Those are the same commands you would run by hand, and they can do anything a build script can. Run `verify` only in repositories whose build files you trust. It runs no command the repository does not define, uses no shell (so a spec cannot chain `&&` or `;`), and never sends output to a model. Output tails are stored in the local SQLite file. A secret-looking untracked file adds only its path to the diff hash, never its contents.
 
-## Reporting
+## Reporting a vulnerability
 
-Open a private security advisory on the GitHub repository.
+Please report security issues privately through [GitHub's private vulnerability reporting](https://github.com/michalkonwiak/jamnik/security/advisories/new). Do not open a public issue.
+
+Include what an attacker could do, the steps to reproduce it, and the version (`jamnik --version`). When a fix is released, the advisory is published with credit to you unless you prefer otherwise.
+
+## Supported versions
+
+JAMNIK is pre-release. Fixes go to the latest commit on `main` and the latest release only.

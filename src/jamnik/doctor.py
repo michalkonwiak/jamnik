@@ -57,6 +57,12 @@ def _hook_installed(repo: Repo) -> Path | None:
     return None
 
 
+def tildify(path: Path) -> str:
+    """A path for display, with the home directory as `~`."""
+    home = Path.home()
+    return f"~/{path.relative_to(home)}" if path.is_relative_to(home) else str(path)
+
+
 def checks(repo: Repo) -> list[Finding]:
     found: list[Finding] = []
     home = store.db_path().parent
@@ -66,12 +72,12 @@ def checks(repo: Repo) -> list[Finding]:
     except OSError:
         writable = False
     found.append(
-        Finding("JAMNIK home", Level.OK, str(home))
+        Finding("JAMNIK home", Level.OK, tildify(home))
         if writable
         else Finding(
             "JAMNIK home",
             Level.FAIL,
-            f"{home} is not writable",
+            f"{tildify(home)} is not writable",
             "set JAMNIK_HOME to a writable directory",
         )
     )

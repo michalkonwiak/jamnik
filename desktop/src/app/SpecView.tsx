@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
 import type { CompileResult, Criterion, Requirement } from "../core/protocol";
 import { formatTokens } from "../core/runs";
-import { Clause, Mono, Segmented, Stamp } from "../ui/kit";
+import { Clause, Inline, Mono, Segmented, Stamp } from "../ui/kit";
 
 /** The compiled spec, set as a sheet: what the agent will be told and how it will be checked. */
 export function SpecView({
@@ -95,7 +95,9 @@ export function SpecView({
               <Ledger>
                 {spec.diagnostics.map((d) => (
                   <Line key={d.code + d.message} id={d.code} idTone={d.severity}>
-                    <span className="selectable text-muted">{d.message}</span>
+                    <span className="selectable text-muted">
+                      <Inline text={d.message} />
+                    </span>
                   </Line>
                 ))}
               </Ledger>

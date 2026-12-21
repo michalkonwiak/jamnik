@@ -41,14 +41,31 @@ const METHODS: &[&str] = &[
 /// hold a call forever.
 const CALL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const MAX_RESTARTS: u32 = 5;
+/// Lines of Core's stderr kept to explain why it stopped.
+const STDERR_LINES: usize = 20;
+/// The exit code of a command-line usage error (Click and Typer use 2).
+const USAGE_ERROR: i32 = 2;
 
 #[derive(Clone, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum CoreStatus {
-    Starting { command: String },
-    Ready { command: String },
-    Missing { tried: Vec<String> },
-    Stopped { command: String, reason: String },
+    Starting {
+        command: String,
+    },
+    Ready {
+        command: String,
+    },
+    Missing {
+        tried: Vec<String>,
+    },
+    /// The command exists but has no `serve`: an install from before the desktop app.
+    Outdated {
+        command: String,
+    },
+    Stopped {
+        command: String,
+        reason: String,
+    },
 }
 
 #[derive(Serialize)]
@@ -124,6 +141,14 @@ async fn resolve(path: Option<&str>) -> Result<Vec<String>, Vec<String>> {
     Err(tried)
 }
 
+/// A path or command for display, with the home directory as `~`.
+fn tildify(text: &str) -> String {
+    match std::env::var("HOME") {
+        Ok(home) if !home.is_empty() => text.replace(&home, "~"),
+        _ => text.to_string(),
+    }
+}
+
 async fn set_status(app: &AppHandle, core: &Core, status: CoreStatus) {
     *core.status.lock().await = Some(status.clone());
     let _ = app.emit("core://status", status);
@@ -151,11 +176,12 @@ async fn run_core(app: &AppHandle, core: &Core) -> bool {
     let command = match resolve(path.as_deref()).await {
         Ok(command) => command,
         Err(tried) => {
+            let tried = tried.iter().map(|t| tildify(t)).collect();
             set_status(app, core, CoreStatus::Missing { tried }).await;
             return false;
         }
     };
-    let shown = command.join(" ");
+    let shown = tildify(&command.join(" "));
     set_status(
         app,
         core,
@@ -169,7 +195,7 @@ async fn run_core(app: &AppHandle, core: &Core) -> bool {
         .arg("serve")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
+        .stderr(Stdio::piped())
         .kill_on_drop(true);
     if let Some(path) = &path {
         cmd.env("PATH", path);
@@ -191,6 +217,21 @@ async fn run_core(app: &AppHandle, core: &Core) -> bool {
         }
     };
     let stdout = child.stdout.take().expect("stdout is piped");
+    // Keep the end of Core's stderr to explain an exit, and pass it on for development logs.
+    let stderr = child.stderr.take().expect("stderr is piped");
+    let tail = Arc::new(Mutex::new(Vec::<String>::new()));
+    let tail_writer = tail.clone();
+    let stderr_task = tauri::async_runtime::spawn(async move {
+        let mut lines = BufReader::new(stderr).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            eprintln!("core: {line}");
+            let mut tail = tail_writer.lock().await;
+            tail.push(line);
+            if tail.len() > STDERR_LINES {
+                tail.remove(0);
+            }
+        }
+    });
     *core.stdin.lock().await = child.stdin.take();
     set_status(
         app,
@@ -201,8 +242,10 @@ async fn run_core(app: &AppHandle, core: &Core) -> bool {
     )
     .await;
 
+    let mut answered = false;
     let mut lines = BufReader::new(stdout).lines();
     while let Ok(Some(line)) = lines.next_line().await {
+        answered = true;
         let Ok(message) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
@@ -221,20 +264,28 @@ async fn run_core(app: &AppHandle, core: &Core) -> bool {
 
     // Core exited: fail what is waiting and report it.
     *core.stdin.lock().await = None;
-    let status = child
-        .wait()
-        .await
-        .map(|s| s.to_string())
-        .unwrap_or_else(|e| e.to_string());
+    let exit = child.wait().await;
+    let _ = stderr_task.await;
     for (_, reply) in core.pending.lock().await.drain() {
         let _ = reply.send(json!({"error": {"code": -32000, "message": "JAMNIK Core stopped"}}));
+    }
+    // A usage error before Core ever answered: this jamnik does not know `serve`.
+    if !answered && matches!(&exit, Ok(s) if s.code() == Some(USAGE_ERROR)) {
+        set_status(app, core, CoreStatus::Outdated { command: shown }).await;
+        return false;
+    }
+    let mut reason = exit
+        .map(|s| s.to_string())
+        .unwrap_or_else(|e| e.to_string());
+    if let Some(last) = tail.lock().await.last() {
+        reason = format!("{reason}: {}", tildify(last));
     }
     set_status(
         app,
         core,
         CoreStatus::Stopped {
             command: shown,
-            reason: status,
+            reason,
         },
     )
     .await;

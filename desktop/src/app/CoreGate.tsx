@@ -16,7 +16,8 @@ export function CoreGate({
   return (
     <div className="flex flex-1 items-center justify-center p-10">
       <div className="flex w-full max-w-md flex-col gap-4">
-        <h1 className="text-[20px] font-semibold tracking-tight">{title(status, init)}</h1>
+        <div className="eyebrow">JAMNIK Core</div>
+        <h1 className="display text-[40px]">{title(status, init)}</h1>
         {body(status, init)}
       </div>
     </div>
@@ -26,6 +27,7 @@ export function CoreGate({
 function title(status: CoreStatus | null, init: UseQueryResult<Initialized>): string {
   if (!inDesktop) return "Open JAMNIK as a desktop app";
   if (status?.state === "missing") return "Install JAMNIK Core";
+  if (status?.state === "outdated") return "Update JAMNIK Core";
   if (status?.state === "stopped") return "JAMNIK Core stopped";
   if (init.isError) return "JAMNIK Core did not answer";
   if (init.data) return "Update JAMNIK Core";
@@ -47,7 +49,7 @@ function body(status: CoreStatus | null, init: UseQueryResult<Initialized>) {
           The app runs the <Mono>jamnik</Mono> command on this Mac and could not find it. Install
           it, then retry.
         </p>
-        <pre className="rounded-md border border-line bg-sunken px-3 py-2 font-mono text-[12px]">
+        <pre className="selectable rounded-[8px] border border-line bg-sunken px-3 py-2 font-mono text-[12px] break-all whitespace-pre-wrap">
           {INSTALL}
         </pre>
         <details className="text-[12px] text-faint">
@@ -60,6 +62,19 @@ function body(status: CoreStatus | null, init: UseQueryResult<Initialized>) {
             ))}
           </ul>
         </details>
+        <Retry />
+      </>
+    );
+  if (status?.state === "outdated")
+    return (
+      <>
+        <p className="text-muted">
+          <Mono>{status.command}</Mono> is older than this app: it has no <Mono>serve</Mono>{" "}
+          command. Update it, then retry.
+        </p>
+        <pre className="selectable rounded-[8px] border border-line bg-sunken px-3 py-2 font-mono text-[12px] break-all whitespace-pre-wrap">
+          {INSTALL} --force
+        </pre>
         <Retry />
       </>
     );
@@ -91,7 +106,7 @@ function body(status: CoreStatus | null, init: UseQueryResult<Initialized>) {
           JAMNIK Core {init.data.core_version} speaks protocol {init.data.protocol}; this app needs{" "}
           {PROTOCOL}.
         </p>
-        <pre className="rounded-md border border-line bg-sunken px-3 py-2 font-mono text-[12px]">
+        <pre className="selectable rounded-[8px] border border-line bg-sunken px-3 py-2 font-mono text-[12px] break-all whitespace-pre-wrap">
           {INSTALL} --force
         </pre>
         <Retry />

@@ -123,6 +123,8 @@ export interface Initialized {
   protocol: string;
   core_version: string;
   methods: string[];
+  /** The user's home directory, for showing paths as ~/... */
+  home: string;
 }
 
 export type Kind = "feature" | "bugfix" | "refactor" | "performance" | "migration" | "test" | "docs" | "review" | "investigate" | "chore";

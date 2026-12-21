@@ -1,5 +1,6 @@
 import { Command } from "cmdk";
 import type { ReactNode } from "react";
+import { tildify } from "../core/paths";
 import type { Project, RunView } from "../core/protocol";
 import { statusLabel, statusTone } from "../core/runs";
 import { Dot, Kbd } from "../ui/kit";
@@ -95,7 +96,7 @@ export function Palette({
                 onSelect={run(() => actions.openProject(p))}
               >
                 <span>{p.name}</span>
-                <span className="ml-auto truncate font-mono text-[11px] text-faint">{p.root}</span>
+                <span className="ml-auto truncate font-mono text-[11px] text-faint">{tildify(p.root)}</span>
               </Item>
             ))}
           </Command.Group>

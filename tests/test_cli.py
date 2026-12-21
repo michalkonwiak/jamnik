@@ -235,3 +235,10 @@ def test_doctor_fails_when_no_agent_cli_is_installed(
 
     assert result.exit_code == 1
     assert "neither claude nor codex is on PATH" in result.output
+
+
+def test_version_prints_the_installed_version() -> None:
+    result = runner.invoke(cli.app, ["--version"])
+
+    assert result.exit_code == 0
+    assert result.output.startswith("jamnik ")

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { call } from "../core/client";
 import type { CompileResult, DoctorFinding, Project } from "../core/protocol";
 import { type AgentName, installedAgents } from "../core/runs";
-import { Button, Clause, Dot, Empty, ErrorNote, Kbd, Segmented, Switch } from "../ui/kit";
+import { Button, Clause, Dot, Empty, ErrorNote, Inline, Kbd, Segmented, Switch } from "../ui/kit";
 import { keys, useDoctor } from "./core";
 import { Workspace } from "./layout";
 import { SpecView } from "./SpecView";
@@ -204,7 +204,7 @@ function Finding({ finding: f }: { finding: DoctorFinding }) {
       <div className="flex min-w-0 flex-col gap-0.5">
         <span className="text-[12.5px] font-medium">{f.name}</span>
         <span className="selectable text-[11.5px] leading-snug break-words text-faint">
-          {f.detail}
+          <Inline text={f.detail} />
         </span>
         {f.fix && f.level !== "ok" && (
           <code className="selectable mt-1 rounded-[5px] bg-sunken px-1.5 py-1 font-mono text-[10.5px] break-words text-muted">

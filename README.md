@@ -1,131 +1,98 @@
-# JAMNIK
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/hero-dark.svg">
+    <img alt="jamnik: Say what should change. See whether it did." src="assets/brand/hero-light.svg" width="720">
+  </picture>
+</p>
 
-Engineer the agents. Let the agents engineer.
+<p align="center">
+  <a href="https://github.com/michalkonwiak/jamnik/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/michalkonwiak/jamnik/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-a3532a"></a>
+  <img alt="Desktop app: macOS, Apple Silicon" src="https://img.shields.io/badge/desktop-macOS%20%C2%B7%20Apple%20Silicon-1b1a18">
+  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-5b6470">
+</p>
 
-JAMNIK compiles a short, rough request ("login nie działa jak ktoś wpisze maila z dużymi literami") into a task spec that a coding agent can execute and you can check. It reads your repository first, so the spec names the files to read, the commands that prove the work, and the rules in your `AGENTS.md`. It refuses to invent requirements. Anything it cannot trace to your words or to the repository becomes an assumption you can see, or a question it asks before work starts.
+JAMNIK sits between you and the coding agent you already use. You write a short request, in any language. JAMNIK reads the repository and turns the request into a spec: the files to read, the facts it relied on, and the checks that will decide whether the work is done. Then it runs Claude Code or Codex on that spec in a separate git worktree, runs your own tests and linters before and after, and shows each criterion as **confirmed**, **refuted**, or **inconclusive**, with the evidence. Nothing reaches your branch until you take it.
 
-It works with the agents you already use. The model calls go through the `claude` or `codex` CLI you are signed in to, so there are no API keys to configure.
+<p align="center">
+  <img alt="The JAMNIK desktop app: a new task in a Python project, with setup checks on the right" src="assets/screenshots/new-task-dark.png" width="900">
+</p>
+
+## Why
+
+A coding agent's "done" is a claim. JAMNIK checks it:
+
+- **Specs, not prompts.** Every requirement in the spec is traced to your words or to a file in the repository. What cannot be traced becomes a visible assumption or a question, never a silent guess.
+- **Your checks decide.** Verdicts come from the commands your repository already defines (`make test`, `pytest`, `npm test`, linters, type checkers), run before and after the agent, so a test that was already failing is not blamed on the agent.
+- **Isolated by default.** The agent works on its own branch in its own worktree, without your personal MCP servers and skills. You read the diff and the verdicts, then take the change or drop it.
+- **Local-first.** No account, no server, no telemetry. The default compile makes no model call. Agents run through the CLIs you are already signed in to, on your own quota.
+
+## How it works
+
+| Step | What happens |
+| --- | --- |
+| 1. Describe | "Discounts over 100% must be rejected with a clear error. Don't touch the tests." |
+| 2. Compile | JAMNIK ranks the files that matter, collects facts with their sources, and writes acceptance criteria. "Don't touch the tests" becomes a scope check on the diff. |
+| 3. Run | Claude Code or Codex works in `jamnik/run-<id>`, a fresh git worktree. Failing checks go back to the same agent session, within a round and token budget. |
+| 4. Verify | Each criterion and each Definition-of-Done check gets a verdict with the command, exit code, and output that decided it. |
+| 5. Deliver | Read the diff. Take it into your checkout as uncommitted edits, or drop the worktree. |
 
 ## Install
 
-You need [uv](https://docs.astral.sh/uv/) and at least one of `claude` (Claude Code) or `codex` on your `PATH`.
+### Core and command line (macOS, Linux)
+
+You need [uv](https://docs.astral.sh/uv/), git, and at least one agent CLI, [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`) or [Codex](https://github.com/openai/codex) (`codex`), signed in.
 
 ```sh
-git clone https://github.com/michalkonwiak/jamnik && cd jamnik
-uv tool install .
+uv tool install git+https://github.com/michalkonwiak/jamnik
+jamnik doctor        # run inside a repository: checks git, agent CLIs, test commands
 ```
 
-Then, in the repository you work on, run `jamnik doctor`. It checks git and your git identity, the agent CLIs, the test and lint commands JAMNIK found, the Claude Code hook, and runs left interrupted or unclaimed, and prints the command that fixes each problem. It makes no model calls.
+### Desktop app (macOS on Apple Silicon)
 
-## Use it
-
-Compile a request and print the spec:
+No signed build is published yet. Build it from source; it needs Node 22.12 or newer, pnpm, and Rust.
 
 ```sh
-jamnik compile "rabaty się źle liczą przy 33%, popraw"                          # offline, no model call
-jamnik compile -b codex -m gpt-6.2-sol "rabaty się źle liczą przy 33%, popraw"  # model compile
+git clone https://github.com/michalkonwiak/jamnik && cd jamnik/desktop
+pnpm install
+pnpm tauri build     # the app is in src-tauri/target/release/bundle/macos/
 ```
 
-The default compile is offline: it ranks the files and the doc sections with business rules that match the request, takes process and the Definition of Done from policy tables, and makes no model call. A model compile (`-b claude` or `-b codex`) adds paraphrased requirements, assumptions, and questions, at the cost of one agent-CLI call (about 19k input tokens and 10 to 35 s on Codex). [ADR 0007](docs/adr/0007-token-efficiency-offline-first.md) explains the choice. With a model compile, if the request is ambiguous in a way that matters, JAMNIK asks first and folds your answers into the spec. Add `--json` for the typed spec, `--copy` to put the prompt on the clipboard, or `-t claude` for XML-tagged output.
+The app runs the `jamnik` command installed above and talks to it over a local pipe; it opens no network port. See [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
 
-Compile, review the spec, then start an agent session with it:
+## Quick start from the terminal
 
 ```sh
-jamnik run --agent codex "dodaj darmową dostawę dla większych zamówień"
+cd your-repository
+jamnik compile "rabaty się źle liczą przy 33%, popraw"         # print the spec; offline, no model call
+jamnik run --headless -a codex "reject discounts over 100%"    # compile, run, verify in a worktree
+jamnik runs                                                    # what ran, and how it ended
+jamnik runs take 1                                             # apply run 1 to your checkout
 ```
 
-Compile every prompt you type in Claude Code:
+The [command-line reference](docs/CLI.md) covers the Claude Code hook, the MCP server, memory, and every flag.
 
-```sh
-jamnik install          # this repository
-jamnik install --user   # every repository
-```
+## What has been checked
 
-The hook adds an offline spec (no model call) to each prompt. It took 0.1 to 0.2 s on repositories up to 3,300 files, and 0.43 s on a 16,000-file repository once the outline cache was warm (2.4 s on the first run). Start a prompt with `jj ` to get the full model compile instead. Prompts that start with `/`, `!`, or `#`, prompts with fewer than three meaningful words (stopwords and one-letter words do not count), and follow-ups about work in progress ("ok, teraz uruchom testy", "what did you change?", "commit this") pass through untouched. On 40 labeled session prompts the follow-up gate cut the hook's context from 350 to about 220 estimated tokens per prompt without dropping a task (`uv run python -m evals.hook_eval`; the holdout scored 0.8 task recall before one fix, so the final numbers are in-sample).
+JAMNIK reports evidence, so this README does too. Details and dates are in [docs/STATE.md](docs/STATE.md).
 
-`jamnik log` lists recent compiles for the current repository.
+| Part | Status |
+| --- | --- |
+| Offline compile | Tested; measured on 12 labeled requests and 25 benchmark tasks (in-sample, see [TESTING](docs/TESTING.md)) |
+| Headless runs | Tested against fake agent CLIs; one real session each on Codex and Claude Code passed, including resume and review |
+| Verification | Tested; runs only commands the repository defines, without a shell |
+| Desktop app | Pre-release. Core protocol tested end to end with a fake agent; the app's screens have been checked in the running app, the full flow with a real agent not yet |
+| MCP server | Tested with the MCP Python SDK client; registration in each client not yet tested |
+| Windows | Not supported yet |
 
-When the agent says it is done, check its work against the spec:
+## Documentation
 
-```sh
-jamnik verify           # the latest spec for this repository; --id N for another, --json for the bundle
-```
+[Product](docs/PRODUCT.md) · [Architecture](docs/ARCHITECTURE.md) · [Contracts](docs/CONTRACTS.md) · [Command line](docs/CLI.md) · [Design system](docs/DESIGN.md) · [Testing](docs/TESTING.md) · [Roadmap](docs/ROADMAP.md) · [Glossary](docs/GLOSSARY.md) · [Decisions](docs/adr/)
 
-Or let JAMNIK drive the whole loop without a terminal session:
+## Contributing
 
-```sh
-jamnik run --headless -a codex "rabaty się źle liczą przy 33%, popraw"
-jamnik runs              # recent runs and their status
-jamnik run --resume 3    # continue run 3 after a crash
-```
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains the setup, the checks every change must pass, and how decisions are recorded. Please report security issues privately as described in [SECURITY.md](SECURITY.md).
 
-A headless run creates a git worktree on a branch `jamnik/run-<id>`, runs the agent there, and calls `verify`. Refuted checks go back to the same agent session with only the failing output, up to `--max-rounds` (default 2). High-risk specs get one review from a fresh-context model call. Turns stop at `--max-tokens` or `--max-usd`. The result is committed to the run's branch. If git cannot commit (no identity), the work stays staged in the worktree. `jamnik runs show <id>` prints a run's report again; `jamnik runs take <id>` puts the run's change in your working tree as uncommitted edits and removes the worktree; `jamnik runs drop <id>` discards it. If a run is interrupted (Ctrl-C, a closed terminal, a crash), `jamnik runs` marks it and `jamnik run --resume <id>` continues from its last checkpoint; a run another process is driving is refused. A request that limits the change ("zmień tylko src/x.py", "nie ruszaj testów", "don't touch src/y.py") gets a `Scope` criterion, and `verify` refutes a diff that breaks it. The loop is tested against fake agent CLIs and in one real session per CLI on 2026-12-21 (Codex `gpt-6.2-sol`, Claude Code `sonnet`): both passed the checks and the benchmark's hidden test on the first turn (`evals/results/headless-real-20261221.json`). Fix turns resumed the same session on both CLIs and the review call ran on Codex in a second approved check (`evals/results/headless-real-resume-review-20261221.json`, [ADR 0010](docs/adr/0010-findings-from-real-headless-runs.md)).
+## License
 
-`verify` runs only commands the repository defines (the Definition of Done checks and known criterion commands), each once and without a shell. Each check and criterion gets a verdict: `confirmed` or `refuted` from an exit code or from git, or `inconclusive` with the reason, for something to observe or a command the repository does not define. A test to add counts as met when a test file changed and the test command passes. The evidence bundle (commands, exit codes, output tails, HEAD, and a hash of the diff) is stored with the compile. The exit code is 1 when anything is refuted.
-
-### From any MCP client
-
-`jamnik mcp` serves three tools over stdio: `compile` (request, optional `answers`, `backend` defaulting to `offline`), `verify` (the latest or a given compile), and `remember` (an agent suggests a project fact; it stays a candidate until you run `jamnik memory confirm`). The client is already a model, so `compile` makes no model call unless you pass `backend="claude"` or `"codex"`.
-
-```sh
-claude mcp add jamnik -- jamnik mcp                                    # Claude Code
-```
-
-```toml
-# ~/.codex/config.toml
-[mcp_servers.jamnik]
-command = "jamnik"
-args = ["mcp"]
-```
-
-```json
-// .cursor/mcp.json
-{ "mcpServers": { "jamnik": { "command": "jamnik", "args": ["mcp"] } } }
-```
-
-The stdio server is tested with the MCP Python SDK client. Registration in each of the three clients is not tested yet.
-
-### Memory
-
-Answers you give to compiler questions are kept as candidate facts. Confirm the ones that are true for the project, and later compiles cite them:
-
-```sh
-jamnik memory list                     # candidates and confirmed facts, stale ones flagged
-jamnik memory confirm 3                # or: reject 3, forget 3
-jamnik memory add "Discounts round half up to whole cents" --source src/shop/cart.py
-jamnik memory log                      # every change, with event ids
-jamnik memory revert 12                # undo one event
-```
-
-A fact with `--source` goes stale when that file changes, and stale facts are left out. `--user` stores a personal preference that applies in every repository.
-
-## What a spec contains
-
-| Section | Source | Checked by |
-| --- | --- | --- |
-| Requirements | Your words, quoted verbatim, or a repository rule with its fact id | Quote must occur in the request; fact id must exist; numbers must come from you |
-| Assumptions | Model inference | Shown to you and the agent as unconfirmed |
-| Open questions | Model, only where a wrong guess is costly | Interactive answer loop |
-| Context | Files ranked against the request, with symbol outlines | Paths must exist in the repository |
-| Workflow, risk, Definition of Done | `policy.py` tables | Deterministic. The model has no say |
-| Acceptance criteria | Model | Each must name a command, a test, or an observation |
-
-The compiler reports every claim it drops or demotes as a diagnostic (`J001` to `J008`). See [docs/CONTRACTS.md](docs/CONTRACTS.md).
-
-## Measured so far
-
-On 12 labeled requests (8 Polish, 4 English) against the fixture repository, `uv run python -m evals.compiler_eval`:
-
-| Backend | Kind accuracy | File recall | Question precision | Question recall | Spec tokens | Cost per compile |
-| --- | --- | --- | --- | --- | --- | --- |
-| offline (default) | 1.00* | 1.00* | n/a | 0.00 | 321 | $0 |
-| claude haiku (3 runs) | 0.96 | 1.00 | 0.78 | 0.78 | 1004 | $0.0015 |
-| claude sonnet (3 runs, default model compile) | 1.00 | 1.00 | 1.00 | 0.67 | 790 | $0.013 |
-
-\* In-sample: the offline rules (Polish glossary, identifier matching, bugfix patterns) were tuned on these 12 cases on 2026-12-21; before that, offline scored 0.78 and 0.60. On the 25 outcome-benchmark tasks, offline file recall against the reference solutions is 0.88 (`uv run python -m evals.context_eval`), also in-sample. The model rows predate the change. One case moves question recall by 17 points. [docs/TESTING.md](docs/TESTING.md) has the ranges and the commands to repeat the checks. The [outcome benchmark report](docs/OUTCOME-BENCHMARK.md) compares raw prompts, JAMNIK, and pstack on hidden tests and records the partial run.
-
-## Docs
-
-[PRODUCT](docs/PRODUCT.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [RESEARCH](docs/RESEARCH.md) · [CONTRACTS](docs/CONTRACTS.md) · [TESTING](docs/TESTING.md) · [ROADMAP](docs/ROADMAP.md) · [GLOSSARY](docs/GLOSSARY.md) · [SECURITY](SECURITY.md) · [ADRs](docs/adr/)
-
-Author: Michał Konwiak. License: MIT.
+[MIT](LICENSE) © Michał Konwiak. Instrument Serif, bundled with the desktop app, is under the [SIL Open Font License 1.1](desktop/src/fonts/OFL.txt).

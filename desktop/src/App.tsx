@@ -11,6 +11,7 @@ import { Sidebar } from "./app/Sidebar";
 import { useTheme } from "./app/theme";
 import { Welcome } from "./app/Welcome";
 import { call } from "./core/client";
+import { setHome } from "./core/paths";
 import { PROTOCOL, type Project } from "./core/protocol";
 import { Kbd } from "./ui/kit";
 
@@ -23,6 +24,7 @@ export function App() {
   const status = useCoreStatus();
   const ready = status?.state === "ready";
   const init = useInitialize(ready);
+  if (init.data) setHome(init.data.home);
   useRunEvents(ready);
   const [theme, setTheme] = useTheme();
   const wide = useWide();
