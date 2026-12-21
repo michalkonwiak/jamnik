@@ -1,0 +1,17 @@
+{
+  "command": "uv run python -m evals.hook_eval --split <tune|holdout>",
+  "prompts": "evals/hook/prompts.json (20 tune, 20 holdout; written before the gate, by the same author in the same session)",
+  "before_gate": {
+    "tune": {"task_recall": 1.0, "followup_suppression": 0.0, "tokens_per_prompt": 350.0, "tokens_on_followups": 2622}
+  },
+  "first_gate": {
+    "tune": {"task_recall": 1.0, "followup_suppression": 1.0, "tokens_per_prompt": 218.9},
+    "holdout_scored_once": {"task_recall": 0.8, "followup_suppression": 0.9, "tokens_per_prompt": 199.8, "tokens_on_followups": 302,
+      "misses": ["task 'jak dziala liczenie VAT w tym projekcie?' (pronoun cue 'tym')", "task 'write a migration that adds a created_at column to orders' (pronoun cue 'that')", "followup 'to wyglada dobrze, mozesz kontynuowac' ('kontynuowac' not matched)"]}
+  },
+  "after_fix_in_sample": {
+    "tune": {"task_recall": 1.0, "followup_suppression": 1.0, "tokens_per_prompt": 218.9, "tokens_on_followups": 0},
+    "holdout": {"task_recall": 1.0, "followup_suppression": 1.0, "tokens_per_prompt": 220.7, "tokens_on_followups": 0},
+    "note": "the fix removed bare pronoun cues and widened 'kontynuuj' after reading the holdout misses, so these holdout numbers are in-sample"
+  }
+}

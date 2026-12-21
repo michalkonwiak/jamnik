@@ -39,7 +39,7 @@ jamnik install          # this repository
 jamnik install --user   # every repository
 ```
 
-The hook adds an offline spec (no model call) to each prompt. It took 0.1 to 0.2 s on repositories up to 3,300 files, and 0.43 s on a 16,000-file repository once the outline cache was warm (2.4 s on the first run). Start a prompt with `jj ` to get the full model compile instead. Prompts that start with `/`, `!`, or `#`, and prompts with fewer than three meaningful words (stopwords and one-letter words do not count), pass through untouched.
+The hook adds an offline spec (no model call) to each prompt. It took 0.1 to 0.2 s on repositories up to 3,300 files, and 0.43 s on a 16,000-file repository once the outline cache was warm (2.4 s on the first run). Start a prompt with `jj ` to get the full model compile instead. Prompts that start with `/`, `!`, or `#`, prompts with fewer than three meaningful words (stopwords and one-letter words do not count), and follow-ups about work in progress ("ok, teraz uruchom testy", "what did you change?", "commit this") pass through untouched. On 40 labeled session prompts the follow-up gate cut the hook's context from 350 to about 220 estimated tokens per prompt without dropping a task (`uv run python -m evals.hook_eval`; the holdout scored 0.8 task recall before one fix, so the final numbers are in-sample).
 
 `jamnik log` lists recent compiles for the current repository.
 

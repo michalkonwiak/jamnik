@@ -7,9 +7,10 @@ always gets the same process regardless of which model compiled it.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from jamnik.ir import Kind, Risk, StayIn
-from jamnik.repo import Repo
+from jamnik.repo import IDENTIFIER, Repo
 
 _KIND_PATTERNS: dict[Kind, tuple[str, ...]] = {
     Kind.BUGFIX: (
@@ -301,6 +302,38 @@ def describe(limit: StayIn) -> str:
         parts.append("leave existing test files unchanged (new tests are fine)")
     text = "; ".join(parts)
     return f"{text[0].upper()}{text[1:]}, as the request says."
+
+
+# Turns inside a session that talk about the work in progress rather than start new work.
+# A spec for them costs context on every turn and describes the wrong task (evals/hook_eval.py).
+_FOLLOWUP = re.compile(
+    r"^(?:ok|okej|okay|dobra|super|great|thanks|thank you|dzi[eę]k\w*)\b"
+    r"|\b(?:cofnij|kontynu\w*|nadal|jeszcze raz|ponownie|undo|keep going|continue|again|still)\b"
+    r"|\b(?:wyja[sś]nij|wyt[lł]umacz|poka[zż]|show me|explain)\b"
+    # Polish second-person past tense: "zrobiłeś", or "zrobiles" typed without diacritics.
+    r"|\b\w+[lł][ea]ś\b|\b\w+łe?s\b"
+    r"|\b(?:zrobi|zmieni|doda|napisa|poprawi|usun|usuną|przeni|wprowadzi|uży|uzy)[lł][ea]s\b"
+    r"|\b(?:what|why) did\b|\byou (?:changed|added|did|wrote)\b"
+    r"|\b(?:commit\w*|push\w*|wypchnij|uruchom|odpal)\b"
+    r"|\brun the (?:full )?(?:tests?|suite|test suite|linter|checks)\b"
+    # Bare pronouns ("that", "tym") are not cues: "a migration that adds" is new work.
+    r"|\b(?:ten plik|t[eę] zmian\w*|tej zmian\w*)\b",
+    re.IGNORECASE,
+)
+
+
+def is_followup(raw: str, repo: Repo) -> bool:
+    """A conversational turn about work already under way: an acknowledgement, a command, or a
+    question about what was just done. A request that names a file or an identifier that exists
+    in the repository is new work even when it is phrased like a follow-up."""
+    if not _FOLLOWUP.search(raw):
+        return False
+    names = {Path(f).name for f in repo.files} | set(repo.files)
+    words = {w.strip("`'\".,;:!?()") for w in raw.split()}
+    if words & names:
+        return False
+    named = [re.compile(rf"\b{re.escape(i)}\b") for i in set(IDENTIFIER.findall(raw))]
+    return not any(p.search(repo.text(f) or "") for p in named for f in repo.files)
 
 
 _READ_ONLY = (Kind.INVESTIGATE, Kind.REVIEW)

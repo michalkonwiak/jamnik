@@ -50,6 +50,31 @@ def test_hook_stays_out_of_the_way(shop: Path, prompt: str) -> None:
     assert respond({"prompt": prompt, "cwd": str(shop)}) is None
 
 
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "ok, teraz uruchom testy i pokaz wynik",
+        "wyjasnij dlaczego zmieniles ten plik",
+        "thanks, commit this with a good message",
+        "what did you change in the last step?",
+    ],
+)
+def test_hook_adds_nothing_to_follow_ups_in_a_session(shop: Path, prompt: str) -> None:
+    assert respond({"prompt": prompt, "cwd": str(shop)}) is None
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "ok, now fix the rounding in apply_discount",
+        "dobra, teraz popraw cart.py zeby rabat byl zaokraglany w gore",
+        "write a migration that adds a created_at column to orders",
+    ],
+)
+def test_hook_still_compiles_new_work_phrased_like_a_follow_up(shop: Path, prompt: str) -> None:
+    assert respond({"prompt": prompt, "cwd": str(shop)}) is not None
+
+
 def test_hook_does_not_recurse_inside_its_own_backend(
     shop: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

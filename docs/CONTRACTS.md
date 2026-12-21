@@ -57,6 +57,7 @@ The hook passes the prompt through untouched when:
 - `JAMNIK_INNER` is set, which means the prompt comes from JAMNIK's own backend call.
 - The prompt starts with `/`, `!`, `#`, `<request>`, or `## Request`.
 - The request has fewer than 3 terms. A term is a word of two or more letters that is not a stopword, so `add a test` has two.
+- Without the `jj ` prefix, `policy.is_followup` says the prompt is a turn about work in progress: an acknowledgement, a session command (commit, push, run the tests), or a question about what was just done ("co zmieniłeś", "what did you change"). A prompt that names a file or an identifier that exists in the repository is never a follow-up.
 
 The hook exits 0 on every error.
 

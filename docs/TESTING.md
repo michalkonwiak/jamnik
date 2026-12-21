@@ -38,6 +38,15 @@ uv run python -m evals.compiler_eval -b codex -m gpt-6.2-sol --repeats 3
 
 Each run writes `evals/results/compiler-<backend>-<model>-x<repeats>-<time>.json` with a summary per repeat and the mean, minimum, and maximum of each metric. Commit result files that a decision depends on.
 
+## Hook gate
+
+```sh
+uv run python -m evals.hook_eval --split tune
+uv run python -m evals.hook_eval --split holdout --show
+```
+
+`evals/hook/prompts.json` holds 40 session prompts labeled `task` or `followup`, in a tune and a holdout split. The eval sends each through `hook.respond` against a copy of the benchmark shop repository and reports task recall (tasks that got a spec), follow-up suppression, and estimated tokens added per prompt. Free; no model calls. Results: `evals/results/hook-gate-20261221.json`.
+
 ## Compile cost
 
 ```sh

@@ -3,6 +3,8 @@
 Every prompt gets an offline compile (no model call, well under a second) whose output is
 added as context. A prompt that starts with `jj ` gets a full model compile instead; the
 prefix is stripped. Open questions are passed through so the agent asks them in chat.
+Follow-ups about work in progress (`policy.is_followup`) get nothing: a spec there costs context
+on every turn and describes the wrong task.
 """
 
 from __future__ import annotations
@@ -11,7 +13,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from jamnik import store
+from jamnik import policy, store
 from jamnik.backends import INNER_ENV, make_backend
 from jamnik.compiler import compile_task
 from jamnik.render import Target, render
@@ -32,6 +34,8 @@ def respond(event: dict[str, Any]) -> dict[str, Any] | None:
     if len(terms(raw)) < MIN_TERMS:
         return None
     repo = scan(Path(str(event.get("cwd") or ".")))
+    if not full and policy.is_followup(raw, repo):
+        return None
     backend = make_backend("claude", os.environ.get("JAMNIK_MODEL")) if full else None
     compiled = compile_task(raw, repo, backend)
     store.record(
