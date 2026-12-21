@@ -17,6 +17,7 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 - Open-source project files: contributing guide, code of conduct, issue and pull request templates, security disclosure process, release workflow.
 
 - Workspace trust (`jamnik trust`, `trust.*` protocol methods, the desktop trust card): JAMNIK runs no check command and starts no agent in a repository the user has not trusted, or whose check commands or agent configuration changed since. Inside a run, only trusted check commands run, and a run stops if the agent writes agent configuration into its worktree (ADR 0015, `docs/SECURITY-MODEL.md`).
+- `docs/legal/`: EU regulatory review of the AI Act (with the Digital Omnibus) and the Cyber Resilience Act against the Official Journal and the Commission's guidelines, draft questions for Anthropic and OpenAI, and a preliminary name-availability check. No claim of compliance.
 - `providers.launch`: provider CLIs start only through it, and it refuses flags that bypass permissions, sandboxes, hook trust, or settings sources.
 - Claude Code agents get deny rules for edits to `.claude/`, `.codex/`, `.mcp.json`, and `.git/`.
 - `jamnik doctor` reports workspace trust, and for each agent CLI whether it is signed in and whether it lists every flag JAMNIK passes (`capabilities.probe`, from the CLI's own `--help` and sign-in status commands; ADR 0016).

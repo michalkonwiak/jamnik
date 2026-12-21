@@ -91,7 +91,7 @@ JAMNIK runs the agent CLIs you installed, as published, with the sign-in you set
 
 ## Documentation
 
-[Product](docs/PRODUCT.md) · [Architecture](docs/ARCHITECTURE.md) · [Contracts](docs/CONTRACTS.md) · [Command line](docs/CLI.md) · [Design system](docs/DESIGN.md) · [Testing](docs/TESTING.md) · [Roadmap](docs/ROADMAP.md) · [Glossary](docs/GLOSSARY.md) · [Privacy](docs/PRIVACY.md) · [Provider compliance](docs/PROVIDER-COMPLIANCE.md) · [Decisions](docs/adr/)
+[Product](docs/PRODUCT.md) · [Architecture](docs/ARCHITECTURE.md) · [Contracts](docs/CONTRACTS.md) · [Command line](docs/CLI.md) · [Design system](docs/DESIGN.md) · [Testing](docs/TESTING.md) · [Roadmap](docs/ROADMAP.md) · [Glossary](docs/GLOSSARY.md) · [Privacy](docs/PRIVACY.md) · [Security model](docs/SECURITY-MODEL.md) · [Provider compliance](docs/PROVIDER-COMPLIANCE.md) · [EU regulatory review](docs/legal/EU-REGULATORY-REVIEW.md) · [Decisions](docs/adr/)
 
 ## Contributing
 

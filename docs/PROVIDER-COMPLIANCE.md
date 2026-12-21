@@ -243,8 +243,9 @@ These facts come from the code. Other findings refer back to them.
 **P-21. Clearance for the name "JAMNIK".**
 - Type: **Needs interpretation**.
 - Status: Open.
-- No trademark search has been done. "Jamnik" is the common Polish word for dachshund.
-- Action: before commercial use, search the EUIPO, USPTO, and Polish UPRP registers, and decide whether to register the name.
+- "Jamnik" is the common Polish word for dachshund.
+- Preliminary check on 2026-12-21 ([legal/NAME-AVAILABILITY.md](legal/NAME-AVAILABILITY.md)): the name is free on PyPI, npm, crates.io, and Homebrew, and no software product named Jamnik was found. The trademark registers could not be searched automatically, so nothing is known about registered marks.
+- Action: before commercial use, search the EUIPO, USPTO, WIPO, and Polish UPRP registers by hand or through an attorney, and decide whether to register the name.
 
 ### Privacy, the AI Act, and the Cyber Resilience Act
 
@@ -259,6 +260,7 @@ These facts come from the code. Other findings refer back to them.
 
 **P-23. EU AI Act.**
 - Type: Law and **Needs interpretation**.
+- **Update 2026-12-21:** re-checked against the Official Journal texts and the Commission's guidelines in [legal/EU-REGULATORY-REVIEW.md](legal/EU-REGULATORY-REVIEW.md). The Digital Omnibus is verified (Regulation (EU) 2026/1744, OJ L 24.7.2026; the 2 December 2026 transition is Art. 111(4)). The Article 50 guidelines, C(2026) 7702, exclude source code from Art. 50(2) (para. 68). Still open: whether JAMNIK is an AI system when it orchestrates an agent, and who provides the natural-language spec and report text. The text below is the original finding.
 - Sources:
   - Regulation (EU) 2024/1689 ([EUR-Lex](https://eur-lex.europa.eu/eli/reg/2024/1689/oj)), Art. 2(12) and Art. 50. EUR-Lex refused automated access during this audit, so the text was read on the [AI Act Explorer](https://artificialintelligenceact.eu/article/50/), verified 2026-12-21.
   - The Digital Omnibus amendment (reported as Regulation (EU) 2026/1744): read only in secondary sources, **not verified against the Official Journal**.
@@ -274,6 +276,7 @@ These facts come from the code. Other findings refer back to them.
 
 **P-24. EU Cyber Resilience Act.**
 - Type: Law.
+- **Update 2026-12-21:** re-checked against Regulation (EU) 2024/2847 (recital 18, Art. 3(14), 3(22), 3(48), Art. 71) and the Commission guidance C/2026/6013, section 3.2, in [legal/EU-REGULATORY-REVIEW.md](legal/EU-REGULATORY-REVIEW.md). Paid support or donations alone are unlikely to bring a free JAMNIK into scope (guidance para. 55 to 61); a paid version, or paid access or maintenance, would.
 - Status: Not applicable today; plan for commercial use.
 - Source: Regulation (EU) 2024/2847. The European Commission's [CRA open source page](https://digital-strategy.ec.europa.eu/en/policies/cra-open-source) (last updated 30 Nov 2026) and [CRA overview](https://digital-strategy.ec.europa.eu/en/policies/cyber-resilience-act) were verified 2026-12-21.
 - Free and open-source software "that are not monetised by their manufacturers should not be considered to be a commercial activity" and falls outside the CRA. The steward regime applies to "legal persons" that support FOSS intended for commercial activities. JAMNIK is not monetised and is maintained by a natural person.
@@ -304,10 +307,10 @@ These facts come from the code. Other findings refer back to them.
 
 | ID | Action | Owner | Needed before |
 | --- | --- | --- | --- |
-| P-04, P-14, P-18 | Written confirmation from Anthropic and OpenAI that a third-party local orchestrator may drive `claude -p` and `codex exec` on consumer plans, and what a paid JAMNIK would need | Maintainer, with counsel | Any paid offering |
+| P-04, P-14, P-18 | Send the drafted questions ([legal/PROVIDER-QUESTIONS.md](legal/PROVIDER-QUESTIONS.md)) and get written confirmation from Anthropic and OpenAI that a third-party local orchestrator may drive `claude -p` and `codex exec` on consumer plans, and what a paid JAMNIK would need | Maintainer, with counsel | Any paid offering |
 | P-17 | Legal opinion on copyright in AI-assisted code under the MIT grant | Counsel | Commercial use |
-| P-21 | Trademark search for "JAMNIK" | Maintainer | Commercial use |
-| P-23 | Art. 50 assessment; check the Digital Omnibus text in the Official Journal | Counsel | Commercial use |
+| P-21 | Trademark register search for "JAMNIK" (preliminary check done; registers not searched) | Maintainer or attorney | Commercial use |
+| P-23 | Art. 50 and AI system questions left open in the regulatory review (Omnibus text verified) | Counsel | Commercial use |
 | P-24 | SBOM at release, support period, CRA reporting process | Maintainer | Monetisation |
 | P-12 | Re-check `--bare` defaults on every Claude Code upgrade | Maintainer | Each release |
 | All | Re-verify every source in this file | Maintainer | Each release |
