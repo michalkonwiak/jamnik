@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>JAMNIK app icon</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2B2C31"/>
+      <stop offset="1" stop-color="#141518"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E9A877"/>
+      <stop offset="1" stop-color="#C47A48"/>
+    </linearGradient>
+  </defs>
+  <!-- macOS icon grid: 824 px body, 100 px margin -->
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+  <rect x="100.5" y="100.5" width="823" height="823" rx="185.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.08"/>
+  <g transform="translate(237 182) scale(10)">
+    <circle cx="38" cy="13" r="5.5" fill="url(#mark)"/>
+    <path d="M38 26 V41 C38 50.5 31.5 55 25 55 C20 55 16.5 52 15 47.5" fill="none" stroke="url(#mark)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

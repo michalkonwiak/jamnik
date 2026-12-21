@@ -1,0 +1,157 @@
+@import "tailwindcss";
+
+/*
+ * JAMNIK design tokens (docs/DESIGN.md). Components use the semantic names below, never raw
+ * colors, so light and dark stay in step. Graphite neutrals; one warm copper accent for
+ * intent and focus; verdict colors carry meaning and are never decoration.
+ */
+:root {
+  color-scheme: light dark;
+
+  --canvas: #f6f6f4;
+  --surface: #ffffff;
+  --raised: #fbfbfa;
+  --sunken: #efefec;
+  --line: #e4e3df;
+  --line-strong: #d3d2cd;
+  --ink: #19191b;
+  --muted: #5f5f66;
+  --faint: #8d8d94;
+
+  --accent: #a65a2c;
+  --accent-ink: #ffffff;
+  --accent-soft: #f6e9df;
+
+  --confirmed: #2b7d50;
+  --confirmed-soft: #e3f2e9;
+  --refuted: #b93a32;
+  --refuted-soft: #f8e4e2;
+  --inconclusive: #5d6778;
+  --inconclusive-soft: #e8ebf0;
+  --running: #a6702c;
+  --running-soft: #f6ecdc;
+
+  --focus: #c47a48;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #131416;
+    --surface: #1a1b1e;
+    --raised: #202125;
+    --sunken: #0f1012;
+    --line: #2a2b30;
+    --line-strong: #3a3b41;
+    --ink: #ececee;
+    --muted: #a3a3ab;
+    --faint: #6f7078;
+
+    --accent: #e39a66;
+    --accent-ink: #1a1208;
+    --accent-soft: #352619;
+
+    --confirmed: #5cc48b;
+    --confirmed-soft: #17291f;
+    --refuted: #f07a70;
+    --refuted-soft: #321b19;
+    --inconclusive: #9aa5b8;
+    --inconclusive-soft: #1f232b;
+    --running: #e0ad62;
+    --running-soft: #30261a;
+
+    --focus: #e39a66;
+  }
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-sunken: var(--sunken);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-confirmed: var(--confirmed);
+  --color-confirmed-soft: var(--confirmed-soft);
+  --color-refuted: var(--refuted);
+  --color-refuted-soft: var(--refuted-soft);
+  --color-inconclusive: var(--inconclusive);
+  --color-inconclusive-soft: var(--inconclusive-soft);
+  --color-running: var(--running);
+  --color-running-soft: var(--running-soft);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: default;
+  }
+
+  /* Text the user reads or copies stays selectable. */
+  .selectable,
+  textarea,
+  input,
+  pre,
+  code {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+    border-radius: 4px;
+  }
+
+  ::selection {
+    background: var(--accent-soft);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.pulse {
+  animation: pulse-dot 1.4s ease-in-out infinite;
+}

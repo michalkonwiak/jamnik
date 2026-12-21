@@ -1,0 +1,78 @@
+// Core state for React: the shell's Core status, and queries keyed by repository. Run events
+// from Core update the cached runs directly, so a run view never polls.
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import {
+  type CoreStatus,
+  call,
+  coreStatus,
+  inDesktop,
+  onCoreStatus,
+  onNotification,
+} from "../core/client";
+import type { RunView } from "../core/protocol";
+
+export const keys = {
+  initialize: ["initialize"] as const,
+  projects: ["projects"] as const,
+  doctor: (repo: string) => ["doctor", repo] as const,
+  runs: (repo: string) => ["runs", repo] as const,
+};
+
+export function useCoreStatus(): CoreStatus | null {
+  const [status, setStatus] = useState<CoreStatus | null>(null);
+  useEffect(() => {
+    if (!inDesktop) return;
+    let live = true;
+    const unlisten = onCoreStatus((s) => live && setStatus(s));
+    // The shell may have reported before this window listened.
+    void coreStatus().then((s) => live && s && setStatus((now) => now ?? s));
+    return () => {
+      live = false;
+      void unlisten.then((f) => f());
+    };
+  }, []);
+  return status;
+}
+
+export function useInitialize(ready: boolean) {
+  return useQuery({
+    queryKey: keys.initialize,
+    queryFn: () => call("initialize", {}),
+    enabled: ready,
+    staleTime: Infinity,
+  });
+}
+
+/** Apply every `run.event` to the cached run list of its repository. */
+export function useRunEvents(ready: boolean) {
+  const client = useQueryClient();
+  useEffect(() => {
+    if (!ready) return;
+    const unlisten = onNotification("run.event", ({ run }) => {
+      client.setQueryData<RunView[]>(keys.runs(run.repo), (runs) => {
+        if (!runs) return [run];
+        const at = runs.findIndex((r) => r.id === run.id);
+        return at === -1 ? [run, ...runs] : runs.map((r) => (r.id === run.id ? run : r));
+      });
+    });
+    return () => void unlisten.then((f) => f());
+  }, [ready, client]);
+}
+
+export function useRuns(repo: string | null) {
+  return useQuery({
+    queryKey: keys.runs(repo ?? ""),
+    queryFn: () => call("runs.list", { repo: repo! }),
+    enabled: repo !== null,
+  });
+}
+
+export function useDoctor(repo: string | null) {
+  return useQuery({
+    queryKey: keys.doctor(repo ?? ""),
+    queryFn: () => call("doctor", { repo: repo! }),
+    enabled: repo !== null,
+    staleTime: 60_000,
+  });
+}
