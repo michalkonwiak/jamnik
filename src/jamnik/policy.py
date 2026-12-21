@@ -26,6 +26,8 @@ _KIND_PATTERNS: dict[Kind, tuple[str, ...]] = {
         r"\bpsuje",
         r"\bwywala",
         r"\bwyj[ąa]tek",
+        r"\b[źz]le\b",
+        r"\bnie powinn",
     ),
     Kind.REFACTOR: (
         r"\brefactor",

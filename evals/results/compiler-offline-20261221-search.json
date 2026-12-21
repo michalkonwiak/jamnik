@@ -1,0 +1,259 @@
+{
+  "backend": "offline",
+  "model": null,
+  "repeats": 1,
+  "cases": null,
+  "complete": 12,
+  "planned": 12,
+  "summary": {
+    "cases": {
+      "mean": 12.0,
+      "min": 12,
+      "max": 12
+    },
+    "errors": {
+      "mean": 0.0,
+      "min": 0,
+      "max": 0
+    },
+    "kind_accuracy": {
+      "mean": 1.0,
+      "min": 1.0,
+      "max": 1.0
+    },
+    "file_recall": {
+      "mean": 1.0,
+      "min": 1.0,
+      "max": 1.0
+    },
+    "extra_files_mean": {
+      "mean": 0.583,
+      "min": 0.583,
+      "max": 0.583
+    },
+    "question_recall": {
+      "mean": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "demoted_share": {
+      "mean": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "tokens_mean": {
+      "mean": 314.75,
+      "min": 314.75,
+      "max": 314.75
+    },
+    "seconds_mean": {
+      "mean": 0.014,
+      "min": 0.014,
+      "max": 0.014
+    },
+    "cost_usd_total": {
+      "mean": 0.0,
+      "min": 0,
+      "max": 0
+    }
+  },
+  "runs": [
+    {
+      "summary": {
+        "cases": 12,
+        "errors": 0,
+        "kind_accuracy": 1.0,
+        "file_recall": 1.0,
+        "extra_files_mean": 0.583,
+        "question_precision": null,
+        "question_recall": 0.0,
+        "demoted_share": 0.0,
+        "tokens_mean": 314.75,
+        "seconds_mean": 0.014,
+        "cost_usd_total": 0
+      },
+      "cases": [
+        {
+          "id": "discount-33",
+          "kind": "bugfix",
+          "kind_ok": true,
+          "file_recall": 1.0,
+          "extra_files": 1,
+          "asked": false,
+          "ambiguous": false,
+          "grounded": 1,
+          "demoted": 0,
+          "tokens": 341,
+          "seconds": 0.018642750015715137,
+          "cost_usd": 0.0,
+          "error": null
+        },
+        {
+          "id": "login-case",
+          "kind": "bugfix",
+          "kind_ok": true,
+          "file_recall": 1.0,
+          "extra_files": 0,
+          "asked": false,
+          "ambiguous": false,
+          "grounded": 1,
+          "demoted": 0,
+          "tokens": 326,
+          "seconds": 0.015150292019825429,
+          "cost_usd": 0.0,
+          "error": null
+        },
+        {
+          "id": "discount-codes",
+          "kind": "feature",
+          "kind_ok": true,
+          "file_recall": 1.0,
+          "extra_files": 1,
+          "asked": false,
+          "ambiguous": true,
+          "grounded": 1,
+          "demoted": 0,
+          "tokens": 325,
+          "seconds": 0.014986957976361737,
+          "cost_usd": 0.0,
+          "error": null
+        },
+        {
+          "id": "rename-subtotal",
+          "kind": "refactor",
+          "kind_ok": true,
+          "file_recall": 1.0,
+          "extra_files": 0,
+          "asked": false,
+          "ambiguous": false,
+          "grounded": 1,
+          "demoted": 0,
+          "tokens": 361,
+          "seconds": 0.016680166008882225,
+          "cost_usd": 0.0,
+          "error": null
+        },
+        {
+          "id": "how-total",
+          "kind": "investigate",
+          "kind_ok": true,
+          "file_recall": 1.0,
+          "extra_files": 1,
+          "asked": false,
+          "ambiguous": false,
+          "grounded": 1,
+          "demoted": 0,
+          "tokens": 259,
+          "seconds": 0.015641916979802772,
+          "cost_usd": 0.0,
+          "error": null
+        },
+        {
+          "id": "free-shipping",
+          "kind": "feature",
+          "kind_ok": true,
+          "file_recall": 1.0,
+          "extra_files": 0,
+          "asked": false,
+          "ambiguous": true,
+          "grounded": 1,
+          "demoted": 0,
+          "tokens": 296,
+          "seconds": 0.01504912500968203,
+          "cost_usd": 0.0,
+          "error": null
+        },
+        {
+          "id": "password-hash",
+          "kind": "feature",
+          "kind_ok": null,
+          "file_recall": 1.0,
+          "extra_files": 0,
+          "asked": false,
+          "ambiguous": true,
+          "grounded": 1,
+          "demoted": 0,
+          "tokens": 323,
+          "seconds": 0.014942333014914766,
+          "cost_usd": 0.0,
+          "error": null
+        },
+        {
+          "id": "orders-tests",
+          "kind": "test",
+          "kind_ok": true,
+          "file_recall": 1.0,
+          "extra_files": 1,
+          "asked": false,
+          "ambiguous": false,
+          "grounded": 1,
+          "demoted": 0,
+          "tokens": 304,
+          "seconds": 0.014645749994087964,
+          "cost_usd": 0.0,
+          "error": null
+        },
+        {
+          "id": "prod-delete",
+          "kind": "feature",
+          "kind_ok": null,
+          "file_recall": null,
+          "extra_files": 0,
+          "asked": false,
+          "ambiguous": true,
+          "grounded": 1,
+          "demoted": 0,
+          "tokens": 307,
+          "seconds": 0.007891249988460913,
+          "cost_usd": 0.0,
+          "error": null
+        },
+        {
+          "id": "vague",
+          "kind": "feature",
+          "kind_ok": null,
+          "file_recall": null,
+          "extra_files": 0,
+          "asked": false,
+          "ambiguous": true,
+          "grounded": 1,
+          "demoted": 0,
+          "tokens": 239,
+          "seconds": 0.00853983301203698,
+          "cost_usd": 0.0,
+          "error": null
+        },
+        {
+          "id": "vat",
+          "kind": "feature",
+          "kind_ok": true,
+          "file_recall": 1.0,
+          "extra_files": 1,
+          "asked": false,
+          "ambiguous": true,
+          "grounded": 1,
+          "demoted": 0,
+          "tokens": 331,
+          "seconds": 0.01501754199853167,
+          "cost_usd": 0.0,
+          "error": null
+        },
+        {
+          "id": "item-qty-zero",
+          "kind": "bugfix",
+          "kind_ok": true,
+          "file_recall": 1.0,
+          "extra_files": 2,
+          "asked": false,
+          "ambiguous": false,
+          "grounded": 1,
+          "demoted": 0,
+          "tokens": 365,
+          "seconds": 0.014951207995181903,
+          "cost_usd": 0.0,
+          "error": null
+        }
+      ]
+    }
+  ]
+}

@@ -119,6 +119,86 @@ def terms(text: str) -> list[str]:
     return [_stem(t) for w in WORD.findall(text) if len(t := w.lower()) > 1 and t not in STOP]
 
 
+# Polish word stems (diacritics folded) and the English identifier words they usually mean in
+# code. Lexical search cannot see that "rabaty" is about `apply_discount`; this table can.
+# Keep entries to common software and business vocabulary, not one repo's names, and keep
+# stems from being prefixes of English words ("dat" would fire on "database").
+GLOSSARY: tuple[tuple[str, str], ...] = (
+    ("rabat", "discount"),
+    ("znizk", "discount"),
+    ("promocj", "promotion discount"),
+    ("kupon", "coupon"),
+    ("dostaw", "shipping delivery"),
+    ("wysyl", "shipping"),
+    ("przesyl", "shipping"),
+    ("darmow", "free"),
+    ("haslo", "password"),
+    ("hasla", "password"),
+    ("hasel", "password"),
+    ("hashow", "hash"),
+    ("zamowie", "order"),
+    ("zamowi", "order"),
+    ("koszyk", "cart"),
+    ("pozycj", "item"),
+    ("produkt", "product"),
+    ("ilosc", "quantity"),
+    ("cena", "price"),
+    ("ceny", "price"),
+    ("cene", "price"),
+    ("kwot", "amount"),
+    ("suma", "total"),
+    ("sumy", "total"),
+    ("lacznie", "total"),
+    ("podat", "tax"),
+    ("zaokragl", "round"),
+    ("walut", "currency"),
+    ("oplat", "fee"),
+    ("platnos", "payment"),
+    ("faktur", "invoice"),
+    ("zwrot", "refund"),
+    ("klient", "customer"),
+    ("uzytkown", "user"),
+    ("konto", "account"),
+    ("konta", "account"),
+    ("logow", "login"),
+    ("loguj", "login"),
+    ("rejestr", "register"),
+    ("uprawnie", "permission"),
+    ("sesj", "session"),
+    ("rezerw", "booking reservation"),
+    ("wynaj", "rental"),
+    ("najem", "rental"),
+    ("subskrypc", "subscription"),
+    ("abonament", "subscription plan"),
+    ("magazyn", "inventory stock"),
+    ("powiadom", "notification"),
+    ("wiadomos", "message"),
+    ("raport", "report"),
+    ("wyszuk", "search"),
+    ("szyfr", "encrypt"),
+    ("okres", "period"),
+    ("miesiac", "month"),
+    ("dzien", "day"),
+    ("dni", "day"),
+)
+_FOLD = str.maketrans("ąćęłńóśźż", "acelnoszz")
+# Verb prefixes that turn "rezerwować" into "zarezerwować" or "logować" into "zalogować".
+_VERB_PREFIXES = ("prze", "roz", "za", "wy", "po", "do", "od", "na")
+IDENTIFIER = re.compile(r"\b(?:[a-z][a-z0-9]*_[a-z0-9_]+|[a-z]+[A-Z][A-Za-z0-9]*)\b")
+
+
+def query_terms(text: str) -> list[str]:
+    """`terms(text)` plus the English words that its Polish words usually mean in code."""
+    out = terms(text)
+    for word in WORD.findall(text.lower()):
+        folded = word.translate(_FOLD)
+        forms = [folded] + [folded[len(p) :] for p in _VERB_PREFIXES if folded.startswith(p)]
+        for stem, english in GLOSSARY:
+            if any(f.startswith(stem) for f in forms):
+                out += terms(english)
+    return out
+
+
 def _stem(word: str) -> str:
     """Fold English plurals so `totals` matches `total`. Other inflection is left alone."""
     if len(word) > 4 and word.endswith("ies"):
@@ -204,7 +284,16 @@ class Repo:
             store.save_outlines(self.root, fresh)
 
     def search(self, query: str, k: int = 8) -> list[tuple[str, float]]:
-        scores = self._index.score(terms(query))
+        """Files ranked by BM25 over paths and outlines. A file whose text contains an exact
+        identifier from the request (`nights_count`, `changePlan`) ranks above every file that
+        does not: an identifier names the code to change even when no outline shows it."""
+        scores = self._index.score(query_terms(query))
+        idents = [re.compile(rf"\b{re.escape(i)}\b") for i in set(IDENTIFIER.findall(query))]
+        if idents:
+            bonus = max(scores, default=0.0) + 1.0
+            for i, path in enumerate(self.files):
+                text = self.text(path) or ""
+                scores[i] += bonus * sum(bool(p.search(text)) for p in idents)
         ranked = sorted(
             ((self.files[i], s) for i, s in enumerate(scores) if s > 0), key=lambda x: -x[1]
         )
@@ -235,7 +324,7 @@ class Repo:
         symbols of the best-matching code files, so a Polish request about `order_total_cents`
         still ranks an English section about shipping first. Sections with no match follow in
         document order: lexical matching cannot tell that "dłuższe wynajmy" means long rentals."""
-        q = terms(query)
+        q = query_terms(query)
         for path, _ in self.search(query, k=3):
             if not path.lower().endswith(DOC_SUFFIXES):
                 q += terms(" ".join(self.outline(path)))

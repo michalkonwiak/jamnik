@@ -17,6 +17,8 @@ from jamnik.policy import classify, workflow
         ("przejrzyj ostatni PR pod kątem bezpieczeństwa", Kind.REVIEW),
         ("zaktualizuj README o instalację", Kind.DOCS),
         ("make the thing nicer", Kind.FEATURE),
+        ("rabaty sie zle licza przy 33%", Kind.BUGFIX),
+        ("item z quantity 0 przechodzi do koszyka, nie powinno", Kind.BUGFIX),
     ],
 )
 def test_classify_understands_polish_and_english(raw: str, kind: Kind) -> None:

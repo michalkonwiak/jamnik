@@ -39,7 +39,7 @@ from jamnik.ir import (
     Stated,
     TaskSpec,
 )
-from jamnik.repo import Repo, terms
+from jamnik.repo import IDENTIFIER, Repo, query_terms, terms
 
 MAP_CHARS = 16_000
 PATHS_CHARS = 4_000
@@ -427,14 +427,17 @@ def ground(
 
 def _offline(raw: str, repo: Repo, facts: list[Fact]) -> TaskSpec:
     kind = policy.classify(raw)
-    query = set(terms(raw))
+    query = set(query_terms(raw))
     files: list[FileRef] = []
+    idents = sorted(set(IDENTIFIER.findall(raw)))
     for path, _ in repo.search(raw, k=6):
+        text = repo.text(path) or ""
+        named = [i for i in idents if re.search(rf"\b{re.escape(i)}\b", text)]
         matched = sorted(query & set(terms(path) + terms(" ".join(repo.outline(path)))))
         files.append(
             FileRef(
                 path=path,
-                why=f"matches {', '.join(matched[:5])}",
+                why=f"matches {', '.join((named + matched)[:5])}",
                 outline=repo.outline(path)[:OUTLINE_LINES],
             )
         )

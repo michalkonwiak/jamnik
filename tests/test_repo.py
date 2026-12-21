@@ -46,6 +46,27 @@ def test_search_ranks_the_file_that_defines_the_matching_symbols(shop: Path) -> 
     assert hits[0] == "src/shop/cart.py"
 
 
+@pytest.mark.parametrize(
+    ("raw", "path"),
+    [
+        ("dodaj kody rabatowe", "src/shop/cart.py"),
+        ("dodaj darmową dostawę dla większych zamówień", "src/shop/orders.py"),
+        ("hasła są hashowane zwykłym sha256", "src/shop/auth.py"),
+        ("nie mogę się zalogować", "src/shop/auth.py"),
+    ],
+)
+def test_search_finds_english_code_from_a_polish_request(shop: Path, raw: str, path: str) -> None:
+    assert path in [p for p, _ in scan(shop).search(raw)[:2]]
+
+
+def test_search_ranks_files_that_use_an_identifier_named_in_the_request(shop: Path) -> None:
+    (shop / "src" / "shop" / "report.py").write_text(
+        "def monthly(cart):\n    return cart.subtotal_cents()\n"
+    )
+    hits = [p for p, _ in scan(shop).search("rename subtotal_cents everywhere")]
+    assert "src/shop/report.py" in hits[:4]
+
+
 def test_outline_lists_python_symbols_with_line_numbers(shop: Path) -> None:
     outline = scan(shop).outline("src/shop/cart.py")
     assert "class Cart [add, subtotal_cents] :12" in outline

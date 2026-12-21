@@ -22,4 +22,5 @@ On the partial Codex benchmark, with compile tokens counted, the JAMNIK arm used
 
 - Measured offline (`uv run python -m evals.prompt_size`): the default spec for a benchmark task is 367 estimated tokens. The archived model-compiled spec averaged 741, plus about 19k tokens for the compile call. The default path makes no compile call.
 - The effect on the agent's own tokens and pass rate is an estimate until the benchmark stage runs the `jamnik-offline` arm.
+- With offline as the default, its file selection decides what the agent reads first. `evals/context_eval.py` measures it for free against the benchmark's reference solutions (25 tasks): recall rose from 0.567 to 0.88 after the Polish glossary and exact-identifier matching in `Repo.search`. Those rules were tuned after reading misses from every split, so the number is in-sample.
 - The offline compiler has no model judgment: no paraphrased requirements, no assumptions, no questions. A request that needs those is what `-b` and `jj ` are for. If the benchmark shows the model compile buys pass rate on ambiguous tasks, the default can switch per risk level without changing the IR.

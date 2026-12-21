@@ -49,7 +49,7 @@ Decision. The compile call runs with every tool disabled (`--tools ""` for Claud
 
 - Aider's repository map ([docs](https://aider.chat/docs/repomap.html)) ranks files and symbols and sends a compact outline instead of whole files.
 
-Decision. `repo.py` ranks files against the request with BM25 over identifier-split path and symbol tokens, then sends outlines of the best matches and bare paths for the rest. Tree-sitter parsing and graph ranking are deferred to M4, when an eval shows lexical ranking failing.
+Decision. `repo.py` ranks files against the request with BM25 over identifier-split path and symbol tokens, then sends outlines of the best matches and bare paths for the rest. Tree-sitter parsing and graph ranking are deferred to M4, when an eval shows lexical ranking failing. Update 2026-12-21: `evals/context_eval.py` scores offline file selection against the outcome benchmark's reference solutions. Polish requests missed English code (recall 0.567 over 25 tasks); a Polish-to-English glossary and exact-identifier matching raised it to 0.88 (`evals/results/context-offline-20261221-{before,after}.json`). The remaining misses need meaning, not words ("dłuższe wynajmy powinny być tańsze" for `pricing.py`).
 
 ## pstack, the reference point
 

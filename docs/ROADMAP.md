@@ -28,6 +28,7 @@ Status (2026-12-21): the harness, 25 validated tasks in 5 fixture repositories (
 ## M2. Verification and evidence
 
 - Compile cost first (done offline, model check pending): `evals/prompt_size.py` measures the compile prompt without a model. The Codex compile call no longer loads the user's plugins and MCP servers, and the repository map summarizes large trees by directory (−12% total prompt on this repository).
+- Offline compile is the default (done, [ADR 0007](adr/0007-token-efficiency-offline-first.md)). Its file selection is scored for free by `evals/context_eval.py` against the benchmark's reference solutions: recall 0.567 before the Polish glossary and identifier matching, 0.88 after.
 - `jamnik verify` (done): reads the last `TaskSpec` for the repository, runs its known commands and the Definition of Done checks, and records an evidence bundle: commands, exit codes, output tails, HEAD, diff hash, and time.
 - Each acceptance criterion gets a verdict of `confirmed`, `refuted`, or `inconclusive` (done). Agent claims count as `inconclusive`.
 - MCP server exposing `compile` and `verify`, so Cursor and other MCP clients get the same contract (done: `jamnik mcp`, stdio; client registration untested).
