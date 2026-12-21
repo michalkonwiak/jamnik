@@ -179,7 +179,22 @@ def test_the_run_stops_refuted_at_the_round_cap(repo: Path, fake: Fake) -> None:
 
     assert result.exit_code == 1
     assert len(fake.calls) == 2
-    assert last_run(repo).status is loop.Status.REFUTED
+    state = last_run(repo)
+    assert state.status is loop.Status.REFUTED
+    assert f"the uncommitted work is in {state.worktree}" in result.output.replace("\n", "")
+
+
+def test_a_check_that_failed_before_the_run_is_flagged_as_such(repo: Path, fake: Fake) -> None:
+    (repo / "Makefile").write_text(MAKEFILE.replace("lint:\n\ttrue", "lint:\n\tfalse"))
+    subprocess.run(["git", "commit", "-qam", "Break lint"], cwd=repo, check=True)
+    fake.steps({"write": {cart(worktree_of(repo)): FIXED}})
+
+    result = run(repo, "napraw rabat", "--max-rounds", "1")
+
+    assert result.exit_code == 1
+    assert "also failed before your change" in fake.calls[1]["stdin"]
+    assert last_run(repo).preexisting == ["DoD-test", "DoD-lint"]
+    assert "failed before the run too: DoD-test, DoD-lint" in result.output
 
 
 def test_the_token_cap_stops_the_run_before_another_turn(repo: Path, fake: Fake) -> None:
@@ -244,7 +259,7 @@ def test_low_risk_work_that_passes_costs_one_agent_turn(repo: Path, fake: Fake) 
     assert len(fake.calls) == 1
     state = last_run(repo)
     spans = [json.loads(line)["name"] for line in trace_path(state.id).read_text().splitlines()]
-    assert spans == ["jamnik.execute", "jamnik.verify", "jamnik.finish"]
+    assert spans == ["jamnik.baseline", "jamnik.execute", "jamnik.verify", "jamnik.finish"]
 
 
 def test_an_agent_that_changes_nothing_is_not_verified(repo: Path, fake: Fake) -> None:

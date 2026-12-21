@@ -77,7 +77,7 @@ The hook exits 0 on every error.
 `jamnik run --headless` produces a `loop.RunState`, stored in the `runs` table after every phase.
 
 1. The run works in a git worktree under `$JAMNIK_HOME/worktrees` on a new branch `jamnik/run-<id>` from HEAD. Uncommitted changes in your working tree are not part of the run. Your working tree is never modified.
-2. Verdicts come from `verify` only. The agent's report never sets a status.
+2. Verdicts come from `verify` only. The agent's report never sets a status. Before the agent starts, the Definition of Done checks run once on the clean worktree. A check that fails there is listed in `preexisting`, marked in the fix prompt as failing before the change, and shown in the report. It still counts as refuted, because the task may be about it.
 3. A refuted check costs at most `--max-rounds` (default 2) fix turns, which resume the same agent session. A turn that would start past `--max-tokens` or `--max-usd` does not start; the run ends `over_budget`.
 4. A review runs once, only for `risk: high` specs, and only when `--review` is on (the default). It is a tool-free structured call to the same CLI with a fresh context. Its findings go back to the agent as one fix turn, within the round cap.
 5. The finish phase commits the changed files to the run's branch, leaving out secret-looking paths and dependency or build directories (`repo.SECRET`, `repo.SKIP_DIRS`).

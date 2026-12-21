@@ -13,6 +13,7 @@ ADR 0007 moved verification from the agent to `jamnik verify`. M3 needs the rest
 - A refuted check resumes the same agent session (`codex exec resume`, `claude --resume`) with only the failing checks and their output tails. The agent already holds the spec and its own reasoning, so the fix turn is short.
 - A fresh-context review runs once, and only for high-risk specs. It is a tool-free structured call through `backends.py`, with the spec and the diff. Medium and low risk rely on the checks.
 - Rounds, tokens, and cost are capped before each turn starts.
+- The Definition of Done checks run once before the agent starts. A check that already fails at HEAD is named as such in the fix prompt and the report, so the agent is not pushed into unrelated repairs and the user sees what was broken before. The check costs run time, not tokens.
 - Each phase returns a new `RunState` that is saved to SQLite before the next phase starts, so a crashed run resumes from its last finished phase.
 - Phase spans go to a local JSON-lines file in OpenTelemetry's span shape. No exporter dependency and no network.
 

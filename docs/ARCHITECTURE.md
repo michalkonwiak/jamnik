@@ -26,6 +26,9 @@ A headless run (`jamnik run --headless`, `loop.py`) continues from the recorded 
 TaskSpec ──► loop.start (git worktree on branch jamnik/run-N, checkpoint)
                │
                ▼
+        baseline: verify on the clean worktree (which checks already fail)
+               │
+               ▼
         execute: Agent.start ──► verify ──refuted──► fix: Agent.resume (same session) ─┐
                ▲                   │ passed, high risk ──► review: Backend.complete ──┤
                │                   │ passed ──► finish: commit to the run's branch    │

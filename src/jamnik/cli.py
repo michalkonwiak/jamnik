@@ -237,6 +237,8 @@ def _report_run(state: loop.RunState) -> None:
         err.print(f"[dim]review: {verdict}[/dim]")
     if state.note:
         err.print(f"[dim]{state.note[:600]}[/dim]")
+    if state.preexisting:
+        err.print(f"[yellow]failed before the run too: {', '.join(state.preexisting)}[/yellow]")
     style = RUN_STYLE[state.status]
     cost = f", ${state.cost_usd:.4f}" if state.cost_usd else ""
     err.print(
@@ -246,6 +248,8 @@ def _report_run(state: loop.RunState) -> None:
     if state.commit:
         err.print(f"[dim]review it: git diff {state.base[:12]} {state.branch}[/dim]")
         err.print(f"[dim]take it:   git merge {state.branch}[/dim]")
+    elif state.status is not loop.Status.VERIFIED:
+        err.print(f"[dim]the uncommitted work is in {state.worktree}[/dim]")
 
 
 @app.command()

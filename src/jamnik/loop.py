@@ -13,6 +13,7 @@ off mid-call runs again and sees the worktree as the interrupted call left it.
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Sequence
 from enum import StrEnum
 from pathlib import Path
 
@@ -33,6 +34,7 @@ DIFF_CHARS = 20_000
 
 
 class Phase(StrEnum):
+    BASELINE = "baseline"
     EXECUTE = "execute"
     VERIFY = "verify"
     FIX = "fix"
@@ -76,7 +78,7 @@ class RunState(Model):
     branch: str
     base: str
     limits: Limits
-    phase: Phase = Phase.EXECUTE
+    phase: Phase = Phase.BASELINE
     status: Status = Status.RUNNING
     session: str | None = None
     rounds: int = 0
@@ -90,6 +92,7 @@ class RunState(Model):
     commit: str | None = None
     note: str | None = None
     evidence_ids: list[int] = Field(default_factory=list[int])
+    preexisting: list[str] = Field(default_factory=list[str])
 
 
 REVIEW_SYSTEM = """You review a change made by a coding agent against its task spec.
@@ -160,6 +163,8 @@ def drive(
 
 def _step(state: RunState, spec: TaskSpec, agent: Agent, reviewer: Backend | None) -> RunState:
     match state.phase:
+        case Phase.BASELINE:
+            return _baseline(state, spec)
         case Phase.EXECUTE | Phase.FIX:
             return _agent_turn(state, agent, _prompt(state, spec), spec)
         case Phase.VERIFY:
@@ -218,6 +223,14 @@ def _agent_turn(state: RunState, agent: Agent, prompt: str, spec: TaskSpec) -> R
     return state.model_copy(update=update)
 
 
+def _baseline(state: RunState, spec: TaskSpec) -> RunState:
+    """Run the Definition of Done checks once before the agent starts, so a check that already
+    failed at HEAD is reported as such instead of looking like the agent's doing."""
+    bundle = verify(spec, state.compile_id, scan(Path(state.worktree)))
+    failed = [f.id for f in bundle.checks if f.verdict is Verdict.REFUTED]
+    return state.model_copy(update={"phase": Phase.EXECUTE, "preexisting": failed})
+
+
 def _verify(state: RunState, spec: TaskSpec, reviewer: Backend | None) -> RunState:
     bundle = verify(spec, state.compile_id, scan(Path(state.worktree)))
     evidence_id = store.save_evidence(
@@ -231,20 +244,25 @@ def _verify(state: RunState, spec: TaskSpec, reviewer: Backend | None) -> RunSta
         if state.rounds >= state.limits.max_rounds:
             return state.model_copy(update=update | {"status": Status.REFUTED})
         return state.model_copy(
-            update=update | {"phase": Phase.FIX, "feedback": fix_prompt(bundle)}
+            update=update | {"phase": Phase.FIX, "feedback": fix_prompt(bundle, state.preexisting)}
         )
     if spec.risk is Risk.HIGH and reviewer is not None and not state.reviewed:
         return state.model_copy(update=update | {"phase": Phase.REVIEW})
     return state.model_copy(update=update | {"phase": Phase.FINISH})
 
 
-def fix_prompt(bundle: Bundle) -> str:
+def fix_prompt(bundle: Bundle, preexisting: Sequence[str] = ()) -> str:
     """Only what failed, with the end of its output: the agent already has the spec."""
     tails = {r.command: r.tail for r in bundle.runs}
     lines = ["JAMNIK re-ran the checks after your change. These failed:"]
     for f in (*bundle.criteria, *bundle.checks):
         if f.verdict is Verdict.REFUTED:
-            lines.append(f"\n{f.id}: {f.statement} ({f.reason})")
+            before = (
+                " It also failed before your change; fix it only if the task is about it."
+                if f.id in preexisting
+                else ""
+            )
+            lines.append(f"\n{f.id}: {f.statement} ({f.reason}){before}")
             if f.command and tails.get(f.command):
                 lines.append(f"```\n{tails[f.command]}\n```")
     lines.append(
