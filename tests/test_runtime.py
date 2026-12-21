@@ -81,6 +81,7 @@ def test_compile_returns_the_spec_and_records_it(client: Client, shop: Path) -> 
     assert result["compile_id"] > 0
     assert "src/shop/cart.py" in result["prompt"]
     assert result["tokens"] > 0
+    assert result["ready"] is True
 
 
 def test_projects_are_remembered_once(client: Client, shop_git: Path) -> None:

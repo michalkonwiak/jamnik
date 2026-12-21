@@ -65,6 +65,9 @@ class CompileParams(RepoParams):
     request: str = Field(min_length=1)
     backend: Literal["offline", "claude", "codex"] = "offline"
     model: str | None = None
+    answers: dict[str, str] = Field(
+        default_factory=dict[str, str], description="Question text to the user's answer"
+    )
 
 
 class StartParams(RepoParams):
@@ -111,6 +114,7 @@ class Project(Model):
 class CompileResult(Model):
     compile_id: int
     spec: TaskSpec
+    ready: bool = Field(description="No open questions or errors: runs.start accepts it")
     prompt: str
     tokens: int
 
@@ -335,13 +339,17 @@ class Server:
     def compile(self, p: CompileParams) -> CompileResult:
         repo = _repo(p)
         try:
-            compiled = compile_task(p.request, repo, make_backend(p.backend, p.model))
+            compiled = compile_task(p.request, repo, make_backend(p.backend, p.model), p.answers)
         except BackendError as e:
             raise RpcError(REFUSED, f"{p.backend} compile failed: {e}") from e
         compile_id = store.record(repo.root, p.backend, p.model, compiled.spec, compiled.usage)
         prompt = render(compiled.spec, Target.MARKDOWN)
         return CompileResult(
-            compile_id=compile_id, spec=compiled.spec, prompt=prompt, tokens=estimate_tokens(prompt)
+            compile_id=compile_id,
+            spec=compiled.spec,
+            ready=compiled.spec.ready,
+            prompt=prompt,
+            tokens=estimate_tokens(prompt),
         )
 
     def runs_start(self, p: StartParams) -> Started:

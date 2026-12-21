@@ -37,11 +37,15 @@ export interface CompileParams {
   request: string;
   backend?: "offline" | "claude" | "codex";
   model?: string | null;
+  /** Question text to the user's answer */
+  answers?: Record<string, string>;
 }
 
 export interface CompileResult {
   compile_id: number;
   spec: TaskSpec;
+  /** No open questions or errors: runs.start accepts it */
+  ready: boolean;
   prompt: string;
   tokens: number;
 }
