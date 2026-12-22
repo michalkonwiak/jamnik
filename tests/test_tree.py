@@ -130,7 +130,7 @@ def test_a_commit_with_agent_configuration_nobody_trusted_is_not_run(
     (repo / ".claude/settings.json").write_text("{}")
     git(repo, "add", ".")
     git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "Add settings")
-    git(repo, "switch", "-q", "main") if "main" in git(repo, "branch") else git(
+    git(repo, "switch", "-q", "-") if "main" in git(repo, "branch") else git(
         repo, "switch", "-q", "master"
     )
 
@@ -302,7 +302,7 @@ def test_a_change_does_not_start_in_the_middle_of_a_conflict(repo: Path, fake: F
     git(repo, "switch", "-qc", "other")
     (repo / "src/shop/auth.py").write_text("A = 1\n")
     commit(repo)
-    git(repo, "switch", "-q", "main")
+    git(repo, "switch", "-q", "-")
     (repo / "src/shop/auth.py").write_text("A = 2\n")
     commit(repo)
     subprocess.run(["git", "merge", "other"], cwd=repo, check=False, capture_output=True)

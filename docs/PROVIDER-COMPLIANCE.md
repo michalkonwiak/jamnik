@@ -33,7 +33,7 @@ These facts come from the code. Other findings refer back to them.
 
 - JAMNIK runs the user's own `claude` and `codex` binaries, as installed, through `subprocess` (`src/jamnik/agents.py`, `src/jamnik/backends.py`). It never bundles, downloads, modifies, or wraps them.
 - The CLI signs in through its own flow, before JAMNIK runs it. JAMNIK has no login screen and never asks for a key. It never reads, writes, copies, or forwards `~/.codex/auth.json`, `~/.claude/.credentials.json`, the macOS Keychain, or any token.
-- Each child process gets the user's environment unchanged, plus `JAMNIK_INNER=1` (`providers.agent_env`). A CLI that the user signed in with an API key keeps working, because JAMNIK neither adds nor removes credential variables.
+- Each child process gets the user's environment, plus `JAMNIK_INNER=1` (`providers.agent_env`) and a temporary directory of its own in `TMPDIR`. Nothing else changes. A CLI that the user signed in with an API key keeps working, because JAMNIK neither adds nor removes credential variables.
 - Model usage is billed to the user's own account under the user's own agreement with Anthropic or OpenAI. JAMNIK has no server, account, or payment flow, and it does not relay model traffic.
 - JAMNIK's own code opens no network connection. Telemetry is an absence of code, and `tests/test_provider_compliance.py::test_nothing_phones_home` keeps it that way.
 
@@ -51,7 +51,7 @@ These facts come from the code. Other findings refer back to them.
 - Enforcement in `tests/test_provider_compliance.py`:
   - No shipped source (Python, TypeScript, Rust) mentions a credential store, an auth-mode setting, or an endpoint override.
   - The provider credential variable names appear only in `src/jamnik/providers.py`.
-  - Each CLI receives exactly the user's environment.
+  - Each CLI receives the user's environment; only `TMPDIR` differs.
 
 **P-02. JAMNIK offers no claude.ai or ChatGPT login and makes no calls on another person's behalf.**
 - Type: Terms.

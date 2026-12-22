@@ -124,6 +124,7 @@ SAFE_CONFIG_KEYS = frozenset(
         "permissions.jamnik",
         "shell_environment_policy.ignore_default_excludes",
         "model_auto_compact_token_limit",
+        "features.shell_snapshot",
     }
 )
 
@@ -156,6 +157,8 @@ def check_argv(cmd: list[str]) -> None:
                 raise PolicyViolation(f"codex permission profile {setting} is not allowed")
             if key == "shell_environment_policy.ignore_default_excludes" and setting != "false":
                 raise PolicyViolation("codex commands may not get variables named like secrets")
+            if key == "features.shell_snapshot" and setting != "false":
+                raise PolicyViolation("codex may not copy the user's shell into a session")
             if key == "permissions.jamnik":
                 from jamnik.guard import check_profile  # guard starts the CLI through this module
 
@@ -169,7 +172,9 @@ def launch(
     timeout: int,
     watch: Callable[[str], bool] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Start a provider CLI: argv checked, the user's environment unchanged, never a shell.
+    """Start a provider CLI: argv checked, the user's environment, never a shell.
+    `TMPDIR` alone is its own: a session that may write may read there too, and the user's holds
+    files of every other program.
     A missing binary or a timeout comes back as a failed process, not an exception.
 
     `watch` sees each line of output as it is written. When it returns False the CLI is asked to
@@ -179,7 +184,11 @@ def launch(
     if not shutil.which(cmd[0]):
         return subprocess.CompletedProcess(cmd, 127, "", f"`{cmd[0]}` is not on PATH")
     # Files, not pipes, for the two streams nobody reads meanwhile: neither side can block.
-    with tempfile.TemporaryFile("w+") as given, tempfile.TemporaryFile("w+") as errors:
+    with (
+        tempfile.TemporaryFile("w+") as given,
+        tempfile.TemporaryFile("w+") as errors,
+        tempfile.TemporaryDirectory(prefix="jamnik-agent-", ignore_cleanup_errors=True) as own,
+    ):
         given.write(stdin)
         given.seek(0)
         lines: list[str] = []
@@ -192,7 +201,7 @@ def launch(
             text=True,
             errors="replace",
             cwd=cwd,
-            env=agent_env(),
+            env=agent_env() | {"TMPDIR": os.path.realpath(own)},
         ) as process:
 
             def expire() -> None:

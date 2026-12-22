@@ -103,7 +103,11 @@ def test_agent_clis_get_the_users_environment_unchanged(
     assert len(spy.calls) == 6
     for cmd, env in spy.calls:
         assert cmd[0] in {"claude", "codex"}
-        assert env == providers.agent_env()
+        own = env.pop("TMPDIR")  # a directory of the session's own, for its commands
+        assert Path(own).name.startswith("jamnik-agent-")
+        given = providers.agent_env()
+        given.pop("TMPDIR", None)
+        assert env == given
         for name in providers.CREDENTIAL_ENV:
             assert env[name] == f"user-{name}", f"{cmd[0]} lost or got a replaced {name}"
         flat = " ".join(cmd)

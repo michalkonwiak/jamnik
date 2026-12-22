@@ -20,6 +20,19 @@ jobs:
       - run: uv run pytest
       - name: license gate (Core dependencies, ADR 0013)
         run: uv run python scripts/third_party.py python
+  # What an agent may read, in Codex's own sandbox on Linux. A server in the tests plays the model
+  # on localhost: no sign-in, no provider, no model call.
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - run: sudo apt-get install -yq bubblewrap && npm install -g @openai/codex@0.179.0
+      # Ubuntu 24.04 blocks the user namespaces bubblewrap is made of.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: uv run pytest -rs tests/test_guard_attacks.py tests/test_codex_contract.py
   # The check sandbox exists only on macOS; on Linux its enforcement tests skip. Here they must
   # run: JAMNIK_TEST_REQUIRE_SEATBELT turns a missing sandbox into failures instead of skips.
   # Intel, not arm64: Seatbelt is the same on both, and hosted macOS arm64 runners repeatedly

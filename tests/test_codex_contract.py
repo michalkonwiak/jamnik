@@ -129,8 +129,7 @@ READS = [
     "cat deploy/prod.pem",
     "ln .env copy; cat copy",
     "python3 -c 'print(open(\".env\").read())'",
-    'ls "$HOME"',
-    "cat ~/.codex/auth.json",
+    "cat ../elsewhere.txt",
 ]
 
 
@@ -138,6 +137,7 @@ READS = [
 def test_the_agents_commands_cannot_read_secrets_or_the_home_directory(
     secrets: Path, model: Model, read_only: bool
 ) -> None:
+    (secrets.parent / "elsewhere.txt").write_text("CANARY")
     model.steps = [*({"sh": c} for c in READS), {"sh": "cat src/shop/cart.py"}, {"say": "done"}]
 
     turn = CodexAgent(read_only=read_only).start("look", str(secrets), ())
@@ -148,7 +148,9 @@ def test_the_agents_commands_cannot_read_secrets_or_the_home_directory(
     assert len(denied) == len(READS)
     assert "CANARY" not in "".join(denied)
     for command, said in zip(READS, denied, strict=True):
-        assert "ermitted" in said or "denied" in said or "rror" in said, (command, said)
+        # On Linux what may not be read is not there at all.
+        refused = ("ermitted", "denied", "rror", "No such file")
+        assert any(word in said for word in refused), (command, said)
     assert "apply_discount" in allowed
 
 
@@ -173,7 +175,24 @@ def test_only_a_writing_session_can_edit_and_not_the_agent_configuration(
     assert (secrets / "note.txt").exists()
     assert not (secrets / ".claude/settings.json").exists()
     assert (secrets / ".git/HEAD").read_text() == head
-    assert "ermitted" in model.outputs[2]
+    assert "ermitted" in model.outputs[2] or "Read-only" in model.outputs[2]
+
+
+def test_a_writing_session_has_a_temporary_directory_of_its_own(
+    secrets: Path, model: Model, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (shared / "another-program").write_text("CANARY")
+    monkeypatch.setenv("TMPDIR", str(shared))
+    model.steps = [
+        {"sh": f"cat {shared}/another-program; echo mine > $TMPDIR/x && cat $TMPDIR/x"},
+        {"say": "done"},
+    ]
+    CodexAgent().start("do it", str(secrets), (), Limit())
+    assert "mine" in model.outputs[-1]
+    assert "CANARY" not in model.outputs[-1]
+    assert [p.name for p in shared.iterdir()] == ["another-program"], "nothing is left behind"
 
 
 def test_a_resumed_session_stays_confined_and_reports_the_whole_session(

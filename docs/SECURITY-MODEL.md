@@ -124,7 +124,7 @@ Provider CLI arguments are checked before every launch (`providers.check_argv`).
 
 | Child process | Environment |
 | --- | --- |
-| Agent CLI (`claude`, `codex`) | The user's environment plus `JAMNIK_INNER=1` (`providers.agent_env`). The CLI needs it to authenticate. |
+| Agent CLI (`claude`, `codex`) | The user's environment plus `JAMNIK_INNER=1` (`providers.agent_env`), with a `TMPDIR` of the session's own. The CLI needs it to authenticate. |
 | Commands the agent runs | Whatever the CLI passes. With an API key in the environment, the agent's own commands can read it. |
 | Check commands run by JAMNIK | The user's environment without provider credential variables (`providers.check_env`, `providers.CREDENTIAL_ENV`) |
 | JAMNIK's git calls | The user's environment, with hooks, fsmonitor, external diff, and textconv off |
@@ -199,12 +199,17 @@ When Codex's test fails, no session starts. `JAMNIK_AGENT_GUARD=off` switches th
 
 What remains readable at every level:
 
-- a secret in a file with an ordinary name, or in the git history;
+- a secret in a file with an ordinary name, in the git history, or in the repository's `.git/config`, such as a token in a remote's address;
+- a secret file that already has a second, ordinary name through a hard link: the sandbox judges the name a program opens;
 - `/private/tmp` on macOS, which Codex's own minimal set includes.
 
 Codex's own program has to be readable inside its sandbox. JAMNIK allows that file, or its npm package, and not the folder it lies in, which can be `~/bin`.
 
-A session that may edit can also write to the temporary directory (`$TMPDIR`) and to package caches. A checkout kept inside the temporary directory is therefore not protected from it.
+A session that may edit can also write to package caches and to a temporary directory. JAMNIK gives each session a directory of its own as `$TMPDIR` and deletes it afterwards, so what other programs keep in the user's is not readable (`providers.launch`).
+
+Codex can save the user's shell, exported variables included, to a file that each command loads. JAMNIK switches that off (`features.shell_snapshot=false`): the variables named like secrets would come back that way, and the profile, which keeps the file closed, made `sh` on Linux end before the command ran.
+
+`tests/test_guard_attacks.py` tries 28 ways around the profile, for a session that reads and one that edits: links, renames, copies through git, programs, children left behind, other programs' variables, `launchd`, AppleScript, local sockets and ports, the clipboard, git hooks and settings. On 2026-12-22 none worked on macOS 27.2 or on Debian 13 with bubblewrap. The test also states the known gap, the hard link, and fails if it closes. A list of attacks that failed is not a proof that no other works.
 
 ### The copy a change starts from
 
@@ -212,7 +217,7 @@ A change gets your uncommitted files through a commit on the run's own branch (A
 
 JAMNIK compares the uncommitted files before and after a read-only turn and names any that changed. That is a notice, not a barrier.
 
-How this was checked: the Codex column with Codex CLI 0.179.0 on macOS and a scripted server in place of the model (`tests/test_codex_contract.py`; the test is skipped where Codex is not installed, CI included). The Claude Code column rests on the provider's documentation.
+How this was checked: the Codex column with Codex CLI 0.179.0 on macOS and a scripted server in place of the model (`tests/test_codex_contract.py`), and the same tests on Linux, where CI runs them with a pinned Codex CLI. The Claude Code column rests on the provider's documentation.
 
 ### Stopping an agent in the middle of a turn
 

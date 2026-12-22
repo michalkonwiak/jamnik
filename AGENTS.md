@@ -42,7 +42,7 @@ Read `docs/RESOURCE-POLICY.md` before running anything that calls `claude` or `c
 ## Security-sensitive code
 
 - `sandbox.py`, `trust.py`, `providers.py`, and `verify.run_command` decide what a repository's commands and the agents may do. A change there needs a test that fails without it, and an update to `docs/SECURITY-MODEL.md`.
-- `guard.py` decides what an agent can read. After a change there, or a Codex update, run `tests/test_codex_contract.py` with Codex installed: CI skips it.
+- `guard.py` decides what an agent can read. After a change there, or a Codex update, run `tests/test_codex_contract.py` and `tests/test_guard_attacks.py` on macOS with Codex installed. CI runs them on Linux only (the `guard` job).
 - Never describe an unconfined check or agent as safe. Every message about confinement comes from `sandbox.describe` or `guard.describe`.
 - Shipped code never reads provider credential stores and never passes flags that bypass an agent's permissions (`tests/test_provider_compliance.py`).
 

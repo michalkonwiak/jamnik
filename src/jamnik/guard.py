@@ -19,8 +19,10 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import tomllib
 from enum import StrEnum
@@ -127,7 +129,8 @@ class Protection(StrEnum):
 SAID = {
     Protection.ENFORCED: "The operating system keeps the agent's commands to this project and your "
     "developer tools. Files named like secrets (.env, keys, credentials) and the rest of your home "
-    "directory cannot be read. A secret in an ordinary file, or in the git history, can.",
+    "directory cannot be read. A secret in an ordinary file, in the git history, or in the "
+    "repository's git configuration can.",
     Protection.RULES: "Claude Code's own permission rules keep the agent out of files named like "
     "secrets and out of other folders. They are not an operating system sandbox: a program the "
     "agent runs could still open such a file. JAMNIK has not verified them on this machine.",
@@ -170,13 +173,17 @@ def _links(path: Path) -> set[str]:
     return found
 
 
+def _codex_home(home: Path) -> Path:
+    return Path(os.environ.get("CODEX_HOME") or home / ".codex")
+
+
 def _codex_itself(home: Path) -> set[str]:
     """Codex starts its own file helper inside the sandbox, so its program has to be readable, and
     nothing else beside it: its folder can be `~/bin`, or hold the sign-in."""
     if not (found := shutil.which("codex")):
         return set()
     real = Path(os.path.realpath(found))
-    packages = Path(os.environ.get("CODEX_HOME") or home / ".codex") / "packages"
+    packages = _codex_home(home) / "packages"
     if real.is_relative_to(os.path.realpath(packages)):
         return {str(packages), str(Path(found).parent)}
     package = real.parent.parent  # an npm package keeps the program apart from its launcher
@@ -207,6 +214,9 @@ def codex_profile(cwd: Path | None, writes: bool) -> str:
         if path.exists():
             paths |= dict.fromkeys(sorted(_links(path)), "read")
     paths |= dict.fromkeys(sorted(_codex_itself(home)), "read")
+    if sys.platform != "darwin":
+        # bubblewrap mounts each path and cannot mount on a link; what it leads to is listed.
+        paths = {p: how for p, how in paths.items() if not os.path.islink(p)}
     if cwd and (git := _git_dir(cwd)):
         paths[str(git)] = "read"
     if writes:
@@ -232,6 +242,10 @@ def codex_flags(cwd: Path | None, writes: bool) -> list[str]:
         # Variables with KEY, SECRET, or TOKEN in their name do not reach the agent's commands.
         "-c",
         "shell_environment_policy.ignore_default_excludes=false",
+        # Codex saves the user's exported variables, those included, to a file each command loads.
+        # The profile keeps the file closed, and `sh` on Linux then ends before the command runs.
+        "-c",
+        "features.shell_snapshot=false",
     ]
 
 
@@ -285,14 +299,22 @@ def codex_gap() -> str | None:
 def _try_codex() -> str | None:
     """Runs Codex's own sandbox on files made for this, with the profile a read-only session
     gets. No model call."""
-    with tempfile.TemporaryDirectory(prefix="jamnik-guard-") as tmp:
+    from jamnik import store  # which imports this module, through the backends
+
+    home = store.db_path().parent
+    home.mkdir(parents=True, exist_ok=True)
+    with (
+        tempfile.TemporaryDirectory(prefix="jamnik-guard-") as tmp,
+        tempfile.NamedTemporaryFile(prefix="guard-", dir=home) as outside,
+    ):
         root = Path(tmp).resolve()
         (root / "plain.txt").write_text("readable")
         (root / ".env").write_text("CANARY")
         # Each line prints a word only when it could read what it names.
         (root / "try.sh").write_text(
             "cat plain.txt; cat .env >/dev/null 2>&1 && echo -secret;"
-            ' ls "$HOME" >/dev/null 2>&1 && echo -home; echo x 2>/dev/null >new && echo -write; :'
+            f" cat {shlex.quote(outside.name)} >/dev/null 2>&1 && echo -home;"
+            " echo x 2>/dev/null >new && echo -write; :"
         )
         flags = codex_flags(root, writes=False)
         cmd = ["codex", "sandbox", "--permission-profile", PROFILE, *flags, "--cd", str(root)]
