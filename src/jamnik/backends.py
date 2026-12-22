@@ -359,6 +359,11 @@ class ClaudeStream:
 _SHELL = re.compile(r"^(?:\S*/)?(?:ba|z|)sh -l?c (.*)$", re.DOTALL)
 
 
+# Items that say what was done. Newer models wrap commands in a script, and Codex reports the
+# script too, as an item without a word about it, next to the commands it ran.
+CODEX_ACTIONS = {"command_execution", "file_change", "mcp_tool_call", "web_search"}
+
+
 class CodexStream:
     """Reads `codex exec --json` line by line. Codex reports each command and each message when it
     is whole, and the tokens of the thread once, when the turn ends."""
@@ -386,7 +391,8 @@ class CodexStream:
             case "thread.started":
                 self.session = event.get("thread_id")
             case "item.started":
-                doing = self._label(event.get("item") or {})
+                item: dict[str, Any] = event.get("item") or {}
+                doing = self._label(item) if item.get("type") in CODEX_ACTIONS else None
             case "item.completed":
                 self._done(event.get("item") or {})
             case "turn.completed":
@@ -432,7 +438,7 @@ class CodexStream:
         elif kind == "error":
             if found := _REROUTED.search(str(item.get("message"))):
                 self._rerouted = found.group(2)
-        elif kind != "reasoning":
+        elif kind in CODEX_ACTIONS or item.get("aggregated_output"):
             output = str(item.get("aggregated_output") or "")
             # Codex passes the model at most this much of one result.
             self.actions.append(

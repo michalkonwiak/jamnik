@@ -165,6 +165,24 @@ def test_what_the_agent_said_last_shows_while_it_is_quiet(
     client.call("runs.cancel", **params)
 
 
+def test_the_script_around_a_command_is_not_listed_as_something_done(
+    repo: Path, fake: Fake
+) -> None:
+    # As Codex 0.179.0 reported a real session on 2026-12-22: the command, then its wrapper.
+    command = {"type": "command_execution", "command": "ls", "aggregated_output": "src\n"}
+    fake.steps(
+        {
+            "stream": [
+                {"type": "item.completed", "item": command | {"exit_code": 0}},
+                {"type": "item.completed", "item": {"type": "tool_call"}},
+            ],
+            "message": "Yes.",
+        }
+    )
+    cli(repo, "ask", "is the cart ok?", "-a", "codex")
+    assert [a.label for a in last_run(repo).actions] == ["ls"]
+
+
 def test_a_front_end_carries_an_answer_out(repo: Path, fake: Fake, client: Client) -> None:
     first = analysed(repo, fake)
     compiled = client.call(
