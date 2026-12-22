@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/hero-dark.svg?v=6ecc111">
-    <img alt="JAMNIK. An engineer sits on a step beside a dachshund with a pixel tail. Check agent changes with your own tests." src="assets/brand/hero-light.svg?v=6ecc111" width="900">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/hero-dark.svg?v=3">
+    <img alt="JAMNIK. A very long dachshund with a pixel tail digs a hole. Check agent changes with your own tests." src="assets/brand/hero-light.svg?v=3" width="900">
   </picture>
 </p>
 
@@ -17,7 +17,7 @@
 Hand a task to Claude Code or Codex through JAMNIK. The agent works in a separate git worktree. JAMNIK runs your repository's tests, linters, and type checks before and after, sends failures back to the agent, and gives you the diff with a verdict per check: **confirmed**, **refuted**, or **inconclusive**, with the command and output that decided it. Nothing reaches your branch until you take it.
 
 <p align="center">
-  <img alt="The JAMNIK desktop app: a compiled Python task with its agent prompt and repository permissions" src="assets/screenshots/new-task-dark.png?v=2" width="900">
+  <img alt="The JAMNIK desktop app: a compiled Python task with its agent prompt and repository permissions" src="assets/screenshots/new-task-dark.png?v=3" width="900">
 </p>
 
 ## Why
@@ -73,11 +73,12 @@ Open a repository and choose **Example task** to try local planning. Press **⌘
 
 Open **Settings** with **⌘,** to choose System, Light, or Dark, adjust text and motion, choose models, or set run defaults. **⌘K** opens the command menu and searches every run.
 
-After a run, stay in the app: **⌘1** reviews and commits the change and pushes it when you confirm, **⌘2** works on pull requests through your `gh` sign-in, **⌘3** shows what the runs cost, and **⌘4** holds the project's memory, permissions, and setup.
+After a run, stay in the app: **⌘2** reviews and commits the change and pushes it when you confirm, **⌘3** works on pull requests through your `gh` sign-in, **⌘4** shows what the runs cost, and **⌘5** holds the project's memory, permissions, and setup.
 
 <p align="center">
-  <a href="assets/screenshots/run.png"><img alt="A finished run: its phases, the verdict, and what each check confirmed" src="assets/screenshots/run.png" width="48%"></a>
-  <a href="assets/screenshots/pull.png"><img alt="Pull request view: what blocks the merge, and a review conversation with a button to prepare a fix" src="assets/screenshots/pull.png" width="48%"></a>
+  <a href="assets/screenshots/working.png?v=3"><img alt="A run in progress: the dachshund digs at the Agent phase while the agent works in its own copy" src="assets/screenshots/working.png?v=3" width="48%"></a>
+  <a href="assets/screenshots/run.png?v=3"><img alt="A finished run: its phases, the verdict, and what each check confirmed" src="assets/screenshots/run.png?v=3" width="48%"></a>
+  <a href="assets/screenshots/pull.png?v=3"><img alt="Pull request view: what blocks the merge, and a review conversation with a button to prepare a fix" src="assets/screenshots/pull.png?v=3" width="97%"></a>
 </p>
 
 ## Quick start from the terminal
@@ -121,6 +122,6 @@ Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explain
 
 ## License
 
-[MIT](LICENSE) © Michał Konwiak. Instrument Serif, bundled with the desktop app, is under the [SIL Open Font License 1.1](desktop/src/fonts/OFL.txt). The app's third-party licenses are in [THIRD-PARTY-NOTICES.md](desktop/THIRD-PARTY-NOTICES.md).
+[MIT](LICENSE) © Michał Konwiak. Mona Sans and Martian Mono, bundled with the desktop app, are under the SIL Open Font License 1.1 ([Mona Sans](desktop/src/fonts/OFL-MonaSans.txt), [Martian Mono](desktop/src/fonts/OFL-MartianMono.txt)). The app's third-party licenses are in [THIRD-PARTY-NOTICES.md](desktop/THIRD-PARTY-NOTICES.md).
 
 JAMNIK is an independent project. It is not affiliated with, endorsed by, or sponsored by Anthropic or OpenAI. Claude and Claude Code are trademarks of Anthropic. OpenAI and Codex are trademarks of OpenAI.

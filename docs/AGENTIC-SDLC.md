@@ -29,7 +29,7 @@ The workspace test loads the production bundle in Chrome. It replaces the native
 3. Navigate with the keyboard. Check focus after dismissing the command menu and each drawer. Enable Reduce Motion and repeat.
 4. Compile a request. Edit it and confirm the old spec cannot start a run. Inspect the repository commands before granting trust.
 5. Check interruption, resume, failure, retry, take, and drop with a test agent. Record which provider and shell you used. A scripted run does not verify a provider login.
-6. For artwork changes, regenerate the assets and inspect the icon at 32 px. Refresh both README screenshots from the test project. Keep private repository details out of the images.
+6. For artwork changes, regenerate the assets and inspect the icon at 32 px. Refresh the README screenshots with `SCALE=2 SHOTS=<folder> pnpm test:workspace`. Keep private repository details out of the images.
 
 ## Settings and first-run regression checks
 
