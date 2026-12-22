@@ -31,7 +31,7 @@ from jamnik.ir import Assumption, Kind, Model, Risk, TaskSpec
 from jamnik.render import Target, render
 from jamnik.repo import SECRET, SKIP_DIRS, Repo, git_argv, scan
 from jamnik.trace import Tracer
-from jamnik.verify import Bundle, Verdict, verify
+from jamnik.verify import Bundle, Verdict, VerifyLevel, failing_at, verify
 
 TARGETS = {"codex": Target.CODEX, "claude": Target.CLAUDE}
 DIFF_CHARS = 20_000
@@ -60,6 +60,8 @@ class Limits(Model):
     max_rounds: int = 2
     max_tokens: int = 2_000_000
     max_usd: float | None = None
+    # How much evidence verification gathers; None picks it from the spec's risk (`level_for`).
+    level: VerifyLevel | None = None
 
 
 class Closed(StrEnum):
@@ -90,7 +92,7 @@ class RunState(Model):
     branch: str
     base: str
     limits: Limits
-    phase: Phase = Phase.BASELINE
+    phase: Phase = Phase.EXECUTE
     status: Status = Status.RUNNING
     session: str | None = None
     rounds: int = 0
@@ -107,6 +109,8 @@ class RunState(Model):
     note: str | None = None
     evidence_ids: list[int] = Field(default_factory=list[int])
     preexisting: list[str] = Field(default_factory=list[str])
+    # Checks already run at the base commit to learn whether they failed before the run.
+    baselined: list[str] = Field(default_factory=list[str])
     closed: Closed | None = None
 
 
@@ -262,7 +266,8 @@ def _step(state: RunState, spec: TaskSpec, agent: Agent, reviewer: Backend | Non
 def _phase(state: RunState, spec: TaskSpec, agent: Agent, reviewer: Backend | None) -> RunState:
     match state.phase:
         case Phase.BASELINE:
-            return _baseline(state, spec)
+            # Runs checkpointed before the baseline became lazy (ADR 0024).
+            return state.model_copy(update={"phase": Phase.EXECUTE})
         case Phase.EXECUTE | Phase.FIX:
             return _agent_turn(state, agent, _prompt(state, spec), spec)
         case Phase.VERIFY:
@@ -345,16 +350,41 @@ def _agent_turn(state: RunState, agent: Agent, prompt: str, spec: TaskSpec) -> R
     return state.model_copy(update=update)
 
 
-def _baseline(state: RunState, spec: TaskSpec) -> RunState:
-    """Run the Definition of Done checks once before the agent starts, so a check that already
-    failed at HEAD is reported as such instead of looking like the agent's doing."""
-    bundle = verify(spec, state.compile_id, scan(Path(state.worktree)))
-    failed = [f.id for f in bundle.checks if f.verdict is Verdict.REFUTED]
-    return state.model_copy(update={"phase": Phase.EXECUTE, "preexisting": failed})
+def _baseline(state: RunState, bundle: Bundle) -> RunState:
+    """Whether the checks that fail now failed at the base commit too, so such a check is
+    reported as already red instead of looking like the agent's doing. Only failing checks
+    are run there, once each, in a temporary worktree of the base (ADR 0024): a run whose
+    checks pass pays nothing for the baseline."""
+    pending = {
+        f.id: f.command
+        for f in bundle.checks
+        if f.verdict is Verdict.REFUTED and f.command and f.id not in state.baselined
+    }
+    if not pending:
+        return state
+    repo = scan(Path(state.worktree))
+    failed = failing_at(repo, state.base, sorted(set(pending.values()))) or []
+    return state.model_copy(
+        update={
+            "preexisting": [*state.preexisting, *(i for i, c in pending.items() if c in failed)],
+            "baselined": [*state.baselined, *pending],
+        }
+    )
+
+
+def level_for(spec: TaskSpec, chosen: VerifyLevel | None) -> VerifyLevel:
+    """The verification level of a run: the one the user chose, otherwise deep for high-risk
+    specs (the model review runs) and standard for the rest. Fast is never picked for the user:
+    it gathers less evidence (ADR 0024)."""
+    if chosen is not None:
+        return chosen
+    return VerifyLevel.DEEP if spec.risk is Risk.HIGH else VerifyLevel.STANDARD
 
 
 def _verify(state: RunState, spec: TaskSpec, reviewer: Backend | None) -> RunState:
-    bundle = verify(spec, state.compile_id, scan(Path(state.worktree)))
+    level = level_for(spec, state.limits.level)
+    bundle = verify(spec, state.compile_id, scan(Path(state.worktree)), level=level)
+    state = _baseline(state, bundle)
     evidence_id = store.save_evidence(
         Path(state.repo), state.compile_id, bundle.refuted, bundle.model_dump_json()
     )
@@ -379,7 +409,7 @@ def _verify(state: RunState, spec: TaskSpec, reviewer: Backend | None) -> RunSta
         return state.model_copy(
             update=update | {"phase": Phase.FIX, "feedback": fix_prompt(bundle, state.preexisting)}
         )
-    reviewable = spec.risk is Risk.HIGH and reviewer is not None and not state.reviewed
+    reviewable = level is VerifyLevel.DEEP and reviewer is not None and not state.reviewed
     if reviewable and bundle.changed_files:
         return state.model_copy(update=update | {"phase": Phase.REVIEW})
     return state.model_copy(update=update | {"phase": Phase.FINISH})

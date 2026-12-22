@@ -18,7 +18,7 @@ import signal
 import subprocess
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator, Sequence
 from dataclasses import replace
 from enum import StrEnum
 from pathlib import Path
@@ -53,6 +53,16 @@ class Evidence(Model):
     sandbox: str = sandbox.NONE
     # The test files a run was narrowed to; empty for the full command.
     selected: tuple[str, ...] = ()
+
+
+class VerifyLevel(StrEnum):
+    """How much evidence verification gathers, and so what it may claim (ADR 0024)."""
+
+    # Only the tests that depend on the change, no run of the change's tests on the code before
+    # it. Never a full confirmation: a finding says the full suite did not run.
+    FAST = "fast"
+    STANDARD = "standard"  # the full suite and the behavior delta
+    DEEP = "deep"  # standard plus the model review, whatever the risk (headless runs)
 
 
 class Basis(StrEnum):
@@ -90,6 +100,7 @@ class Bundle(Model):
     checks: tuple[Finding, ...]
     runs: tuple[Evidence, ...]
     behavior: Behavior | None = None
+    level: VerifyLevel = VerifyLevel.STANDARD
 
     @property
     def refuted(self) -> bool:
@@ -256,6 +267,7 @@ def _behavior(
     timeout: int,
     runs: dict[str, Evidence],
     old: dict[str, Outcome],
+    run_added: bool = True,
 ) -> Behavior | None:
     """The behavior delta (`behavior.py`): earlier behavior from the old tests already run,
     untested files from the import graph, and added behavior from running the change's tests on
@@ -272,7 +284,9 @@ def _behavior(
     notes: list[str] = []
     added: tuple[str, ...] | None = ()
     added_files: tuple[str, ...] = ()
-    if code:
+    if code and not run_added:
+        added, notes = None, ["the change's tests were not run on the code before it (fast)"]
+    elif code:
         result = _added(repo, changed, timeout, runs)
         if isinstance(result, str):
             added, notes = None, [result]
@@ -309,6 +323,52 @@ def _added(
     return _run_on_head(repo, head, command.command, found.runner, changed, modules, timeout, runs)
 
 
+@contextlib.contextmanager
+def checkout(repo: Repo, commit: str) -> Generator[Repo | None]:
+    """A temporary git worktree of `commit` under JAMNIK's store, as a Repo with the same
+    commands, or None when it cannot be checked out. Removed on exit. Checks run there confined
+    and trusted through the origin repository, as in any run's worktree."""
+    parent = store.db_path().parent / "before"
+    parent.mkdir(parents=True, exist_ok=True)
+    tree = Path(tempfile.mkdtemp(prefix=f"{repo.root.name}-", dir=parent))
+    try:
+        try:
+            added = subprocess.run(
+                git_argv("worktree", "add", "--detach", "-q", str(tree), commit),
+                cwd=repo.root,
+                capture_output=True,
+                text=True,
+                timeout=CHECKOUT_S,
+                check=False,
+            ).returncode
+        except subprocess.TimeoutExpired:
+            added = None
+        yield replace(repo, root=tree) if added == 0 else None
+    finally:
+        repo.git("worktree", "remove", "--force", str(tree))
+        shutil.rmtree(tree, ignore_errors=True)
+        repo.git("worktree", "prune")
+
+
+def failing_at(
+    repo: Repo, commit: str, commands: Sequence[str], timeout: int = TIMEOUT_S
+) -> list[str] | None:
+    """Which of `commands` fail at `commit`, run in a temporary worktree of it; None when it
+    cannot be checked out. A command that cannot finish there does not count as failing."""
+    with checkout(repo, commit) as before:
+        if before is None:
+            return None
+        failed: list[str] = []
+        for command in commands:
+            try:
+                evidence = run_command(command, before, timeout)
+            except trust.Untrusted:
+                return None
+            if _from_run(evidence)[0] is Verdict.REFUTED:
+                failed.append(command)
+        return failed
+
+
 def _run_on_head(
     repo: Repo,
     head: str,
@@ -320,24 +380,11 @@ def _run_on_head(
     runs: dict[str, Evidence],
 ) -> Outcome | str:
     """In a temporary worktree of HEAD that gets the change's test files and nothing else, the
-    trusted test command narrowed to them runs confined, as in any run's worktree."""
-    parent = store.db_path().parent / "before"
-    parent.mkdir(parents=True, exist_ok=True)
-    tree = Path(tempfile.mkdtemp(prefix=f"{repo.root.name}-", dir=parent))
-    try:
-        try:
-            added = subprocess.run(
-                git_argv("worktree", "add", "--detach", "-q", str(tree), head),
-                cwd=repo.root,
-                capture_output=True,
-                text=True,
-                timeout=CHECKOUT_S,
-                check=False,
-            ).returncode
-        except subprocess.TimeoutExpired:
-            added = None
-        if added != 0:
+    trusted test command narrowed to them runs confined."""
+    with checkout(repo, head) as before:
+        if before is None:
             return "could not check out HEAD in a temporary worktree"
+        tree = before.root
         for path in changed:
             if not (is_test(path) or _TEST_DIR.search(path)):
                 continue
@@ -351,9 +398,7 @@ def _run_on_head(
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(text)
         try:
-            evidence = run_command(
-                command, replace(repo, root=tree), timeout, tests=modules, report=True
-            )
+            evidence = run_command(command, before, timeout, tests=modules, report=True)
         except trust.Untrusted as e:
             return str(e)
         runs[f"{command} (changed tests on HEAD)"] = evidence
@@ -361,10 +406,6 @@ def _run_on_head(
         if isinstance(outcome, Outcome) and not outcome.failed and not outcome.complete:
             return f"exit {evidence.exit_code}, and its output names no failing test"
         return outcome
-    finally:
-        repo.git("worktree", "remove", "--force", str(tree))
-        shutil.rmtree(tree, ignore_errors=True)
-        repo.git("worktree", "prune")
 
 
 CHECK_LIMITS = {
@@ -386,13 +427,13 @@ SLOW_S = 30.0
 
 
 def _selected_first(
-    command: str, repo: Repo, changed: tuple[str, ...], timeout: int
+    command: str, repo: Repo, changed: tuple[str, ...], timeout: int, fast: bool = False
 ) -> Evidence | None:
     """When the full test command is slow, run the tests that depend on the change first, so a
     regression shows up without waiting for the whole suite. Only a failure is final: a pass
     still needs the full suite. None when the suite is fast or the scope is unknowable."""
     last = store.check_time(trust.origin(repo.root), command)
-    if last is None or last < SLOW_S:
+    if not fast and (last is None or last < SLOW_S):
         return None
     chosen = select(repo, list(changed))
     if not chosen.tests or narrow(command, chosen.tests, repo) is None:
@@ -509,7 +550,69 @@ def _rule_findings(
     ]
 
 
-def verify(spec: TaskSpec, compile_id: int, repo: Repo, timeout: int | None = None) -> Bundle:
+def _check(
+    role: str,
+    command: str,
+    repo: Repo,
+    changed: tuple[str, ...],
+    timeout: int,
+    level: VerifyLevel,
+    runs: dict[str, Evidence],
+    run: Callable[[str], Evidence],
+) -> list[Finding]:
+    """One Definition of Done check. For the test role, the tests that depend on the change run
+    first when the suite is slow or the level is fast. A failure there is final. A pass is
+    final only at the fast level, which then says the full suite did not run."""
+    found = Finding(
+        id=f"DoD-{role}",
+        statement=f"`{command}` passes.",
+        verdict=Verdict.INCONCLUSIVE,
+        reason="",
+        command=command,
+        limits=CHECK_LIMITS.get(role, ""),
+    )
+    fast = level is VerifyLevel.FAST
+    early = _selected_first(command, repo, changed, timeout, fast) if role == "test" else None
+    if early:
+        runs[f"{command} (selected)"] = early
+        verdict, reason = _from_run(early)
+        scope = f"on the {len(early.selected)} test files that depend on the change"
+        if verdict is Verdict.REFUTED or fast:
+            done = found.model_copy(
+                update={
+                    "verdict": verdict,
+                    "reason": f"{reason} {scope}; the full suite was not run",
+                    "action": _action(verdict),
+                }
+            )
+            if verdict is Verdict.REFUTED:
+                return [done]
+            return [
+                done.model_copy(update={"statement": f"`{command}` passes {scope}."}),
+                Finding(
+                    id="Level-fast",
+                    statement="The full test suite ran.",
+                    verdict=Verdict.INCONCLUSIVE,
+                    reason=f"fast verification ran only the {len(early.selected)} test files that "
+                    "depend on the change",
+                    basis=Basis.STATIC,
+                    limits="A test that reaches the change without importing it did not run.",
+                    action="Run `jamnik verify` for the full suite before taking the change.",
+                ),
+            ]
+    verdict, reason = _from_run(run(command))
+    return [
+        found.model_copy(update={"verdict": verdict, "reason": reason, "action": _action(verdict)})
+    ]
+
+
+def verify(
+    spec: TaskSpec,
+    compile_id: int,
+    repo: Repo,
+    timeout: int | None = None,
+    level: VerifyLevel = VerifyLevel.STANDARD,
+) -> Bundle:
     runs: dict[str, Evidence] = {}
     timeout = TIMEOUT_S if timeout is None else timeout
 
@@ -534,39 +637,7 @@ def verify(spec: TaskSpec, compile_id: int, repo: Repo, timeout: int | None = No
     else:
         for role in policy.CHECK_ROLES:
             if c := repo.command(role):
-                if role == "test" and (early := _selected_first(c.command, repo, changed, timeout)):
-                    runs[f"{c.command} (selected)"] = early
-                    verdict, reason = _from_run(early)
-                    if verdict is Verdict.REFUTED:
-                        reason = (
-                            f"{reason} on the {len(early.selected)} test files that depend on the "
-                            "change; the full suite was not run"
-                        )
-                        checks.append(
-                            Finding(
-                                id=f"DoD-{role}",
-                                statement=f"`{c.command}` passes.",
-                                verdict=verdict,
-                                reason=reason,
-                                command=c.command,
-                                limits=CHECK_LIMITS.get(role, ""),
-                                action=_action(verdict),
-                            )
-                        )
-                        continue
-                verdict, reason = _from_run(run(c.command))
-                checks.append(
-                    Finding(
-                        id=f"DoD-{role}",
-                        statement=f"`{c.command}` passes.",
-                        verdict=verdict,
-                        reason=reason,
-                        command=c.command,
-                        limits=CHECK_LIMITS.get(role, ""),
-                        action=_action(verdict),
-                    )
-                )
-
+                checks += _check(role, c.command, repo, changed, timeout, level, runs, run)
     if not policy.is_read_only(spec.kind):
         # Old tests only matter when the suite passes: a failing one goes back to the agent
         # anyway, and on a slow suite another run costs real time.
@@ -574,7 +645,12 @@ def verify(spec: TaskSpec, compile_id: int, repo: Repo, timeout: int | None = No
         old: dict[str, Outcome] = {}
         old_tests = None if suite_failed else _old_tests(repo, timeout, runs, old)
         checks += _rule_findings(spec, repo, changed, old_tests)
-        behavior = None if suite_failed else _behavior(repo, changed, timeout, runs, old)
+        if suite_failed:
+            behavior = None
+        elif level is VerifyLevel.FAST:
+            behavior = _behavior(repo, changed, timeout, runs, old, run_added=False)
+        else:
+            behavior = _behavior(repo, changed, timeout, runs, old)
     else:
         behavior = None
 
@@ -656,4 +732,5 @@ def verify(spec: TaskSpec, compile_id: int, repo: Repo, timeout: int | None = No
         checks=tuple(checks),
         runs=tuple(runs.values()),
         behavior=behavior,
+        level=level,
     )

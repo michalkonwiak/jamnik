@@ -23,7 +23,7 @@ from jamnik.ir import Severity, TaskSpec
 from jamnik.render import Target, estimate_tokens, render
 from jamnik.repo import Repo, scan
 from jamnik.trace import trace_path
-from jamnik.verify import TIMEOUT_S, Basis, Evidence, Verdict, verify
+from jamnik.verify import TIMEOUT_S, Basis, Evidence, Verdict, VerifyLevel, verify
 
 app = typer.Typer(
     help="JAMNIK compiles rough requests into grounded, verifiable task specs for coding agents.",
@@ -173,8 +173,16 @@ def run(
     ),
     max_usd: Annotated[float | None, typer.Option(help="Stop before a turn past this cost")] = None,
     review: Annotated[
-        bool, typer.Option(help="Review high-risk changes with a fresh-context model call")
+        bool, typer.Option(help="Allow the model review at the deep level (one model call)")
     ] = True,
+    level: Annotated[
+        VerifyLevel | None,
+        typer.Option(
+            help="Verification level: fast (tests that depend on the change, never a full "
+            "confirmation), standard, or deep (adds the model review). Default: deep for "
+            "high-risk tasks, standard otherwise"
+        ),
+    ] = None,
     user_tools: Annotated[
         bool,
         typer.Option(
@@ -209,7 +217,9 @@ def run(
     text = render(compiled.spec, loop.TARGETS[agent])
     if headless:
         _report(compiled, text)
-        limits = loop.Limits(max_rounds=max_rounds, max_tokens=max_tokens, max_usd=max_usd)
+        limits = loop.Limits(
+            max_rounds=max_rounds, max_tokens=max_tokens, max_usd=max_usd, level=level
+        )
         try:
             state = loop.start(
                 compiled.spec, compile_id, repo, agent, agent_model, limits, user_tools
@@ -418,6 +428,13 @@ def verify_cmd(
     ] = None,
     timeout: Annotated[int, typer.Option(help="Seconds per command")] = TIMEOUT_S,
     as_json: Annotated[bool, typer.Option("--json", help="Print the evidence bundle")] = False,
+    fast: Annotated[
+        bool,
+        typer.Option(
+            "--fast",
+            help="Run only the tests that depend on the change; never a full confirmation",
+        ),
+    ] = False,
 ) -> None:
     """Check the working tree against a compiled spec and record the evidence.
 
@@ -431,7 +448,13 @@ def verify_cmd(
         raise typer.Exit(2)
     _require_trust(repo)
     try:
-        bundle = verify(target.spec, target.id, repo, timeout)
+        bundle = verify(
+            target.spec,
+            target.id,
+            repo,
+            timeout,
+            VerifyLevel.FAST if fast else VerifyLevel.STANDARD,
+        )
     except trust.Untrusted as e:
         err.print(f"[red]{e}[/red]")
         raise typer.Exit(3) from e
@@ -467,7 +490,7 @@ def _print_report(r: report.Report) -> None:
     """The change report: advice first, then the behavior delta, then each item, most urgent
     first. Items that need nothing from the person take one line."""
     style = ADVICE_STYLE[r.advice]
-    err.print(f"[bold {style}]{r.summary}[/bold {style}]")
+    err.print(f"[bold {style}]{r.summary}[/bold {style}] [dim]({r.level} verification)[/dim]")
     _print_behavior(r.behavior)
     for item in r.items:
         color, label = STATUS_STYLE[item.status]
@@ -478,6 +501,8 @@ def _print_report(r: report.Report) -> None:
         err.print(f"[dim]{'':27}{item.source}: {item.reason[:400]}[/dim]")
         if item.action:
             err.print(f"{'':27}→ {item.action}")
+    for skipped in r.not_run:
+        err.print(f"[dim]not run: {skipped}[/dim]")
 
 
 def _print_behavior(b: Behavior | None) -> None:
@@ -731,7 +756,11 @@ def trust_cmd(
 
 
 HOOK_COMMAND = "hook"
-DOCTOR_STYLE = {doctor.Level.OK: "green", doctor.Level.WARN: "yellow", doctor.Level.FAIL: "red"}
+DOCTOR_STYLE = {
+    doctor.Level.OK: "green",
+    doctor.Level.WARN: "yellow",
+    doctor.Level.FAIL: "red",
+}
 
 
 @app.command("doctor")

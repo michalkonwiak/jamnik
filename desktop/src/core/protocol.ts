@@ -42,6 +42,7 @@ export interface Bundle {
   checks: Finding[];
   runs: Evidence[];
   behavior: Behavior | null;
+  level: VerifyLevel;
 }
 
 /** What the user did with a finished run. A closed run has no worktree or branch. */
@@ -157,6 +158,7 @@ export interface Limits {
   max_rounds: number;
   max_tokens: number;
   max_usd: number | null;
+  level: VerifyLevel | null;
 }
 
 export interface Memory {
@@ -221,6 +223,8 @@ export interface Report {
   summary: string;
   behavior: Behavior | null;
   items: ReportItem[];
+  level: VerifyLevel;
+  not_run: string[];
 }
 
 export interface ReportItem {
@@ -305,6 +309,7 @@ export interface RunView {
   note: string | null;
   evidence_ids: number[];
   preexisting: string[];
+  baselined: string[];
   closed: Closed | null;
   /** Running, but no live process is driving it */
   interrupted: boolean;
@@ -331,6 +336,8 @@ export interface StartParams {
   max_usd?: number | null;
   review?: boolean;
   user_tools?: boolean;
+  /** fast, standard, or deep; default picks by the spec's risk */
+  level?: VerifyLevel | null;
 }
 
 export interface Started {
@@ -400,6 +407,9 @@ export interface Trust {
 export type TrustLevel = "trusted" | "untrusted" | "changed";
 
 export type Verdict = "confirmed" | "refuted" | "inconclusive";
+
+/** How much evidence verification gathers, and so what it may claim (ADR 0024). */
+export type VerifyLevel = "fast" | "standard" | "deep";
 
 export interface Methods {
   "initialize": { params: NoParams; result: Initialized };

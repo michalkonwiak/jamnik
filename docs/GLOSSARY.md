@@ -80,6 +80,10 @@ Each term has one meaning in code and docs.
 
 **Basis.** What a finding rests on: an executed command, static facts from git or the code, an observation only a person can make, or a model's opinion. Only executed and static findings confirm or refute.
 
+**Verification level.** How much evidence verification gathers: fast (the tests that depend on the change; never a full confirmation), standard (the full suite and the behavior delta), deep (plus the model review). Chosen by the user, or deep for high-risk tasks and standard otherwise (ADR 0024).
+
+**Lazy baseline.** A run checks the base commit only for checks that fail after the agent's turn, to learn whether they failed before (ADR 0024).
+
 **Runner adapter.** A table entry in `runners.py` for one test runner: how to run single test files and how to read which tests failed.
 
 **Rule-grounded review.** The model review that reads the full text of the business rules the spec cites, from the trusted repository, along with the spec and the diff, and must quote the rule a change breaks. Selective: it runs only for high-risk specs today (ADR 0022).

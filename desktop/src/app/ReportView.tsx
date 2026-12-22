@@ -13,6 +13,8 @@ const ADVICE_TONE: Record<Advice, "refuted" | "confirmed" | "neutral"> = {
   take: "confirmed",
 };
 
+const LEVEL: Record<Report["level"], string> = { fast: "Fast", standard: "Standard", deep: "Deep" };
+
 const STANDING: Record<Standing, { tone: Tone; label: string }> = {
   problem: { tone: "refuted", label: "problem" },
   decide: { tone: "running", label: "your call" },
@@ -26,7 +28,16 @@ export function ReportView({ report, preexisting }: { report: Report; preexistin
   const confirmed = report.items.filter((i) => i.status === "confirmed");
   return (
     <div className="flex flex-col gap-6">
-      <Callout tone={ADVICE_TONE[report.advice]} title={report.summary} />
+      <Callout tone={ADVICE_TONE[report.advice]} title={report.summary}>
+        {report.level === "fast"
+          ? "Fast verification: only the tests that depend on the change ran."
+          : `${LEVEL[report.level]} verification.`}
+        {report.not_run.map((n) => (
+          <span key={n} className="block text-faint">
+            Not run: {n}
+          </span>
+        ))}
+      </Callout>
       {report.behavior && <BehaviorDelta behavior={report.behavior} />}
       {open.length > 0 && (
         <Clause title="Needs you" aside={open.length}>

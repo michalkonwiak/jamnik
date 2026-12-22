@@ -15,7 +15,7 @@ from enum import StrEnum
 from jamnik.behavior import Behavior
 from jamnik.ir import Model
 from jamnik.loop import RunState
-from jamnik.verify import Basis, Bundle, Finding, Verdict
+from jamnik.verify import Basis, Bundle, Finding, Verdict, VerifyLevel
 
 
 class Standing(StrEnum):
@@ -72,6 +72,9 @@ class Report(Model):
     summary: str
     behavior: Behavior | None
     items: tuple[ReportItem, ...]
+    level: VerifyLevel = VerifyLevel.STANDARD
+    # Checks left out by the level or by the user's choice, so their absence is visible.
+    not_run: tuple[str, ...] = ()
 
 
 def _status(f: Finding) -> Standing:
@@ -95,6 +98,8 @@ def _source(f: Finding) -> str:
         return f.command
     if f.id.startswith("Rules"):
         return "jamnik.toml"
+    if f.id.startswith("Level"):
+        return "the verification level"
     if f.id.startswith("Tests-"):
         return "the tests before the change"
     if f.basis is Basis.STATIC:
@@ -197,7 +202,12 @@ def _summary(advice: Advice, items: Sequence[ReportItem], behavior: Behavior | N
     )
 
 
-def build(bundle: Bundle, review: Sequence[ReviewNote] = (), reviewer: str = "a model") -> Report:
+def build(
+    bundle: Bundle,
+    review: Sequence[ReviewNote] = (),
+    reviewer: str = "a model",
+    not_run: Sequence[str] = (),
+) -> Report:
     items = [_from_finding(f) for f in (*bundle.checks, *bundle.criteria)]
     if bundle.behavior:
         items += _from_behavior(bundle.behavior)
@@ -210,6 +220,8 @@ def build(bundle: Bundle, review: Sequence[ReviewNote] = (), reviewer: str = "a 
             summary="Nothing was checked: read the diff before taking.",
             behavior=bundle.behavior,
             items=(),
+            level=bundle.level,
+            not_run=tuple(not_run),
         )
     if Standing.PROBLEM in statuses:
         advice = Advice.HOLD
@@ -222,6 +234,8 @@ def build(bundle: Bundle, review: Sequence[ReviewNote] = (), reviewer: str = "a 
         summary=_summary(advice, items, bundle.behavior),
         behavior=bundle.behavior,
         items=tuple(items),
+        level=bundle.level,
+        not_run=tuple(not_run),
     )
 
 
@@ -234,4 +248,11 @@ def of_run(state: RunState) -> Report | None:
         if (state.review)
         else []
     )
-    return build(state.bundle, notes, f"{state.agent} {state.model or ''}".strip())
+    not_run: list[str] = []
+    if not state.reviewed and state.bundle.changed_files and not state.bundle.refuted:
+        not_run.append(
+            "the model review: it is turned off for this run"
+            if state.bundle.level is VerifyLevel.DEEP
+            else "the model review: it runs at the deep level, picked for high-risk tasks"
+        )
+    return build(state.bundle, notes, f"{state.agent} {state.model or ''}".strip(), not_run)

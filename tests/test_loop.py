@@ -12,8 +12,10 @@ from jamnik import loop, store, trust
 from jamnik.agents import ClaudeAgent
 from jamnik.cli import app
 from jamnik.compiler import compile_task
+from jamnik.ir import Risk
 from jamnik.repo import scan
 from jamnik.trace import trace_path
+from jamnik.verify import VerifyLevel
 from tests.agent_fakes import BROKEN, FIXED, MAKEFILE, Fake, cart, worktree_of
 
 
@@ -98,8 +100,8 @@ def test_a_check_that_failed_before_the_run_is_flagged_as_such(repo: Path, fake:
 
     assert result.exit_code == 1
     assert "also failed before your change" in fake.calls[1]["stdin"]
-    assert last_run(repo).preexisting == ["DoD-test", "DoD-lint"]
-    assert "failed before the run too: DoD-test, DoD-lint" in result.output
+    assert last_run(repo).preexisting == ["DoD-lint"]
+    assert "failed before the run too: DoD-lint" in result.output
 
 
 def test_a_feature_run_spends_no_fix_turn_on_checks_that_were_already_red(
@@ -224,7 +226,22 @@ def test_low_risk_work_that_passes_costs_one_agent_turn(repo: Path, fake: Fake) 
     assert len(fake.calls) == 1
     state = last_run(repo)
     spans = [json.loads(line)["name"] for line in trace_path(state.id).read_text().splitlines()]
-    assert spans == ["jamnik.baseline", "jamnik.execute", "jamnik.verify", "jamnik.finish"]
+    assert spans == ["jamnik.execute", "jamnik.verify", "jamnik.finish"]
+
+
+def test_a_run_whose_checks_pass_never_runs_them_at_the_base(
+    repo: Path, fake: Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_: object) -> None:
+        raise AssertionError("the base was checked")
+
+    monkeypatch.setattr(loop, "failing_at", refuse)
+    fake.steps({"write": {cart(worktree_of(repo)): FIXED}})
+
+    result = run(repo, "napraw rabat")
+
+    assert result.exit_code == 0, result.output
+    assert last_run(repo).baselined == []
 
 
 def test_a_missing_git_identity_leaves_the_work_staged_instead_of_crashing(
@@ -606,3 +623,16 @@ def test_a_fix_turn_that_changes_the_failure_earns_another_turn(repo: Path, fake
 
     assert len(fake.calls) == 3, result.output
     assert last_run(repo).status is loop.Status.VERIFIED
+
+
+def test_the_level_is_the_users_choice_or_deep_only_for_high_risk_work(repo: Path) -> None:
+    def spec(raw: str):
+        return compile_task(raw, scan(repo), None).spec
+
+    high, low = spec("napraw rabat na produkcji"), spec("napraw rabat")
+
+    assert high.risk is Risk.HIGH
+    assert low.risk is not Risk.HIGH
+    assert loop.level_for(high, None) is VerifyLevel.DEEP
+    assert loop.level_for(low, None) is VerifyLevel.STANDARD
+    assert loop.level_for(high, VerifyLevel.FAST) is VerifyLevel.FAST

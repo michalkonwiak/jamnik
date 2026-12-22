@@ -26,13 +26,11 @@ A headless run (`jamnik run --headless`, `loop.py`) continues from the recorded 
 TaskSpec ──► loop.start (git worktree on branch jamnik/run-N, checkpoint)
                │
                ▼
-        baseline: verify on the clean worktree (which checks already fail)
-               │
-               ▼
         execute: Agent.start ──► verify ──refuted──► fix: Agent.resume (same session) ─┐
                ▲                   │ passed, high risk ──► review: Backend.complete ──┤
                │                   │ passed ──► finish: commit to the run's branch    │
                └───────────────────┴──────────────────────────────────────────────────┘
+        a refuted check runs once more at the base commit (lazy baseline, ADR 0024)
         every phase: store.save_run checkpoint, trace span; caps on rounds, tokens, cost
 ```
 
@@ -66,7 +64,7 @@ The model compile fills an 8,000-character budget with ranked doc sections. Unma
 
 `agents.py` runs coding agents headless. `CodexAgent` uses `codex exec --json` with a workspace-write sandbox and `codex exec resume` for later turns; `ClaudeAgent` uses `claude -p --output-format json` with `acceptEdits` and lets Bash run only the repository's check commands. Each turn returns the last message, usage, and a session id. `backends.py` stays the tool-free JSON seam for compiles and reviews.
 
-`loop.py` is the headless run as a state machine over `Phase` (execute, verify, fix, review, finish). Each phase returns a new `RunState`, which `store.save_run` checkpoints, so `resume` continues from the last finished phase. A refuted check sends only the failing checks and their output tails back to the same agent session. A fresh-context review runs only for high-risk specs. Rounds, tokens, and cost are capped. The finish phase commits the changed files, minus secret-looking files and dependency directories, to the run's branch. The agent gets the unattended workflow (no stop for approval). A run whose only failures were red before it started spends no fix turn outside bugfixes. One process drives a run at a time (`loop.claimed`, a pid lock); `take` applies a finished run's diff to the user's tree and `drop` removes it. `trace.py` writes one OpenTelemetry-shaped span per phase to a local JSON-lines file.
+`loop.py` is the headless run as a state machine over `Phase` (execute, verify, fix, review, finish). Each phase returns a new `RunState`, which `store.save_run` checkpoints, so `resume` continues from the last finished phase. A refuted check sends only the failing checks and their output tails back to the same agent session. A fresh-context review runs at the deep verification level, which high-risk specs get by default (ADR 0024). A check that fails is run once at the base commit to learn whether it failed before the run. Rounds, tokens, and cost are capped. The finish phase commits the changed files, minus secret-looking files and dependency directories, to the run's branch. The agent gets the unattended workflow (no stop for approval). A run whose only failures were red before it started spends no fix turn outside bugfixes. One process drives a run at a time (`loop.claimed`, a pid lock); `take` applies a finished run's diff to the user's tree and `drop` removes it. `trace.py` writes one OpenTelemetry-shaped span per phase to a local JSON-lines file.
 
 `memory.py` keeps what JAMNIK learns from the user in two SQLite tables: `memory` rows (scoped to a repository root or to `user`) and append-only `memory_events` with each row before and after a change. Answers to compiler questions become candidates; a confirmation or a recurring identical answer promotes them. `memory.relevant` returns confirmed, fresh memories that share words with the request as facts `M1`, `M2`, ..., which `compile_task` adds to the repository facts. A memory pinned to a file stores the file's SHA-256 and is stale, and left out, once the file changes.
 

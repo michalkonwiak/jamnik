@@ -11,7 +11,6 @@ export interface Step {
 }
 
 const STEPS: { phase: Phase; label: string }[] = [
-  { phase: "baseline", label: "Baseline" },
   { phase: "execute", label: "Agent" },
   { phase: "verify", label: "Verify" },
   { phase: "fix", label: "Fix" },
@@ -19,6 +18,7 @@ const STEPS: { phase: Phase; label: string }[] = [
   { phase: "finish", label: "Finish" },
 ];
 
+// "baseline" is only in runs checkpointed before the baseline became lazy (ADR 0024).
 const ORDER: Phase[] = ["baseline", "execute", "verify", "fix", "review", "finish", "done"];
 
 /** The run's phases as a timeline. Fix and review are skipped when the run never needed them. */

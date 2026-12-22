@@ -202,3 +202,28 @@ def test_changed_code_no_test_reaches_is_reported_as_untested(
     assert "Read before taking: 1 possible problem, 1 item not verified." in output
     assert "possible Behavior-untested No test exercises some of the changed code." in output
     assert "the import graph: no test imports src/shop/tax.py" in output
+
+
+def test_fast_verification_runs_the_dependent_tests_and_never_claims_the_full_suite(
+    shop_git: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = pytest_checks(shop_git, monkeypatch)
+    edit(
+        repo,
+        CART,
+        "    return total_cents",
+        "    percent = min(percent, 50)\n    return total_cents",
+    )
+
+    result = verify(repo, "--fast")
+
+    assert result.exit_code == 0, result.output
+    output = " ".join(result.output.split())
+    assert "(fast verification)" in output
+    assert (
+        "confirmed DoD-test `pytest` passes on the 1 test files that depend on the change."
+        in output
+    )
+    assert "unverified Level-fast The full test suite ran." in output
+    assert "→ Run `jamnik verify` for the full suite before taking the change." in output
+    assert output.startswith("spec #1: dodaj rabat ilosciowy Read before taking:")

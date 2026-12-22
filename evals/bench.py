@@ -54,7 +54,7 @@ ARMS = ("raw", "jamnik", "pstack", "jamnik+pstack", "jamnik-offline", "jamnik-lo
 # and after, fix turns on refuted checks, and JAMNIK's verdict. The other arms only change the
 # prompt; this one measures what the agent cannot do for itself.
 LOOP_ARM = "jamnik-loop"
-LOOP_LIMITS = {"max_rounds": 2}
+LOOP_ROUNDS = 2
 # The control for extra turns: raw, then one more turn asking the agent to check its own work,
 # with no evidence from outside. A loop win over raw but not over this arm came from turns.
 RETRY_ARM = "raw-retry"
@@ -73,7 +73,7 @@ CALLS_PER_TRIAL = {
     "jamnik": 4,
     "jamnik+pstack": 4,
     RETRY_ARM: 3,
-    LOOP_ARM: 2 * (1 + LOOP_LIMITS["max_rounds"]),
+    LOOP_ARM: 2 * (1 + LOOP_ROUNDS),
 }
 # Which arms each arm is paired against in the report.
 BASELINES = {"jamnik+pstack": ("raw", "pstack", "jamnik"), LOOP_ARM: ("raw", RETRY_ARM)}
@@ -464,9 +464,8 @@ def loop_trial(task: Task, workdir: Path, model: str, result: Result) -> Path:
             result.compile_seconds = result.compile_seconds or time.monotonic() - started
             result.extra.setdefault("kind", compiled.spec.kind)
             result.extra.setdefault("risk", compiled.spec.risk)
-            state = loop.start(
-                compiled.spec, compile_id, repo, "codex", model, loop.Limits(**LOOP_LIMITS)
-            )
+            limits = loop.Limits(max_rounds=LOOP_ROUNDS)
+            state = loop.start(compiled.spec, compile_id, repo, "codex", model, limits)
             if not is_node(workdir):
                 python_env(Path(state.worktree))
                 activate(Path(state.worktree))

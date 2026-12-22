@@ -13,8 +13,8 @@ function run(over: Partial<RunView>): RunView {
     worktree: "/w",
     branch: "jamnik/run-1",
     base: "abc",
-    limits: { max_rounds: 2, max_tokens: 1000, max_usd: null },
-    phase: "baseline",
+    limits: { max_rounds: 2, max_tokens: 1000, max_usd: null, level: null },
+    phase: "execute",
     status: "running",
     session: null,
     rounds: 0,
@@ -31,6 +31,7 @@ function run(over: Partial<RunView>): RunView {
     note: null,
     evidence_ids: [],
     preexisting: [],
+    baselined: [],
     closed: null,
     interrupted: false,
     failure: null,
@@ -45,7 +46,6 @@ const states = (r: RunView) => timeline(r).map((s) => `${s.phase}:${s.state}`);
 describe("timeline", () => {
   it("marks the current phase active and later ones pending", () => {
     expect(states(run({ phase: "verify" }))).toEqual([
-      "baseline:done",
       "execute:done",
       "verify:active",
       "fix:pending",
@@ -56,7 +56,6 @@ describe("timeline", () => {
 
   it("skips fix and review a finished run never needed", () => {
     expect(states(run({ phase: "done", status: "verified" }))).toEqual([
-      "baseline:done",
       "execute:done",
       "verify:done",
       "fix:skipped",
@@ -66,7 +65,7 @@ describe("timeline", () => {
   });
 
   it("shows where an interrupted run stopped", () => {
-    expect(states(run({ phase: "execute", interrupted: true }))[1]).toBe("execute:stopped");
+    expect(states(run({ phase: "execute", interrupted: true }))[0]).toBe("execute:stopped");
   });
 });
 

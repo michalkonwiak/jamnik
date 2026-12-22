@@ -34,6 +34,7 @@ from jamnik.render import Target, estimate_tokens, render
 from jamnik.repo import Repo, scan
 from jamnik.report import Report
 from jamnik.trust import TrustLevel
+from jamnik.verify import VerifyLevel
 
 PROTOCOL = "1.2"
 PARSE_ERROR, INVALID_REQUEST, NO_METHOD, INVALID_PARAMS, INTERNAL = (
@@ -81,6 +82,9 @@ class StartParams(RepoParams):
     max_usd: float | None = Field(default=None, gt=0)
     review: bool = True
     user_tools: bool = False
+    level: VerifyLevel | None = Field(
+        default=None, description="fast, standard, or deep; default picks by the spec's risk"
+    )
 
 
 class RunParams(RepoParams):
@@ -405,7 +409,9 @@ class Server:
         if not entry.spec.ready:
             raise RpcError(REFUSED, "the spec has open questions or errors; answer them first")
         self._refuse_if_busy()
-        limits = loop.Limits(max_rounds=p.max_rounds, max_tokens=p.max_tokens, max_usd=p.max_usd)
+        limits = loop.Limits(
+            max_rounds=p.max_rounds, max_tokens=p.max_tokens, max_usd=p.max_usd, level=p.level
+        )
         try:
             state = loop.start(
                 entry.spec, p.compile_id, repo, p.agent, p.agent_model, limits, p.user_tools

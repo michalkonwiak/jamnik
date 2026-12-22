@@ -45,7 +45,8 @@ Exit: a holdout result for silent failures, first pass, regressions, tokens, and
 | Graph-based context ranking or tree-sitter | The large-repository eval shows the lexical ranking failing |
 | Parallel attempts | The benchmark shows a task class where one attempt often fails |
 | Rule-grounded review for medium-risk specs that cite business rules (ADR 0022) | The review measurement flags the wrong decoys without flagging the correct pilot changes |
-| Lazy baseline: skip the pre-run checks for low-risk tasks | Run data shows baseline check time is a large share of a run |
+| Parallel checks (lint, types, tests at once), with cancellation of every process group | A repository whose type checker or linter takes a large share of verification |
+| Cached check results by tree and command | Measurements show identical trees verified again |
 
 ## Not planned
 
