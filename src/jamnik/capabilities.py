@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import tempfile
+import time
 
 from pydantic import Field
 
@@ -24,6 +26,7 @@ from jamnik.ir import Model
 from jamnik.providers import launch
 
 PROBE_TIMEOUT_S = 20
+SIGN_IN_KEPT_S = 30
 
 
 class Capability(Model):
@@ -34,6 +37,19 @@ class Capability(Model):
     sign_in: str | None = None  # how, as the CLI names it: "claude.ai", "ChatGPT", "API key"
     # Flags JAMNIK passes that this version's help does not list.
     missing: list[str] = Field(default_factory=list[str])
+
+
+_signed: dict[str, tuple[float, bool]] = {}
+
+
+def signed_out(name: str) -> bool:
+    """Whether the CLI says that nobody is signed in. Asked again after `SIGN_IN_KEPT_S`."""
+    program = shutil.which(name) or name
+    at, out = _signed.get(program, (0.0, False))
+    if not at or time.monotonic() - at > SIGN_IN_KEPT_S:
+        out = (_claude_sign_in() if name == "claude" else _codex_sign_in())[0] is False
+        _signed[program] = (time.monotonic(), out)
+    return out
 
 
 def _flags(cmd: list[str]) -> list[str]:

@@ -94,10 +94,16 @@ def save(repo: Path | None, settings: ModelSettings) -> None:
     store.save_setting(str(repo) if repo else GLOBAL_SCOPE, settings.model_dump_json())
 
 
-def _first_installed() -> ProviderName:
-    if not shutil.which("claude") and shutil.which("codex"):
+def _usable() -> ProviderName:
+    """The agent to start with when nobody chose one: installed, and not known to be signed out."""
+    if not shutil.which("codex"):
+        return "claude"
+    if not shutil.which("claude"):
         return "codex"
-    return "claude"
+    from jamnik import capabilities  # which imports this module, through the agents
+
+    out = capabilities.signed_out("claude") and not capabilities.signed_out("codex")
+    return "codex" if out else "claude"
 
 
 def resolve(
@@ -111,7 +117,7 @@ def resolve(
             return Resolved(choice=choice, scope=scope)
     if role == "review":  # by default the model that did the work reviews it, in a fresh context
         return Resolved(choice=resolve("implement", repo).choice, scope=Scope.DEFAULT)
-    provider = "offline" if role == "compile" else _first_installed()
+    provider = "offline" if role == "compile" else _usable()
     return Resolved(choice=Choice(provider=provider), scope=Scope.DEFAULT)
 
 

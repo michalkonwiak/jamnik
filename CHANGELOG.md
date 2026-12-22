@@ -69,6 +69,7 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
+- Without a choice of yours, JAMNIK starts with the agent CLI that is signed in, not with Claude Code because it is installed.
 - A change that the checks refuted can be taken after a warning.
 - Codex may read your skill folders (`~/.codex/skills`, `~/.agents/skills`), except files named like secrets (ADR 0037).
 - Core protocol 2.0: `tree.preview` and `budget.propose` replace `uncommitted` in `compile` and `budgets` in `initialize`. An app and a Core from different sides of this change say so instead of working together.

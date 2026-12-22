@@ -13,7 +13,7 @@ To offer models without a hardcoded list, JAMNIK needs a source for them:
 
 ## Decision
 
-1. **Three roles have a model:** compile, implement, review. A choice is a provider, an optional model, and an optional effort. It resolves from the task, then the project, then the user's global choice, then the default: compile offline, implement on the first installed CLI, review with the implementing choice.
+1. **Three roles have a model:** compile, implement, review. A choice is a provider, an optional model, and an optional effort. It resolves from the task, then the project, then the user's global choice, then the default: compile offline, implement on the first installed CLI that is not signed out, review with the implementing choice.
 2. **Settings live in JAMNIK's store, never in the repository.** The choice decides what the user's account pays for, so a cloned repository must not make it.
 3. **Core resolves; interfaces show.** CLI, desktop, and hook call the same resolution. The desktop keeps no copy.
 4. **Models come from the CLIs.** Codex from `model/list`, Claude from `claude --help`. A model that is not listed can be typed, and the provider's CLI decides whether it exists. JAMNIK keeps no list of its own.

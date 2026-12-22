@@ -185,3 +185,24 @@ def test_the_cli_sets_and_unsets_a_choice(shop: Path) -> None:
         "implement", "codex", "-m", "gpt-x", "--effort", "high", "--project"
     )
     assert "(project)" not in config_cmd("implement", "unset", "--project")
+
+
+def test_without_a_choice_the_agent_that_is_signed_in_starts(
+    client: Client, shop_git: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def default(name: str, claude: str, codex: str) -> str:
+        folder = tmp_path / name
+        folder.mkdir()
+        for cli_name, says in (("claude", claude), ("codex", codex)):
+            exe = folder / cli_name
+            exe.write_text(f"#!/bin/sh\n{says}\n")
+            exe.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{folder}:/usr/bin:/bin")
+        return client.call("settings.get", repo=str(shop_git))["implement"]["choice"]["provider"]
+
+    out, inside = """echo '{"loggedIn":false}'; exit 1""", """echo '{"loggedIn":true}'"""
+    codex_out, codex_in = "echo Not logged in; exit 1", "echo Logged in using ChatGPT"
+    assert default("only-codex", out, codex_in) == "codex"
+    assert default("both", inside, codex_in) == "claude"
+    assert default("neither", out, codex_out) == "claude"
+    assert default("cannot-say", "exit 3", codex_in) == "claude"
