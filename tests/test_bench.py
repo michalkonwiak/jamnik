@@ -127,8 +127,10 @@ def test_the_loop_arm_withholds_done_from_a_change_that_breaks_the_suite(
     assert result.extra["jamnik_status"] == "refuted"
     assert not result.reported_done
     assert not result.hidden_pass
-    assert len(fake.calls) == 3  # the first turn and two fix turns on the refuted check
+    # The fix turn rewrote the same broken file, so no second fix turn was spent on it.
+    assert len(fake.calls) == 2
     assert "DoD-test" in fake.calls[1]["stdin"]
+    assert "changed nothing" in result.extra["jamnik_note"]
 
 
 def test_silent_failures_count_done_reports_that_the_tests_refute(tmp_path: Path) -> None:

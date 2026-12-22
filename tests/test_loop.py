@@ -509,3 +509,52 @@ def test_a_headless_agent_settles_open_questions_instead_of_waiting_for_an_answe
     assert "Round the discount half up or down? Nobody can answer during this run" in prompt
     assert "options: up | down" in prompt
     assert state.status is loop.Status.VERIFIED
+
+
+def test_a_fix_turn_that_changes_nothing_ends_the_run_without_another_turn(
+    repo: Path, fake: Fake
+) -> None:
+    fake.steps({"write": {cart(worktree_of(repo)): BROKEN}})
+
+    result = run(repo, "napraw rabat", "--max-rounds", "3")
+
+    state = last_run(repo)
+    assert len(fake.calls) == 2
+    assert (state.status, state.rounds) == (loop.Status.REFUTED, 1)
+    assert "the fix turn changed nothing" in (state.note or "")
+    assert result.exit_code == 1
+
+
+def test_a_fix_turn_that_leaves_the_same_failure_ends_the_run(repo: Path, fake: Fake) -> None:
+    wt = worktree_of(repo)
+    fake.steps(
+        {"write": {cart(wt): BROKEN}},
+        {"write": {cart(wt): BROKEN + "\n# tried something\n"}},
+        {"write": {cart(wt): FIXED}},
+    )
+
+    run(repo, "napraw rabat", "--max-rounds", "3")
+
+    state = last_run(repo)
+    assert len(fake.calls) == 2
+    assert state.status is loop.Status.REFUTED
+    assert "same checks failing with the same output" in (state.note or "")
+
+
+def test_a_fix_turn_that_changes_the_failure_earns_another_turn(repo: Path, fake: Fake) -> None:
+    (repo / "Makefile").write_text(
+        MAKEFILE.replace("lint:\n\ttrue", "lint:\n\tgrep -q tidy src/shop/cart.py")
+    )
+    subprocess.run(["git", "commit", "-qam", "Lint wants tidy"], cwd=repo, check=True)
+    trust.grant(scan(repo))
+    wt = worktree_of(repo)
+    fake.steps(
+        {"write": {cart(wt): BROKEN}},
+        {"write": {cart(wt): FIXED}},  # test passes now, lint still fails: progress
+        {"write": {cart(wt): FIXED + "# tidy\n"}},
+    )
+
+    result = run(repo, "napraw rabat", "--max-rounds", "3")
+
+    assert len(fake.calls) == 3, result.output
+    assert last_run(repo).status is loop.Status.VERIFIED

@@ -13,6 +13,7 @@ off mid-call runs again and sees the worktree as the interrupted call left it.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import tempfile
 from collections.abc import Generator, Sequence
@@ -337,12 +338,16 @@ def _verify(state: RunState, spec: TaskSpec, reviewer: Backend | None) -> RunSta
     evidence_id = store.save_evidence(
         Path(state.repo), state.compile_id, bundle.refuted, bundle.model_dump_json()
     )
+    tree = snapshot(state)
     update: dict[str, object] = {
         "bundle": bundle,
-        "verified_tree": snapshot(state),
+        "verified_tree": tree,
         "evidence_ids": [*state.evidence_ids, evidence_id],
     }
     refuted = {f.id for f in (*bundle.criteria, *bundle.checks) if f.verdict is Verdict.REFUTED}
+    if refuted and (stalled := _no_progress(state, bundle, tree)):
+        # Another turn costs a full agent turn and is unlikely to do better than the last one.
+        return state.model_copy(update=update | {"status": Status.REFUTED, "note": stalled})
     if refuted and refuted <= set(state.preexisting) and spec.kind is not Kind.BUGFIX:
         # A fix turn costs a full agent turn (ADR 0010). Checks that were red before the run are
         # not this task's to fix unless it is a bugfix, so none is spent on them.
@@ -358,6 +363,31 @@ def _verify(state: RunState, spec: TaskSpec, reviewer: Backend | None) -> RunSta
     if reviewable and bundle.changed_files:
         return state.model_copy(update=update | {"phase": Phase.REVIEW})
     return state.model_copy(update=update | {"phase": Phase.FINISH})
+
+
+_NOISE = re.compile(r"\b\d+(?:\.\d+)?\s*(?:ms|s|sec|seconds)\b|0x[0-9a-fA-F]+")
+
+
+def _failures(bundle: Bundle) -> set[tuple[str, str]]:
+    """Each refuted finding with its command's output, timings and addresses removed."""
+    tails = {r.command: _NOISE.sub("", r.tail) for r in bundle.runs}
+    return {
+        (f.id, tails.get(f.command or "", f.reason))
+        for f in (*bundle.criteria, *bundle.checks)
+        if f.verdict is Verdict.REFUTED
+    }
+
+
+def _no_progress(state: RunState, bundle: Bundle, tree: str) -> str | None:
+    """Why the fix turn just taken made no progress, if it made none: it left the tree as the
+    last verification saw it, or the same checks fail with the same output."""
+    if state.rounds == 0 or state.bundle is None:
+        return None
+    if tree == state.verified_tree:
+        return "the fix turn changed nothing; another turn is unlikely to help"
+    if _failures(bundle) == _failures(state.bundle):
+        return "the fix turn left the same checks failing with the same output; another turn is unlikely to help"
+    return None
 
 
 def fix_prompt(bundle: Bundle, preexisting: Sequence[str] = ()) -> str:
