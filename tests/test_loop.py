@@ -462,3 +462,29 @@ def test_a_run_whose_repository_check_cannot_decide_is_not_verified(
     assert state.status is loop.Status.INCONCLUSIVE, result.output
     assert "DoD-test: timed out" in (state.note or "")
     assert result.exit_code == 1
+
+
+def test_stats_say_what_the_checks_caught_and_what_you_kept(repo: Path, fake: Fake) -> None:
+    def runs(*args: str):
+        return CliRunner().invoke(app, ["runs", *args, "-C", str(repo)])
+
+    wt = worktree_of(repo)
+    fake.steps({"write": {cart(wt): BROKEN}}, {"write": {cart(wt): FIXED}})
+    assert run(repo, "napraw rabat").exit_code == 0  # refuted once, fixed in the next turn
+    assert runs("take", "1").exit_code == 0
+    fake.log.unlink()
+    fake.steps({"write": {cart(worktree_of(repo)): BROKEN}})
+    assert run(repo, "napraw rabat", "--max-rounds", "1").exit_code == 1  # stopped
+    fake.log.unlink()
+    fake.steps({"write": {cart(worktree_of(repo)): FIXED + "\n# again\n"}})
+    assert run(repo, "napraw rabat").exit_code == 0
+    assert runs("drop", "3").exit_code == 0
+
+    out = " ".join(runs("stats").output.split())
+
+    assert "3 runs: 1 refuted, 2 verified" in out
+    assert "Checks caught the agent's work in 2: 1 fixed by the agent before you saw them" in out
+    assert "1 stopped as refuted" in out
+    assert "You took 1 and dropped 1." in out
+    assert "1 verified runs were dropped" in out
+

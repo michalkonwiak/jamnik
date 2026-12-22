@@ -14,7 +14,7 @@ import typer
 from rich.console import Console
 from rich.prompt import Confirm, Prompt
 
-from jamnik import core_version, doctor, loop, memory, sandbox, store, trust
+from jamnik import core_version, doctor, loop, memory, outcomes, sandbox, store, trust
 from jamnik.agents import make_agent
 from jamnik.backends import Backend, BackendError, make_backend
 from jamnik.compiler import Compiled, compile_task
@@ -321,6 +321,30 @@ def runs(ctx: typer.Context, limit: int = 10, repo_root: RepoOpt = Path(".")) ->
             f"#{s.id} [{style}]{s.status:12}[/{style}] {s.agent:6} {s.phase:8} "
             f"rounds {s.rounds} tokens {s.tokens} {where}"
         )
+
+
+@runs_app.command("stats")
+def runs_stats(limit: int = 200, repo_root: RepoOpt = Path(".")) -> None:
+    """What the repository's checks caught in recent runs, what you kept, and what it cost."""
+    states = [loop.RunState.model_validate_json(r) for r in store.runs(scan(repo_root).root, limit)]
+    if not states:
+        err.print('No headless runs in this repository yet: jamnik run --headless "..."')
+        return
+    o = outcomes.summarize(states)
+    statuses = ", ".join(f"{n} {status}" for status, n in sorted(o.statuses.items()))
+    err.print(f"{o.runs} runs: {statuses}")
+    err.print(
+        f"Checks caught the agent's work in {o.caught}: {o.fixed_before_review} fixed by the agent "
+        f"before you saw them ({o.fix_turns} fix turns), {o.stopped} stopped as refuted."
+    )
+    err.print(f"You took {o.taken} and dropped {o.dropped}.")
+    if o.verified_but_dropped:
+        err.print(
+            f"[yellow]{o.verified_but_dropped} verified runs were dropped: the checks passed work "
+            "you did not want. Their criteria or the repository's checks may be missing a rule."
+        )
+    cost = f", ${o.cost_usd:.2f} reported" if o.cost_usd else ""
+    err.print(f"Agents used {o.tokens:,} tokens{cost} in {o.agent_seconds / 60:.0f} min.")
 
 
 def _run_or_exit(repo_root: Path, run_id: int) -> loop.RunState:
