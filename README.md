@@ -17,7 +17,7 @@
 Hand a task to Claude Code or Codex through JAMNIK. The agent works in a separate git worktree. JAMNIK runs your repository's tests, linters, and type checks before and after, sends failures back to the agent, and gives you the diff with a verdict per check: **confirmed**, **refuted**, or **inconclusive**, with the command and output that decided it. Nothing reaches your branch until you take it.
 
 <p align="center">
-  <img alt="The JAMNIK desktop app: a compiled Python task with its agent prompt and repository permissions" src="assets/screenshots/new-task-dark.png?v=e0a5fb55" width="900">
+  <img alt="The JAMNIK desktop app: a compiled Python task with its agent prompt and repository permissions" src="assets/screenshots/new-task-dark.png?v=2" width="900">
 </p>
 
 ## Why
@@ -67,15 +67,17 @@ pnpm tauri build --config src-tauri/tauri.bundle-core.conf.json
 # the app is in src-tauri/target/release/bundle/macos/
 ```
 
-This app carries its own Core, so it needs no separate install. It talks to Core over a local pipe and opens no network port. To use the same Core from a terminal, copy the command that the setup check in Settings shows under **jamnik command**, or link the launcher yourself: `ln -sf /Applications/JAMNIK.app/Contents/Resources/core/python/bin/jamnik ~/.local/bin/jamnik`. A plain `pnpm tauri build` makes a smaller app that runs the `jamnik` installed above. See [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
+This app carries its own Core, so it needs no separate install. It talks to Core over a local pipe and opens no network port. To use the same Core from a terminal, copy the command that the setup check in Project, Setup shows under **jamnik command**, or link the launcher yourself: `ln -sf /Applications/JAMNIK.app/Contents/Resources/core/python/bin/jamnik ~/.local/bin/jamnik`. A plain `pnpm tauri build` makes a smaller app that runs the `jamnik` installed above. See [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
 
 Open a repository and choose **Example task** to try local planning. Press **⌘Enter** to compile. Review the plan and the repository commands before you start an agent.
 
-Open **Settings** with **⌘,** to choose System, Light, or Dark, adjust text and motion, set run defaults, or check your setup. **⌘K** opens the command menu.
+Open **Settings** with **⌘,** to choose System, Light, or Dark, adjust text and motion, choose models, or set run defaults. **⌘K** opens the command menu and searches every run.
+
+After a run, stay in the app: **⌘1** reviews and commits the change and pushes it when you confirm, **⌘2** works on pull requests through your `gh` sign-in, **⌘3** shows what the runs cost, and **⌘4** holds the project's memory, permissions, and setup.
 
 <p align="center">
-  <a href="assets/screenshots/welcome-dark.png"><img alt="Open a project in dark mode with the first-run guide available" src="assets/screenshots/welcome-dark.png?v=78da9650" width="48%"></a>
-  <a href="assets/screenshots/settings.png"><img alt="Appearance settings in light mode with theme, reading size, motion and line wrapping controls" src="assets/screenshots/settings.png?v=75a22035" width="48%"></a>
+  <a href="assets/screenshots/run.png"><img alt="A finished run: its phases, the verdict, and what each check confirmed" src="assets/screenshots/run.png" width="48%"></a>
+  <a href="assets/screenshots/pull.png"><img alt="Pull request view: what blocks the merge, and a review conversation with a button to prepare a fix" src="assets/screenshots/pull.png" width="48%"></a>
 </p>
 
 ## Quick start from the terminal
@@ -101,7 +103,7 @@ JAMNIK reports evidence, so this README does too. Details and dates are in [docs
 | Headless runs | Tested against fake agent CLIs; one real session each on Codex and Claude Code passed, including resume and review |
 | Value against the agent alone | Not shown yet: every benchmark arm passed the fixture tasks ([outcome benchmark](docs/OUTCOME-BENCHMARK.md), [validation plan](docs/VALIDATION.md)) |
 | Verification | Tested; runs only commands the repository defines, without a shell |
-| Desktop app | Pre-release. Core protocol tested end to end with a fake agent; the app's screens have been checked in the running app, the full flow with a real agent not yet |
+| Desktop app | Pre-release. Core protocol tested end to end with a fake agent; the app's screens have been checked in the running app, the full flow with a real agent not yet. Pull requests are tested against a fake `gh`, pushes against a remote on disk |
 | MCP server | Tested with the MCP Python SDK client; registration in each client not yet tested |
 | Windows | Not supported yet |
 

@@ -13,6 +13,7 @@ What comes next and what has to be true before it starts. A feature is added whe
 | M4 Repository intelligence | Test map, test selection for slow suites, scan limits for large trees | Tests; offline evals |
 | M5 Memory | Candidates, confirmation, sources, staleness by hash and by reference, revert | Tests |
 | M6 Desktop | Tauri app over the Core protocol, with Core bundled inside | Regression suite with a scripted agent; fresh-user launch |
+| Workspace | Models per role, usage, changes and push, pull requests, project memory and permissions, search over all runs (ADR 0025 to 0027) | Core tests; the app's regression suite on a scripted agent, a remote on disk, and a fake `gh`. Not checked in a real agent or GitHub session |
 | Security | Workspace trust, macOS check sandbox, provider boundary, license gate | Tests with mutation checks; reviewed 2026-12-22 |
 
 ## Next: V. Prove the value (needs budget)
@@ -41,6 +42,7 @@ Exit: a holdout result for silent failures, first pass, regressions, tokens, and
 | Learning from refuted checks: recurring failures become memory candidates | Testers repeat the same fix turn across tasks |
 | Live agent output inside a turn | Testers report waiting without knowing what is happening |
 | Signed, notarized build and an update channel | The maintainer has a Developer ID; before a public download |
+| GitLab pull requests: a second `Forge` | A user with a GitLab repository asks |
 | Linux check sandbox | Linux users ask for headless runs |
 | Graph-based context ranking or tree-sitter | The large-repository eval shows the lexical ranking failing |
 | Parallel attempts | The benchmark shows a task class where one attempt often fails |

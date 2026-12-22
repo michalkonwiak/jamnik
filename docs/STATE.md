@@ -100,6 +100,13 @@ Start a session here. Update this file after each finished stage. Rules for mode
   - Real tasks: 20 from werkzeug and click by the fixed rule (`evals/real/`, 6 holdout). babel not mined yet. `evals.bench run --source real` runs them (harness `evals/real/harness.py`, validated without model calls: 14 of 14 non-holdout tasks fail at the base and pass with the upstream fix, suite included; holdout not run).
   - Dogfooding started ([DOGFOODING.md](DOGFOODING.md)): offline compile and `verify` on JAMNIK's own change found a misclassification (fixed) and a real test failure.
 
+- **Developer workspace (2026-12-22): built, checked on fakes.** The app covers the path from a repository to a pull request; protocol 1.6.
+  - Models per role, resolved task, project, global (ADR 0025); the call ledger and Usage (`⌘3`). The model lists and plan limits were read from the real CLIs. No agent run with a chosen effort has been made.
+  - Changes (`⌘1`): stage by file or part, commit, history, branches, fetch, pull, confirmed push (ADR 0026). Real git, remote on disk; no network push from the app.
+  - Pull requests (`⌘2`) through the user's `gh` (ADR 0027). Fake `gh` only: `gh` is not signed in on the maintainer's machine. First real check: `gh auth login`, then open the view on this repository and compare it with GitHub. The model review of a pull request has not run in a real session.
+  - Project (`⌘4`): memory, permissions, setup. Search over all runs, activity of other projects, Dock bounce at the end of a run (the bounce itself not seen in the packaged app).
+  - Fixed on the way: `runs.cancel` did nothing when the app started Core with SIGINT ignored; an event for a project not opened yet left its run list with one run.
+
 ## What the measurements say
 
 - Every arm passes every completed task on Sonnet and on `gpt-6.2-sol`. The fixture tasks do not separate the arms on correctness.
@@ -116,6 +123,7 @@ Start a session here. Update this file after each finished stage. Rules for mode
 
 ## Next tasks
 
+0. **Real sessions of the workspace:** GitHub after `gh auth login` (free), then one headless run from the app with a chosen model and effort and one pull request review (about 3 Codex calls, needs approval).
 1. **Validation:** the 7-call review measurement is done (ADR 0022). The real-task harness is done: `evals.bench run --source real` (docs/VALIDATION.md). Free next: mine babel. Stage 3 (up to 28 calls) needs an approval and does not need babel.
 2. **Dogfooding:** keep using offline compile and `verify` on JAMNIK changes and log what happens in [DOGFOODING.md](DOGFOODING.md). Open items there: the trust prompt lists `ruff format`; sandboxed `verify` is about 50% slower than an unsandboxed run.
 3. **v0.1.0 checklist ([RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md)):** run the release workflow by hand and install its `.dmg` on a clean account; merge the changelog sections. The real-session rows need a small model budget from the maintainer.

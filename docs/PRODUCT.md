@@ -63,6 +63,9 @@ Each capability judged by evidence, value, cost, and risk. "Core" means the prod
 | Continuous learning | Answers become memory candidates; nothing learns automatically | Defer automatic learning. Only facts the user confirmed are used |
 | Parallel attempts | None | Not before the benchmark shows a task class that gains |
 
+| Finishing the task: commit, push, pull request, CI and review state in the app (ADR 0026, 0027) | Tested on real git with a remote on disk and on a fake `gh`; no real GitHub session | Keep it to the path from a taken run to a merge. Not a git client, and JAMNIK does not merge |
+| Model choice per role and the usage ledger (ADR 0025) | Tested on fakes and with the real CLIs' read-only answers | Keep. The ledger is what makes "worth its cost" answerable per user |
+
 ## Promises
 
 1. The repository decides "done". A run is `verified` only when every repository check passed. The agent's report never sets the status.
@@ -70,7 +73,8 @@ Each capability judged by evidence, value, cost, and risk. "Core" means the prod
 3. Nothing is invented silently. A requirement quotes you or cites a repository fact; anything else is a visible assumption.
 4. Nothing from a repository runs until you trust it, and checks run confined where the OS allows it. Where it does not, JAMNIK says so.
 5. You see the cost. Tokens, time, and fix turns are recorded per run and summed by `jamnik runs stats`.
-6. No account, no server, no telemetry. Agents run through the CLIs you are signed in to.
+6. Nothing is published without your click. A push, a pull request, and a comment show their target and exact text first.
+7. No account, no server, no telemetry. Agents run through the CLIs you are signed in to.
 
 ## Working modes
 
@@ -84,6 +88,7 @@ Each capability judged by evidence, value, cost, and risk. "Core" means the prod
 
 ## Non-goals
 
+- A full git client or a replacement for GitHub. Conflicts, history rewriting, and merging stay where they are.
 - Another coding agent, or competing with agents on capability. JAMNIK works with the agents you already use.
 - Hosting models or holding credentials.
 - A prompt library. Rules that can be checked go into code.
