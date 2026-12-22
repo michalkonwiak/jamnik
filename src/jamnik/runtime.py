@@ -27,6 +27,7 @@ from typing import Any, Literal, TextIO, cast
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from jamnik import (
+    budget,
     catalog,
     config,
     core_version,
@@ -37,6 +38,7 @@ from jamnik import (
     memory,
     report,
     store,
+    tree,
     trust,
     usage,
     vcs,
@@ -49,10 +51,11 @@ from jamnik.ir import Mode, Model, TaskSpec
 from jamnik.render import Target, estimate_tokens, render
 from jamnik.repo import Repo, scan
 from jamnik.report import Report
+from jamnik.tree import Tree
 from jamnik.trust import TrustLevel
 from jamnik.verify import VerifyLevel
 
-PROTOCOL = "1.7"
+PROTOCOL = "2.0"
 PARSE_ERROR, INVALID_REQUEST, NO_METHOD, INVALID_PARAMS, INTERNAL = (
     -32700,
     -32600,
@@ -80,6 +83,9 @@ class RepoParams(Model):
     repo: str = Field(description="A path inside the repository")
 
 
+REF = "A branch or commit to work from; null: the files as they are, uncommitted work included"
+
+
 class CompileParams(RepoParams):
     request: str = Field(min_length=1)
     backend: Literal["offline", "claude", "codex"] | None = Field(
@@ -91,6 +97,10 @@ class CompileParams(RepoParams):
         default_factory=dict[str, str], description="Question text to the user's answer"
     )
     mode: Mode | None = Field(default=None, description="null: read from the request")
+    ref: str | None = Field(default=None, max_length=200, description=REF)
+    basis_run: int | None = Field(
+        default=None, description="An answered run this request builds on: it says where to look"
+    )
 
 
 class RouteParams(Model):
@@ -110,6 +120,14 @@ class StartParams(RepoParams):
     max_rounds: int | None = Field(default=None, ge=0, le=5, description="null: by the mode")
     max_tokens: int | None = Field(default=None, gt=0, description="null: by the mode")
     max_usd: float | None = Field(default=None, gt=0)
+    max_context: int | None = Field(default=None, ge=20_000)
+    ref: str | None = Field(default=None, max_length=200, description=REF)
+    basis_run: int | None = Field(default=None, description="An answered run to build on")
+    carry: bool = Field(
+        default=True,
+        description="Go on from the conversation of `basis_run` where that is possible, rather "
+        "than from its answer's text",
+    )
     review: bool = True
     user_tools: bool = False
     level: VerifyLevel | None = Field(
@@ -132,6 +150,26 @@ class ReplyParams(ResumeParams):
         max_length=20_000,
         description="A follow-up to an answer; null continues what the budget stopped",
     )
+    mode: Mode | None = Field(
+        default=None, description="Ask the follow-up in another read-only mode; null: the same"
+    )
+    max_tokens: int | None = Field(
+        default=None, gt=0, description="What this turn may add; null: the run's budget again"
+    )
+    max_usd: float | None = Field(default=None, gt=0)
+    max_context: int | None = Field(default=None, ge=20_000)
+
+
+class TreeParams(RepoParams):
+    mode: Mode
+    ref: str | None = Field(default=None, max_length=200, description=REF)
+
+
+class BudgetParams(RepoParams):
+    mode: Mode
+    agent: config.ProviderName
+    effort: str | None = None
+    compile_id: int | None = Field(default=None, description="Its spec refines the figure")
 
 
 class SettingsParams(Model):
@@ -186,9 +224,6 @@ class Initialized(Model):
     methods: list[str]
     home: str = Field(description="The user's home directory, for showing paths as ~/...")
     data_dir: str = Field(description="Where JAMNIK keeps its database and worktrees")
-    budgets: dict[Mode, int] = Field(
-        description="Tokens a run in each mode may process unless the user says otherwise"
-    )
 
 
 class Project(Model):
@@ -207,9 +242,7 @@ class CompileResult(Model):
     ready: bool = Field(description="No open questions or errors: runs.start accepts it")
     prompt: str
     tokens: int
-    uncommitted: int = Field(
-        description="Files with uncommitted changes that an isolated run will not see"
-    )
+    tree: Tree = Field(description="The code a run started now would work on")
 
 
 class Started(Model):
@@ -356,6 +389,8 @@ METHODS: dict[str, tuple[type[BaseModel], Any]] = {
     "projects.remove": (RepoParams, Ok),
     "route": (RouteParams, intent.Route),
     "compile": (CompileParams, CompileResult),
+    "tree.preview": (TreeParams, Tree),
+    "budget.propose": (BudgetParams, budget.Budget),
     "runs.start": (StartParams, Started),
     "runs.list": (RepoParams, list[RunView]),
     "runs.open": (NoParams, list[RunBrief]),
@@ -654,7 +689,6 @@ class Server:
             methods=sorted(self.methods),
             home=str(Path.home()),
             data_dir=str(store.db_path().parent),
-            budgets=loop.TOKEN_BUDGET,
         )
 
     def doctor(self, p: RepoParams) -> list[DoctorFinding]:
@@ -699,9 +733,14 @@ class Server:
         )
         try:
             backend = make_backend(choice.provider, choice.model, choice.effort)
-            compiled = compile_task(p.request, repo, backend, p.answers, p.mode)
+            basis = self._answer(p, p.basis_run)
+            with tree.read(repo, p.ref) as at:
+                compiled = compile_task(p.request, at, backend, p.answers, p.mode, basis)
+            works_on = tree.preview(repo, p.ref, compiled.spec.mode in EDITING and repo.is_git)
         except BackendError as e:
             raise RpcError(REFUSED, f"{choice.provider} compile failed: {e}") from e
+        except tree.NoSuchCommit as e:
+            raise RpcError(REFUSED, str(e)) from e
         # A question compiles offline whatever the settings say, so name what really happened.
         used = backend if compiled.usage else None
         compile_id = store.record(
@@ -719,8 +758,27 @@ class Server:
             ready=compiled.spec.ready,
             prompt=prompt,
             tokens=estimate_tokens(prompt),
-            uncommitted=(len(repo.dirty()) if compiled.spec.mode in EDITING and repo.is_git else 0),
+            tree=works_on,
         )
+
+    def _answer(self, p: RepoParams, run_id: int | None) -> str:
+        if run_id is None:
+            return ""
+        state = self._load(RunParams(repo=p.repo, run_id=run_id))
+        return next((x.answer for x in reversed(state.exchanges) if x.answer), "")
+
+    def tree_preview(self, p: TreeParams) -> Tree:
+        repo = _repo(p)
+        try:
+            return tree.preview(repo, p.ref, p.mode in EDITING and repo.is_git)
+        except tree.NoSuchCommit as e:
+            raise RpcError(REFUSED, str(e)) from e
+
+    def budget_propose(self, p: BudgetParams) -> budget.Budget:
+        repo = _repo(p)
+        entry = store.entry(repo.root, p.compile_id) if p.compile_id is not None else None
+        spec = entry.spec if entry else None
+        return budget.propose(p.mode, p.agent, repo, spec, p.effort, config.caps(repo.root))
 
     def runs_start(self, p: StartParams) -> Started:
         repo = _repo(p)
@@ -731,7 +789,6 @@ class Server:
             raise RpcError(REFUSED, "the spec has open questions or errors; answer them first")
         self._refuse_if_busy()
         mode = entry.spec.mode
-        limits = loop.limits_for(mode, p.max_rounds, p.max_tokens, p.max_usd, p.level)
         agent = (
             _choice(p.agent, p.agent_model, p.effort)
             if p.agent
@@ -740,6 +797,17 @@ class Server:
         reviewer = config.resolve("review", repo.root, p.reviewer)
         if reviewer.choice.provider == "offline":
             raise RpcError(INVALID_PARAMS, "a review needs an agent CLI: claude or codex")
+        chosen = budget.Caps(max_tokens=p.max_tokens, max_usd=p.max_usd, max_context=p.max_context)
+        caps = config.caps(repo.root)
+        spend = budget.propose(mode, agent.provider, repo, entry.spec, agent.effort, caps, chosen)
+        if spend.problem:
+            raise RpcError(REFUSED, f"{spend.problem} Remove it to start.")
+        limits = loop.limits_for(
+            mode, p.max_rounds, spend.tokens, spend.usd, p.level, spend.context, spend.basis
+        )
+        basis = None
+        if p.basis_run is not None:
+            basis = self._load(RunParams(repo=p.repo, run_id=p.basis_run))
         try:
             state = loop.start(
                 entry.spec,
@@ -751,6 +819,9 @@ class Server:
                 p.user_tools,
                 agent.effort,
                 None if reviewer.scope is config.Scope.DEFAULT else reviewer.choice,
+                ref=p.ref,
+                basis=basis,
+                carry=p.carry,
             )
         except trust.Untrusted as e:
             raise RpcError(REFUSED, str(e)) from e
@@ -847,7 +918,14 @@ class Server:
         state = self._load(p)
         try:
             trust.require(Path(state.repo))
-            state = loop.reply(state, p.text)
+            asked = budget.Caps(
+                max_tokens=p.max_tokens, max_usd=p.max_usd, max_context=p.max_context
+            ).model_dump(exclude_none=True)
+            limits = None
+            if asked:
+                basis = {"basis": ["Chosen when the run went on"]} if p.max_tokens else {}
+                limits = state.limits.model_copy(update=asked | basis)
+            state = loop.reply(state, p.text, p.mode, limits)
         except (trust.Untrusted, loop.ReplyRefused) as e:
             raise RpcError(REFUSED, str(e)) from e
         self._spawn(state, p.review)

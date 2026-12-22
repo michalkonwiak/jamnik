@@ -671,11 +671,12 @@ class Repo:
         return log.splitlines()
 
     def changed(self) -> list[str]:
-        """Paths that differ from HEAD, untracked files included, exactly as git names them."""
+        """Paths that differ from HEAD, untracked files included, exactly as git names them. A
+        renamed file is two of them: the old path is gone, the new one is there."""
         if not self.is_git:
             return []
         out = subprocess.run(
-            git_argv("status", "--porcelain=v1", "-z", "--untracked-files=all"),
+            git_argv("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"),
             cwd=self.root,
             capture_output=True,
             text=True,
@@ -684,18 +685,7 @@ class Repo:
         )
         if out.returncode != 0:
             return []
-        fields = out.stdout.split("\0")
-        paths: list[str] = []
-        i = 0
-        while i < len(fields):
-            entry = fields[i]
-            i += 1
-            if len(entry) < 4:
-                continue
-            paths.append(entry[3:])
-            if entry[0] in "RC":  # a rename or copy is followed by its source path
-                i += 1
-        return sorted(paths)
+        return sorted(entry[3:] for entry in out.stdout.split("\0") if len(entry) > 3)
 
     def dirty(self) -> list[str]:
         return [

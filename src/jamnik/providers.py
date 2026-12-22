@@ -123,6 +123,7 @@ SAFE_CONFIG_KEYS = frozenset(
         "default_permissions",
         "permissions.jamnik",
         "shell_environment_policy.ignore_default_excludes",
+        "model_auto_compact_token_limit",
     }
 )
 
@@ -153,6 +154,8 @@ def check_argv(cmd: list[str]) -> None:
                 raise PolicyViolation(f"codex approval policy {setting!r} is not allowed")
             if key == "default_permissions" and setting != '"jamnik"':
                 raise PolicyViolation(f"codex permission profile {setting} is not allowed")
+            if key == "shell_environment_policy.ignore_default_excludes" and setting != "false":
+                raise PolicyViolation("codex commands may not get variables named like secrets")
             if key == "permissions.jamnik":
                 from jamnik.guard import check_profile  # guard starts the CLI through this module
 

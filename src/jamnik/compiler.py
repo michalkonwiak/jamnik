@@ -284,8 +284,10 @@ def compile_task(
     backend: Backend | None,
     answers: dict[str, str] | None = None,
     mode: Mode | None = None,
+    basis: str = "",
 ) -> Compiled:
-    """`mode` is the user's choice; None reads it from the request (`intent.route`).
+    """`mode` is the user's choice; None reads it from the request (`intent.route`). `basis` is an
+    earlier answer the request builds on: it says where the code is, never what is required.
 
     Only a change is worth a compile model. A question compiled by one costs a call before the
     agent has read a line, and the answer is no better for it, so those compile offline."""
@@ -293,7 +295,7 @@ def compile_task(
     chosen = intent.Route(mode=mode, reason=CHOSEN) if mode else intent.route(raw)
     facts = repo.facts() + memory.relevant(repo, raw)
     if backend is None or chosen.mode not in EDITING:
-        return Compiled(_offline(raw, repo, facts, chosen), None)
+        return Compiled(_offline(raw, repo, facts, chosen, basis), None)
     docs, doc_index = domain_facts(raw, repo)
     prompt = build_prompt(raw, repo, facts, answers, docs, doc_index)
     data, usage = backend.complete(SYSTEM, prompt, draft_schema())
@@ -450,13 +452,41 @@ def ground(
     )
 
 
-def _offline(raw: str, repo: Repo, facts: list[Fact], chosen: intent.Route) -> TaskSpec:
+def _named(repo: Repo, text: str) -> list[locate.Place]:
+    """The files an earlier answer names, in its order, with the functions it names in them."""
+    at = {
+        f: m.start() for f in repo.files if (m := re.search(rf"(?<![\w/.-]){re.escape(f)}\b", text))
+    }
+    out: list[locate.Place] = []
+    for path in sorted(at, key=lambda f: at[f])[: locate.FILES]:
+        found = locate.parts(path, repo.text(path) or "")
+        lines = [int(n) for n in re.findall(rf"{re.escape(path)}:(\d+)", text)]
+        named = [
+            p.label
+            for p in found
+            if p.name
+            and (
+                re.search(rf"\b{re.escape(p.name.split('.')[-1])}\b", text)
+                or any(p.first <= n <= p.last for n in lines)
+            )
+        ]
+        out.append(locate.Place(path, tuple(named[:6]), ()))
+    return out
+
+
+def _offline(
+    raw: str, repo: Repo, facts: list[Fact], chosen: intent.Route, basis: str = ""
+) -> TaskSpec:
     kind = policy.classify(raw, chosen.mode)
     files: list[FileRef] = []
     if chosen.mode in intent.READ_ONLY:
         return _question(raw, kind, chosen, repo, facts)
     idents = sorted(set(IDENTIFIER.findall(raw)))
-    for place in locate.find(repo, raw):
+    built_on = _named(repo, basis)
+    for place in built_on:
+        files.append(FileRef(path=place.path, why="named in the answer", outline=place.symbols))
+    # What the answer names beats what the words of "do that" happen to match.
+    for place in [] if built_on else locate.find(repo, f"{raw}\n{basis}"):
         named = [
             i for i in idents if re.search(rf"\b{re.escape(i)}\b", repo.text(place.path) or "")
         ]
@@ -480,7 +510,7 @@ def _offline(raw: str, repo: Repo, facts: list[Fact], chosen: intent.Route) -> T
         message="Offline compile: no model was used. Context is lexical matching only.",
     )
     return _assemble(
-        raw, raw, kind, chosen, repo, [*facts, *rules], reqs, [], (), [], [], files, [diag]
+        raw, raw, kind, chosen, repo, [*facts, *rules], reqs, [], (), [], [], files, [diag], basis
     )
 
 
@@ -528,9 +558,10 @@ def _assemble(
     out_of_scope: list[str],
     files: list[FileRef],
     diags: list[Diagnostic],
+    basis: str = "",
 ) -> TaskSpec:
     paths = [f.path for f in files]
-    risk, reasons = policy.assess_risk(raw, kind, paths, repo)
+    risk, reasons = policy.assess_risk(f"{raw}\n{basis}", kind, paths, repo)
     if (limit := policy.scope(raw, repo)) and not policy.is_read_only(kind):
         scoped = Criterion(id="Scope", statement=policy.describe(limit), covers=(), check=limit)
         criteria = [*criteria, scoped]

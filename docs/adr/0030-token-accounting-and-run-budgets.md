@@ -1,6 +1,6 @@
 # 0030. Token parts that add up, and a budget that is only JAMNIK's
 
-Status: accepted, 2026-12-22. Extends [ADR 0025](0025-model-choice-and-call-ledger.md).
+Status: accepted, 2026-12-22. Extends [ADR 0025](0025-model-choice-and-call-ledger.md). Decision 4 replaced by [ADR 0034](0034-budgets-from-the-task-and-the-record.md): the figure is proposed per run.
 
 ## Context
 

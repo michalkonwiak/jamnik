@@ -456,6 +456,19 @@ def run_facts(ids: set[int]) -> dict[int, RunFacts]:
     return {r[0]: RunFacts(r[1], r[2], r[3] or 0, r[4]) for r in rows}
 
 
+def run_tokens(mode: str, provider: str, repo: Path, limit: int = 30) -> list[int]:
+    """Tokens of the latest finished runs in this repository with this mode and provider. A run
+    that failed says how far it got, not what the work takes."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT json_extract(state, '$.tokens') FROM runs WHERE repo = ?"
+            " AND json_extract(state, '$.mode') = ? AND json_extract(state, '$.agent') = ?"
+            " AND status NOT IN ('running', 'failed') ORDER BY id DESC LIMIT ?",
+            (str(repo), mode, provider, limit),
+        ).fetchall()
+    return [r[0] for r in rows if r[0]]
+
+
 def intents(compile_ids: set[int]) -> dict[int, str]:
     with connect() as conn:
         rows = conn.execute(

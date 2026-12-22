@@ -38,7 +38,7 @@ import typer
 
 from evals.quota import BudgetError, RateLimited, check_limit, require_budget
 from evals.real import harness
-from jamnik.backends import BackendError, CodexCli, CodexTurn, read_codex_turn
+from jamnik.backends import BackendError, CodexCli, CodexStream, read_codex
 from jamnik.compiler import compile_task, strict_schema
 from jamnik.providers import agent_env
 from jamnik.render import Target, render
@@ -339,7 +339,7 @@ def diff_stats(workdir: Path, baseline: str) -> tuple[int, int]:
     return files, lines
 
 
-def run_agent(prompt: str, workdir: Path, model: str) -> CodexTurn:
+def run_agent(prompt: str, workdir: Path, model: str) -> CodexStream:
     args = [
         "codex",
         "exec",
@@ -356,20 +356,20 @@ def run_agent(prompt: str, workdir: Path, model: str) -> CodexTurn:
         'model_reasoning_effort="medium"',
         "-",
     ]
-    start = time.monotonic()
     out = sh(args, workdir, timeout=AGENT_TIMEOUT_S, stdin=prompt)
-    turn = read_codex_turn(out.stdout, time.monotonic() - start)
-    if out.returncode or turn.error or turn.usage is None:
-        message = turn.error or (out.stderr or out.stdout).strip()[-800:] or "incomplete Codex turn"
-        check_limit(message)
-        return CodexTurn(turn.message, turn.usage, message)
+    turn = read_codex(out.stdout)
+    if out.returncode or turn.error or turn.usage(0) is None:
+        turn.error = (
+            turn.error or (out.stderr or out.stdout).strip()[-800:] or "incomplete Codex turn"
+        )
+        check_limit(turn.error)
     return turn
 
 
-def absorb(result: Result, turn: CodexTurn) -> None:
-    if turn.usage:
-        result.input_tokens += turn.usage.input_tokens or 0
-        result.output_tokens += turn.usage.output_tokens or 0
+def absorb(result: Result, turn: CodexStream) -> None:
+    if usage := turn.usage(0):
+        result.input_tokens += usage.input_tokens or 0
+        result.output_tokens += usage.output_tokens or 0
         result.turns += 1
     result.final_message = turn.message[-1500:]
 

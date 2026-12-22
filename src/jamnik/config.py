@@ -19,9 +19,11 @@ from typing import Literal
 from pydantic import Field
 
 from jamnik import store
+from jamnik.budget import Caps
 from jamnik.ir import Model
 
 ProviderName = Literal["claude", "codex"]
+ROLES = ("compile", "implement", "review")
 PROVIDERS: tuple[ProviderName, ...] = ("claude", "codex")
 
 
@@ -47,6 +49,8 @@ class ModelSettings(Model):
     compile: Choice | None = None
     implement: Choice | None = None
     review: Choice | None = None
+    # The most any run may use unless the user says otherwise for that run.
+    caps: Caps | None = None
 
 
 class Scope(StrEnum):
@@ -67,6 +71,7 @@ class SettingsView(Model):
     compile: Resolved
     implement: Resolved
     review: Resolved
+    caps: Caps
 
 
 class BadSettings(ValueError):
@@ -110,6 +115,13 @@ def resolve(
     return Resolved(choice=Choice(provider=provider), scope=Scope.DEFAULT)
 
 
+def caps(repo: Path | None) -> Caps:
+    """The user's own limits here: the project's where it sets one, else the global one."""
+    everywhere = load(None).caps or Caps()
+    project = (load(repo).caps if repo else None) or Caps()
+    return everywhere.model_copy(update=project.model_dump(exclude_none=True))
+
+
 def view(repo: Path | None) -> SettingsView:
     """Every scope's choices and what applies. Without a repository, what a new one would get."""
     root = repo or Path(GLOBAL_SCOPE)
@@ -119,4 +131,5 @@ def view(repo: Path | None) -> SettingsView:
         compile=resolve("compile", root),
         implement=resolve("implement", root),
         review=resolve("review", root),
+        caps=caps(repo),
     )

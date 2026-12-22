@@ -6,15 +6,17 @@ JAMNIK needs no API keys and no provider SDK.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import shlex
 import subprocess
 import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Protocol, cast
+from typing import Any, Literal, Protocol, cast
 
 from pydantic import Field
 
@@ -118,12 +120,36 @@ def claude_usage(env: dict[str, Any], seconds: float) -> tuple[Usage, bool]:
     ), False
 
 
+LimitName = Literal["tokens", "usd", "context"]
+
+
 class Source(Model):
-    """Something the agent added to its conversation, by its size there."""
+    """Something the agent did, and the size of what it added to its conversation."""
 
     label: str
     chars: int
     images: int = 0
+    digest: str | None = Field(
+        default=None, description="Same digest, same content. Null for little or no content"
+    )
+    failed: bool = False
+
+
+# Below this an equal result is a coincidence ("ok", an empty list), not something read twice.
+DIGEST_CHARS = 400
+ACTIONS_KEPT = 400
+# `codex debug models` gives every model a limit of 10,000 tokens per tool result.
+CODEX_OUTPUT_CHARS = 40_000
+
+
+def _digest(text: str) -> str | None:
+    if len(text) < DIGEST_CHARS:
+        return None
+    return hashlib.sha256(text.encode(errors="replace")).hexdigest()[:12]
+
+
+def _short_label(text: str, cwd: str) -> str:
+    return " ".join(redact(text.replace(cwd, "")).split())[:LABEL_CHARS]
 
 
 class Step(Model):
@@ -142,6 +168,9 @@ class Live(Model):
     tokens: int = 0
     context: int = 0
     doing: str | None = Field(default=None, description="The agent's current action")
+    says: str = Field(default="", description="The agent's latest message so far")
+    actions: list[Source] = Field(default_factory=list[Source], description="Done in this turn")
+    session: str | None = None
 
 
 _TARGETS = ("file_path", "path", "pattern", "command", "query", "url", "description")
@@ -165,12 +194,18 @@ class ClaudeStream:
     keeps its answer."""
 
     def __init__(
-        self, cwd: str, cap: int | None = None, progress: Callable[[Live], None] | None = None
+        self,
+        cwd: str,
+        cap: int | None = None,
+        progress: Callable[[Live], None] | None = None,
+        context: int | None = None,
     ) -> None:
         self.result: dict[str, Any] = {}
         self.session: str | None = None
         self.text = ""
-        self.stopped = False
+        self.stopped: LimitName | None = None
+        self.actions: list[Source] = []
+        self._context = context
         self._cwd = cwd.rstrip("/") + "/"
         self._cap = cap
         self._progress = progress
@@ -224,11 +259,18 @@ class ClaudeStream:
                 self._call(message, blocks, nested)
             else:
                 self._returned(blocks, nested)
-                if self._cap is not None and self.tokens >= self._cap:
-                    self.stopped = True
+                self.stopped = self._crossed()
             if self._progress:
                 self._progress(self._live())
         return not self.stopped
+
+    def _crossed(self) -> LimitName | None:
+        if self._cap is not None and self.tokens >= self._cap:
+            return "tokens"
+        steps = self.steps
+        if self._context is not None and steps and steps[-1].context >= self._context:
+            return "context"
+        return None
 
     def _live(self) -> Live:
         steps = self.steps
@@ -237,6 +279,9 @@ class ClaudeStream:
             tokens=self.tokens,
             context=steps[-1].context if steps else 0,
             doing=self._doing,
+            says=self.text,
+            actions=self.actions[-ACTIONS_KEPT:],
+            session=self.session,
         )
 
     def _call(self, message: dict[str, Any], blocks: list[dict[str, Any]], nested: bool) -> None:
@@ -265,8 +310,7 @@ class ClaudeStream:
     def _label(self, block: dict[str, Any]) -> str:
         given: dict[str, Any] = block.get("input") or {}
         target = next((str(given[k]) for k in _TARGETS if given.get(k)), "")
-        short = " ".join(redact(target.replace(self._cwd, "")).split())
-        return f"{block.get('name')} {short}".strip()[:LABEL_CHARS]
+        return f"{block.get('name')} {_short_label(target, self._cwd)}".strip()[:LABEL_CHARS]
 
     def _returned(self, blocks: list[dict[str, Any]], nested: bool) -> None:
         if nested:
@@ -279,13 +323,16 @@ class ClaudeStream:
                 list[dict[str, Any]],
                 content if isinstance(content, list) else [{"type": "text", "text": content}],
             )
-            self._added.append(
-                Source(
-                    label=self._tools.get(str(block.get("tool_use_id")), "tool"),
-                    chars=sum(len(str(p.get("text") or "")) for p in parts),
-                    images=sum(p.get("type") == "image" for p in parts),
-                )
+            text = "".join(str(p.get("text") or "") for p in parts)
+            source = Source(
+                label=self._tools.get(str(block.get("tool_use_id")), "tool"),
+                chars=len(text),
+                images=sum(p.get("type") == "image" for p in parts),
+                digest=_digest(text),
+                failed=bool(block.get("is_error")),
             )
+            self._added.append(source)
+            self.actions.append(source)
 
     def usage(self, seconds: float) -> tuple[Usage, bool]:
         """The turn's usage, and whether it covers the whole session."""
@@ -309,55 +356,114 @@ class ClaudeStream:
         return replace(usage, requests=len(self._usage) or None, peak_context=peak), session
 
 
-@dataclass(frozen=True)
-class CodexTurn:
-    message: str
-    usage: Usage | None
-    error: str | None
-    thread_id: str | None = None
+_SHELL = re.compile(r"^(?:\S*/)?(?:ba|z|)sh -l?c (.*)$", re.DOTALL)
 
 
-def read_codex_turn(stdout: str, seconds: float) -> CodexTurn:
-    message, error, thread_id = "", None, None
-    rerouted: str | None = None
-    usage = None
-    for line in stdout.splitlines():
+class CodexStream:
+    """Reads `codex exec --json` line by line. Codex reports each command and each message when it
+    is whole, and the tokens of the thread once, when the turn ends."""
+
+    def __init__(self, cwd: str = "", progress: Callable[[Live], None] | None = None) -> None:
+        self.message = ""
+        self.error: str | None = None
+        self.session: str | None = None
+        self.actions: list[Source] = []
+        self._cwd = cwd.rstrip("/") + "/" if cwd else "\0"
+        self._progress = progress
+        self._counts: dict[str, Any] | None = None
+        self._rerouted: str | None = None
+
+    def feed(self, line: str) -> bool:
         try:
-            event: dict[str, Any] = json.loads(line)
+            parsed: object = json.loads(line)
         except json.JSONDecodeError:
-            continue
+            return True
+        if not isinstance(parsed, dict):
+            return True
+        event = cast(dict[str, Any], parsed)
+        doing: str | None = None
         match event.get("type"):
             case "thread.started":
-                thread_id = event.get("thread_id")
+                self.session = event.get("thread_id")
+            case "item.started":
+                doing = self._label(event.get("item") or {})
             case "item.completed":
-                item = event.get("item", {})
-                if item.get("type") == "agent_message":
-                    message = str(item.get("text") or "")
-                elif item.get("type") == "error" and (
-                    found := _REROUTED.search(str(item.get("message")))
-                ):
-                    rerouted = found.group(2)
+                self._done(event.get("item") or {})
             case "turn.completed":
-                error = None
-                counts: dict[str, Any] = event.get("usage") or {}
-                usage = Usage(
-                    seconds=seconds,
-                    input_tokens=counts.get("input_tokens"),
-                    output_tokens=counts.get("output_tokens"),
-                    cached_input_tokens=counts.get("cached_input_tokens"),
-                    cache_write_tokens=counts.get("cache_write_input_tokens"),
-                    reasoning_tokens=counts.get("reasoning_output_tokens"),
-                )
+                self.error = None
+                self._counts = event.get("usage") or {}
             case "turn.failed":
                 failure: dict[str, Any] = event.get("error") or {}
-                error = str(failure.get("message") or "Codex turn failed")
+                self.error = str(failure.get("message") or "Codex turn failed")
             case "error":
-                error = str(event.get("message") or "Codex error")
+                self.error = str(event.get("message") or "Codex error")
             case _:
-                pass
-    if usage and rerouted:
-        usage = replace(usage, models=(rerouted,))
-    return CodexTurn(message, usage, error, thread_id)
+                return True
+        if self._progress:
+            self._progress(
+                Live(
+                    doing=doing,
+                    says=self.message,
+                    actions=self.actions[-ACTIONS_KEPT:],
+                    session=self.session,
+                )
+            )
+        return True
+
+    def _label(self, item: dict[str, Any]) -> str:
+        kind = str(item.get("type") or "")
+        if kind == "command_execution":
+            command = str(item.get("command") or "")
+            if shell := _SHELL.match(command):
+                try:
+                    command = " ".join(shlex.split(shell.group(1)))
+                except ValueError:
+                    command = shell.group(1)
+            return _short_label(command, self._cwd)
+        if kind == "file_change":
+            changes: list[dict[str, Any]] = item.get("changes") or []
+            return _short_label("Edit " + ", ".join(str(c.get("path")) for c in changes), self._cwd)
+        return kind.replace("_", " ")[:LABEL_CHARS]
+
+    def _done(self, item: dict[str, Any]) -> None:
+        kind = item.get("type")
+        if kind == "agent_message":
+            self.message = str(item.get("text") or "")
+        elif kind == "error":
+            if found := _REROUTED.search(str(item.get("message"))):
+                self._rerouted = found.group(2)
+        elif kind != "reasoning":
+            output = str(item.get("aggregated_output") or "")
+            # Codex passes the model at most this much of one result.
+            self.actions.append(
+                Source(
+                    label=self._label(item),
+                    chars=min(len(output), CODEX_OUTPUT_CHARS),
+                    digest=_digest(output),
+                    failed=item.get("exit_code") not in (0, None) or item.get("status") == "failed",
+                )
+            )
+
+    def usage(self, seconds: float) -> Usage | None:
+        """What the thread used from its start, or None when Codex did not say."""
+        if self._counts is None:
+            return None
+        return Usage(
+            seconds=seconds,
+            input_tokens=self._counts.get("input_tokens"),
+            output_tokens=self._counts.get("output_tokens"),
+            cached_input_tokens=self._counts.get("cached_input_tokens"),
+            cache_write_tokens=self._counts.get("cache_write_input_tokens"),
+            reasoning_tokens=self._counts.get("reasoning_output_tokens"),
+            models=(self._rerouted,) if self._rerouted else (),
+        )
+
+
+def read_codex(stdout: str) -> CodexStream:
+    stream = CodexStream()
+    for line in stdout.splitlines():
+        stream.feed(line)
+    return stream
 
 
 class Backend(Protocol):
@@ -382,7 +488,7 @@ def _run(cmd: list[str], stdin: str, cwd: str) -> str:
     if out.returncode in (124, 127) and not out.stdout:
         raise BackendError(out.stderr)
     if out.returncode != 0:
-        reason = read_codex_turn(out.stdout, 0).error if cmd[0] == "codex" else None
+        reason = read_codex(out.stdout).error if cmd[0] == "codex" else None
         raise BackendError(f"`{cmd[0]}` exited {out.returncode}: {reason or _failure_reason(out)}")
     return out.stdout
 
@@ -484,7 +590,7 @@ class CodexCli:
         except json.JSONDecodeError as e:
             raise BackendError(f"codex returned non-JSON output: {text[:300]}") from e
         seconds = time.monotonic() - start
-        return data, read_codex_turn(stdout, seconds).usage or Usage(seconds=seconds)
+        return data, read_codex(stdout).usage(seconds) or Usage(seconds=seconds)
 
 
 BACKENDS = {"claude": ClaudeCli, "codex": CodexCli}

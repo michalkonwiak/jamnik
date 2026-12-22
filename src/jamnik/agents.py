@@ -14,11 +14,19 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Protocol
 
 from jamnik import guard, trust
-from jamnik.backends import LABEL_CHARS, ClaudeStream, Live, Step, Usage, read_codex_turn
-from jamnik.providers import launch, redact
+from jamnik.backends import (
+    ClaudeStream,
+    CodexStream,
+    LimitName,
+    Live,
+    Source,
+    Step,
+    Usage,
+)
+from jamnik.providers import launch
 
 AGENT_TIMEOUT_S = 1800
 
@@ -43,6 +51,8 @@ class Limit:
 
     tokens: int | None = None
     usd: float | None = None
+    # The largest conversation. Claude Code is stopped at it; Codex shortens its own.
+    context: int | None = None
     progress: Callable[[Live], None] | None = None
 
 
@@ -58,11 +68,18 @@ class Turn:
     # The usage covers the whole session so far, not this turn alone.
     session_usage: bool = False
     steps: list[Step] = field(default_factory=list[Step])
-    # The turn ended at its limit, with whatever `message` it had by then.
-    stopped: bool = False
+    # Which limit ended the turn, with whatever `message` it had by then.
+    stopped: LimitName | None = None
+    # What the agent read, ran, and wrote, in order.
+    actions: list[Source] = field(default_factory=list[Source])
 
 
 class Agent(Protocol):
+    @property
+    def can_fork(self) -> bool:
+        """Whether a session can go on in another directory, with other permissions."""
+        ...
+
     @property
     def name(self) -> str: ...
 
@@ -84,6 +101,17 @@ class Agent(Protocol):
         allowed: tuple[str, ...],
         limit: Limit = NO_LIMIT,
     ) -> Turn: ...
+
+    def fork(
+        self,
+        session: str,
+        prompt: str,
+        cwd: str,
+        allowed: tuple[str, ...],
+        limit: Limit = NO_LIMIT,
+    ) -> Turn:
+        """Only when `can_fork`."""
+        ...
 
 
 def _call(
@@ -115,6 +143,7 @@ class CodexAgent:
     effort: str | None = None
     read_only: bool = False
     name: str = "codex"
+    can_fork: bool = True
 
     def _confined(self, cwd: str, resumed: bool = False) -> list[str]:
         return guard.codex_confined(Path(cwd), not self.read_only, resumed)
@@ -136,10 +165,33 @@ class CodexAgent:
             cmd.append("--no-subagents")
         return [*cmd, "-"]
 
+    @staticmethod
+    def _context(limit: Limit) -> list[str]:
+        if limit.context is None:
+            return []
+        return ["-c", f"model_auto_compact_token_limit={limit.context}"]
+
     def start(
         self, prompt: str, cwd: str, allowed: tuple[str, ...], limit: Limit = NO_LIMIT
     ) -> Turn:
-        return self._run(self._exec(cwd), prompt, cwd, limit)
+        cmd = self._exec(cwd)
+        return self._run([*cmd[:-1], *self._context(limit), "-"], prompt, cwd, limit)
+
+    def fork(
+        self,
+        session: str,
+        prompt: str,
+        cwd: str,
+        allowed: tuple[str, ...],
+        limit: Limit = NO_LIMIT,
+    ) -> Turn:
+        """A new session that starts with everything `session` holds, in `cwd` and with this
+        agent's own permissions. The original stays as it was."""
+        return self._run(self._continue("fork", session, cwd, limit), prompt, cwd, limit)
+
+    def _continue(self, how: str, session: str, cwd: str, limit: Limit) -> list[str]:
+        flags = [*self._flags(), *self._confined(cwd, True), *self._context(limit)]
+        return ["codex", "exec", how, *flags, session, "-"]
 
     def resume(
         self,
@@ -149,41 +201,27 @@ class CodexAgent:
         allowed: tuple[str, ...],
         limit: Limit = NO_LIMIT,
     ) -> Turn:
-        cmd = ["codex", "exec", "resume", *self._flags(), *self._confined(cwd, True), session, "-"]
+        cmd = self._continue("resume", session, cwd, limit)
         return self._run(cmd, prompt, cwd, limit, session)
 
     def _run(
         self, cmd: list[str], prompt: str, cwd: str, limit: Limit, session: str | None = None
     ) -> Turn:
-        out, seconds = _call(cmd, prompt, cwd, _codex_progress(limit), self.user_tools)
-        turn = read_codex_turn(out.stdout, seconds)
-        error = turn.error
+        stream = CodexStream(cwd, limit.progress)
+        out, seconds = _call(cmd, prompt, cwd, stream.feed, self.user_tools)
+        usage = stream.usage(seconds)
+        error = stream.error
         if out.returncode and not error:
             error = (out.stderr or out.stdout).strip()[-800:] or f"exit {out.returncode}"
         return Turn(
-            message=turn.message,
-            session=turn.thread_id or session,
-            usage=turn.usage or Usage(seconds=seconds),
+            message=stream.message,
+            session=stream.session or session,
+            usage=usage or Usage(seconds=seconds),
             error=error,
             # Codex counts a thread from its start, forked and resumed turns included.
-            session_usage=turn.usage is not None,
+            session_usage=usage is not None,
+            actions=stream.actions,
         )
-
-
-def _codex_progress(limit: Limit) -> Callable[[str], bool]:
-    """Codex names the command it runs as it starts, and its tokens only at the end."""
-
-    def watch(line: str) -> bool:
-        if limit.progress and '"item.started"' in line:
-            try:
-                item: dict[str, Any] = json.loads(line).get("item") or {}
-            except (ValueError, AttributeError):
-                return True
-            command = " ".join(redact(str(item.get("command") or "")).split())
-            limit.progress(Live(doing=(command or str(item.get("type") or ""))[:LABEL_CHARS]))
-        return True
-
-    return watch
 
 
 @dataclass(frozen=True)
@@ -196,6 +234,8 @@ class ClaudeAgent:
     effort: str | None = None
     read_only: bool = False
     name: str = "claude"
+    # `--fork-session` exists, but whether it finds a session from another directory is not known.
+    can_fork: bool = False
 
     def _open(self) -> tuple[str, ...]:
         """What needs no permission. Glob and Grep follow the Read rules, Write the Edit rules."""
@@ -238,15 +278,26 @@ class ClaudeAgent:
         cmd = [*self._cmd(allowed, limit), "--resume", session]
         return self._run(cmd, prompt, cwd, limit, session)
 
+    def fork(
+        self,
+        session: str,
+        prompt: str,
+        cwd: str,
+        allowed: tuple[str, ...],
+        limit: Limit = NO_LIMIT,
+    ) -> Turn:
+        raise NotImplementedError
+
     @staticmethod
     def _run(
         cmd: list[str], prompt: str, cwd: str, limit: Limit, session: str | None = None
     ) -> Turn:
-        stream = ClaudeStream(cwd, limit.tokens, limit.progress)
+        stream = ClaudeStream(cwd, limit.tokens, limit.progress, limit.context)
         out, seconds = _call(cmd, prompt, cwd, stream.feed)
         usage, whole_session = stream.usage(seconds)
         end = stream.result
-        stopped = stream.stopped or end.get("subtype") == "error_max_budget_usd"
+        spent: LimitName | None = "usd" if end.get("subtype") == "error_max_budget_usd" else None
+        stopped = stream.stopped or spent
         error = None
         if not stopped and (out.returncode or end.get("is_error") or not end):
             error = str(end.get("result") or out.stderr or out.stdout[-800:]).strip()[-800:]
@@ -258,6 +309,7 @@ class ClaudeAgent:
             error=error,
             session_usage=whole_session,
             steps=stream.steps,
+            actions=stream.actions,
             stopped=stopped,
         )
 

@@ -25,6 +25,8 @@ const METHODS: &[&str] = &[
     "projects.remove",
     "route",
     "compile",
+    "tree.preview",
+    "budget.propose",
     "runs.start",
     "runs.list",
     "runs.open",

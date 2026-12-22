@@ -6,6 +6,9 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 ### Added
 
+- A change starts from your files as they are, uncommitted work included, and every run says which code it works on. `--at <branch or commit>` works on another version. Files that look like secrets stay out of the copy and are named (ADR 0032).
+- Budgets proposed per run, with their reasons: from the task and the project at first, then from the runs recorded there. New limits for the cost and the size of the conversation, your own ceilings with `jamnik limits`, and a plain statement of what each agent CLI can hold to (ADR 0034).
+- `jamnik run --from-run <id>` carries out an answer. With Codex the change goes on from the same conversation instead of exploring again. A follow-up can change the mode (`runs reply --mode`), and a first turn that was cut off goes on in its session (ADR 0035).
 - Agent guard (ADR 0031): Codex runs under a permission profile in the operating system's sandbox, which keeps files named like secrets, the rest of your home directory, and the network away from its commands. JAMNIK tests it before the first session and starts nothing when it does not hold. Claude Code gets its own permission rules for the same files. `jamnik doctor` and the app say which of the two applies. `JAMNIK_AGENT_GUARD=off` switches it off.
 - Modes (ADR 0029): JAMNIK reads from a request whether you want an answer, an investigation, a plan, a review, a change, or only the checks, and does no more than that. You can choose another. Questions run in your checkout, change nothing, and end as `answered`; follow up with `jamnik runs reply` or in the app. New: `jamnik ask`, `--mode`, `autopilot`. Protocol 1.7 adds `route` and `runs.reply`.
 - Usage of a run (ADR 0030): new input, input read again from the cache, and output that add up to the total; the largest context; the number of model calls; what made the run large; and JAMNIK's own budget, kept apart from plan limits. Claude Code turns stop at the budget in the middle, and a stopped run can go on.
@@ -58,6 +61,8 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
+- Core protocol 2.0: `tree.preview` and `budget.propose` replace `uncommitted` in `compile` and `budgets` in `initialize`. An app and a Core from different sides of this change say so instead of working together.
+- Remembered facts belong to a repository and are shared by its worktrees.
 - Prompts point at the functions that match a request, with line ranges, instead of the first symbols of each file (ADR 0033). On 20 real pull requests the list names 81% of the files the fix changed, up from 48%, in about half the tokens. Measured without a model.
 - Codex runs without subagents, as Claude Code already did. `--user-tools` brings them back.
 - A change run in which the agent changes nothing ends as `no_change`, without checks, and leaves no worktree. It was `inconclusive`. Its exit code stays 1.

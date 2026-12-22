@@ -11,10 +11,12 @@ jamnik ask "is the discount rounded before or after VAT?"      # one agent turn,
 jamnik ask --mode review "my uncommitted changes"
 jamnik runs reply 4 "and for a 33% discount?"                  # goes on in the same session
 jamnik run --headless "reject discounts over 100%"             # a change: worktree, checks, verdict
+jamnik run --from-run 4                                        # carry out the answer of run 4
+jamnik ask --at main "how did this work before?"               # another branch or commit
 jamnik run --headless "run the tests"                          # the checks only, no model
 ```
 
-| Mode | Gives | Budget |
+| Mode | Gives | Starting budget |
 | --- | --- | --- |
 | `ask` | An answer | 600k tokens |
 | `investigate` | How or why, with evidence from the code | 1.5M |
@@ -24,9 +26,21 @@ jamnik run --headless "run the tests"                          # the checks only
 | `verify` | The result of the project's checks on your files | No model |
 | `autopilot` | As `implement`, with a model review and up to four fix rounds | 4M |
 
-`compile`, `run`, and `ask` print the mode and the reason, and take `--mode` to choose another. The first four read your checkout as it is, uncommitted files included, and change nothing: no worktree, no branch, no checks. A change starts from the last commit, and `run` warns when uncommitted files are left out.
+`compile`, `run`, and `ask` print the mode and the reason, and take `--mode` to choose another. The first four read your checkout as it is, uncommitted files included, and change nothing: no worktree, no branch, no checks. A change starts from a copy of your files as they are now, uncommitted ones included, so your checkout stays untouched. With `--at <branch or commit>` a run works on that version instead. JAMNIK prints which code a run works on before it starts, and names the files it leaves out: those that look like secrets, and new files over 5 MB ([ADR 0032](adr/0032-which-code-a-run-works-on.md)).
 
-The budget is JAMNIK's own stop for one run, in tokens processed, set with `--max-tokens`. It is not a limit of your plan. Claude Code turns stop at it in the middle; Codex reports tokens at the end of a turn, so one turn can go past it. `jamnik runs reply <id>` without text lets a stopped run go on.
+`jamnik runs reply <id> --mode plan "…"` asks the same session for something else. An answer never turns into a change by itself: `jamnik run --from-run <id>` starts one, in a worktree of its own. With Codex it goes on from the conversation, so the agent does not explore again; `--no-carry`, another agent, or a conversation above about 100k tokens gives it the text of the answer instead ([ADR 0035](adr/0035-one-conversation-from-question-to-change.md)).
+
+### Limits
+
+A run has up to three limits, all JAMNIK's own. None is a limit of your plan ([ADR 0034](adr/0034-budgets-from-the-task-and-the-record.md)).
+
+| Limit | Option | Claude Code | Codex |
+| --- | --- | --- | --- |
+| Tokens processed | `--max-tokens` | Stops inside a turn | Stops between turns; one turn can go past it |
+| Cost | `--max-usd` | Stops itself, by its own estimate | Reports no cost, so the run does not start |
+| Size of the conversation | `--max-context` | Stops inside a turn | Summarizes its conversation and goes on |
+
+Every run has a token limit. JAMNIK proposes it from the mode, the size of the project, the risk, the number of requirements, and the effort, and from the record after five runs of the same kind, and prints the reasons. `jamnik limits --max-tokens 800000` sets your own ceiling for every run (`--project` for this repository only, `--unset` to remove it). `jamnik runs reply <id>` without text lets a stopped run go on; add `--max-tokens` or `--max-context` to allow a different amount.
 
 Tokens processed count every token each model call read or wrote. A call reads the whole conversation again, so the total is many times the size of the conversation. After a run JAMNIK prints the parts, the largest context, and, above 100k tokens, what made it large. [TOKEN-AUDIT.md](TOKEN-AUDIT.md) walks through one real case.
 

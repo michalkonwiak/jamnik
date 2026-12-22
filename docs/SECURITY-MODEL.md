@@ -202,6 +202,12 @@ What remains readable at every level:
 - a secret in a file with an ordinary name, or in the git history;
 - `/private/tmp` on macOS, which Codex's own minimal set includes.
 
+A session that may edit can also write to the temporary directory (`$TMPDIR`) and to package caches. A checkout kept inside the temporary directory is therefore not protected from it.
+
+### The copy a change starts from
+
+A change gets your uncommitted files through a commit on the run's own branch (ADR 0032). Files with secret-looking names are left out of that commit, so they reach neither the worktree nor git's object store. `--at` checks out another commit: its agent configuration must match what you trusted, compared before anything runs, and names that start with `-` are refused before git sees them.
+
 JAMNIK compares the uncommitted files before and after a read-only turn and names any that changed. That is a notice, not a barrier.
 
 How this was checked: the Codex column with Codex CLI 0.179.0 on macOS and a scripted server in place of the model (`tests/test_codex_contract.py`; the test is skipped where Codex is not installed, CI included). The Claude Code column rests on the provider's documentation.

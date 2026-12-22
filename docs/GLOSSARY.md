@@ -10,6 +10,14 @@ Each term has one meaning in code and docs.
 
 **Read-only run.** A run in ask, investigate, plan, or review. The agent reads the checkout and changes nothing, and its reply is the result.
 
+**Tree.** The version of the code a run works on: your checkout as it is (live), a copy with your uncommitted files (snapshot), or another commit (ADR 0032).
+
+**Budget.** The tokens a run may process before JAMNIK stops it. JAMNIK's own figure, proposed with its reasons or chosen by the user (ADR 0034). Not a limit of a plan.
+
+**Conversation.** What an agent session holds. Every model call reads all of it again. Its size is a different figure from the tokens processed.
+
+**Basis.** The answered run a change builds on. The change goes on from its conversation or gets its text (ADR 0035).
+
 **Compile.** Turning a request into a `TaskSpec`. A compile is offline (no model) or model-backed.
 
 **TaskSpec.** The typed intermediate representation of one request. Defined in `ir.py`.

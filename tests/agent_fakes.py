@@ -51,7 +51,7 @@ if step.get("hang"):
     time.sleep(step["hang"])
 name = Path(sys.argv[0]).name
 tokens = step.get("tokens", 100)
-if name == "codex" and args[:2] == ["exec", "resume"]:  # like the real one: the whole session
+if name == "codex" and args[1] in ("resume", "fork"):  # like the real one: the whole session
     tokens = sum(s.get("tokens", 100) for s in steps[: len(calls) + 1])
 if name == "claude":
     print(json.dumps({{"result": step.get("message", "done"), "session_id": "sess-1",

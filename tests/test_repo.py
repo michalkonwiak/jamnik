@@ -277,5 +277,5 @@ def test_changed_paths_keep_leading_dots_spaces_and_renames(shop_git: Path) -> N
     subprocess.run(["git", "mv", "pyproject.toml", "project.toml"], cwd=shop_git, check=True)
     (shop_git / ".env").write_text("TOKEN=x")
     repo = scan(shop_git)
-    assert repo.changed() == [".env", "AGENTS.md", "my notes.txt", "project.toml"]
-    assert repo.dirty() == ["AGENTS.md", "my notes.txt", "project.toml"]
+    assert repo.changed() == [".env", "AGENTS.md", "my notes.txt", "project.toml", "pyproject.toml"]
+    assert repo.dirty() == ["AGENTS.md", "my notes.txt", "project.toml", "pyproject.toml"]

@@ -38,6 +38,7 @@ That is the path of a change. `intent.route` settles before the compile what the
 
 ```
 question, investigation, plan, review ──► Agent.start (read-only, in the checkout) ──► answered ──► reply: Agent.resume
+that answer, carried out ──► loop.start(basis) ──► Agent.fork (same conversation, own worktree) ──► verify ...
 "run the tests" ──► verify (in the checkout, no agent)
 ```
 

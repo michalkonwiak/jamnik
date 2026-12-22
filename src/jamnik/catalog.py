@@ -14,7 +14,7 @@ from typing import Any, cast
 
 from pydantic import Field
 
-from jamnik import capabilities
+from jamnik import capabilities, guard
 from jamnik.config import PROVIDERS, ProviderName
 from jamnik.failures import login_command
 from jamnik.ir import Model
@@ -48,6 +48,7 @@ class Provider(Model):
     sign_in: str | None = Field(description="The sign-in method, as the CLI names it")
     login_command: str
     missing: list[str] = Field(description="Options JAMNIK passes that this version lacks")
+    reach: guard.Reach = Field(description="What an agent of this provider can read here")
     models: list[ModelInfo]
     efforts: list[Effort] = Field(description="For a model that is not in the list")
     source: str = Field(description="Where the model list comes from")
@@ -148,6 +149,7 @@ def _describe(name: ProviderName) -> Provider:
         sign_in=cap.sign_in,
         login_command=login_command(name),
         missing=cap.missing,
+        reach=guard.reach(name),
         models=models,
         efforts=efforts,
         source=source,

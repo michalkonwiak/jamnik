@@ -20,7 +20,6 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-import tempfile
 import time
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
@@ -29,9 +28,10 @@ from pathlib import Path
 
 from pydantic import Field
 
-from jamnik import policy, store, trust
-from jamnik.agents import Agent, Limit, Turn, command_prefixes
-from jamnik.backends import Backend, BackendError, Live, Step, Usage
+from jamnik import guard, policy, store, tree, trust
+from jamnik.agents import AGENTS, Agent, Limit, Turn, command_prefixes
+from jamnik.backends import Backend, BackendError, LimitName, Live, Source, Step, Usage
+from jamnik.budget import START
 from jamnik.compiler import EDITING, strict_schema
 from jamnik.config import Choice
 from jamnik.intent import READ_ONLY
@@ -39,12 +39,19 @@ from jamnik.ir import Assumption, Kind, Mode, Model, Risk, TaskSpec
 from jamnik.render import Target, render
 from jamnik.repo import SECRET, SKIP_DIRS, Repo, git_argv, scan
 from jamnik.trace import Tracer
+from jamnik.tree import Tree, TreeKind, git
 from jamnik.verify import Bundle, Verdict, VerifyLevel, failing_at, verify
 
 TARGETS = {"codex": Target.CODEX, "claude": Target.CLAUDE}
 DIFF_CHARS = 20_000
 MESSAGE_CHARS = 60_000
 STEPS_KEPT = 300
+ACTIONS_KEPT = 1_000
+STOPPED: dict[LimitName, str] = {
+    "tokens": "the run's own budget stopped the agent before it finished",
+    "usd": "the run's own cost limit stopped the agent before it finished",
+    "context": "the conversation reached the size limit set for this run",
+}
 PROGRESS_EVERY_S = 1.0
 
 
@@ -69,24 +76,14 @@ class Status(StrEnum):
     FAILED = "failed"
 
 
-# JAMNIK's own stop, in tokens the model calls of a run process, cached ones included. It is a
-# guard against a runaway session, set by judgment from the few runs recorded so far, and has
-# nothing to do with the limits of the user's plan.
-TOKEN_BUDGET = {
-    Mode.ASK: 600_000,
-    Mode.PLAN: 1_000_000,
-    Mode.INVESTIGATE: 1_500_000,
-    Mode.REVIEW: 1_500_000,
-    Mode.IMPLEMENT: 2_000_000,
-    Mode.VERIFY: 1,  # calls no model
-    Mode.AUTOPILOT: 4_000_000,
-}
-
-
 class Limits(Model):
     max_rounds: int = 2
     max_tokens: int = 2_000_000
     max_usd: float | None = None
+    max_context: int | None = None
+    basis: list[str] = Field(
+        default_factory=list[str], description="Where the token budget comes from"
+    )
     # How much evidence verification gathers; None picks it from the spec's risk (`level_for`).
     level: VerifyLevel | None = None
 
@@ -114,6 +111,20 @@ class Exchange(Model):
     answer: str | None = None
 
 
+class BuiltOn(Model):
+    """The answer a change builds on."""
+
+    run_id: int
+    question: str
+    answer: str
+    session: str | None = Field(
+        description="The conversation the change goes on from; null: it gets the answer's text"
+    )
+    changed: list[str] = Field(
+        default_factory=list[str], description="Files that are not as they were for that answer"
+    )
+
+
 class RunState(Model):
     id: int
     repo: str
@@ -123,17 +134,27 @@ class RunState(Model):
     model: str | None
     effort: str | None = None
     models: list[str] = Field(default_factory=list[str])
+    protection: guard.Protection | None = Field(
+        default=None, description="What kept the agent away from secrets; null: not recorded"
+    )
     # Who does the deep level's review. None: the agent's own provider and model.
     reviewer: Choice | None = None
     user_tools: bool = False
     mode: Mode = Mode.IMPLEMENT
-    # Where the agent works. Without a branch it is the user's own checkout, which JAMNIK then
-    # never stages, commits, resets, or removes.
+    tree: Tree | None = Field(default=None, description="The code it works on; null: not recorded")
+    # When the user's uncommitted files were last written, as the agent read them in place.
+    stamps: dict[str, tuple[int, int]] = Field(default_factory=dict[str, tuple[int, int]])
+    basis: BuiltOn | None = None
+    # Where the agent works: a worktree JAMNIK made, or the user's own checkout, which JAMNIK
+    # never stages, commits, resets, or removes. Only a run that may edit has a branch.
     worktree: str
     branch: str
     base: str
     limits: Limits
     phase: Phase = Phase.EXECUTE
+    stopped_by: LimitName | None = Field(
+        default=None, description="Which of the run's limits stopped it"
+    )
     status: Status = Status.RUNNING
     session: str | None = None
     # The CLI's last report that covered the whole session, to tell a resumed turn's share.
@@ -159,6 +180,9 @@ class RunState(Model):
     # Each model call the CLI showed, oldest first, and the turn in progress.
     steps: list[Step] = Field(default_factory=list[Step])
     live: Live | None = None
+    actions: list[Source] = Field(
+        default_factory=list[Source], description="What the agent did, oldest first"
+    )
     note: str | None = None
     evidence_ids: list[int] = Field(default_factory=list[int])
     preexisting: list[str] = Field(default_factory=list[str])
@@ -171,6 +195,11 @@ class RunState(Model):
         return bool(self.branch)
 
     @property
+    def owned(self) -> bool:
+        """Whether the worktree is JAMNIK's to remove."""
+        return self.worktree != self.repo
+
+    @property
     def budget_spent(self) -> int:
         return self.tokens - self.budgeted_tokens
 
@@ -181,6 +210,8 @@ def limits_for(
     max_tokens: int | None = None,
     max_usd: float | None = None,
     level: VerifyLevel | None = None,
+    max_context: int | None = None,
+    basis: Sequence[str] = (),
 ) -> Limits:
     """What the user set, and for the rest what the mode calls for. Autopilot buys more proof:
     the deep level, with its model review, and more rounds to fix what the checks refute."""
@@ -188,8 +219,10 @@ def limits_for(
     rounds = max_rounds if max_rounds is not None else (4 if autopilot else 2)
     return Limits(
         max_rounds=rounds,
-        max_tokens=max_tokens or TOKEN_BUDGET[mode],
+        max_tokens=max_tokens or START[mode],
         max_usd=max_usd,
+        max_context=max_context,
+        basis=list(basis),
         level=level or (VerifyLevel.DEEP if autopilot else None),
     )
 
@@ -219,11 +252,6 @@ def review_prompt(spec: TaskSpec, diff: str, origin: Path) -> str:
         parts.append("<rules>\n" + "\n\n".join(rules) + "\n</rules>")
     parts.append(f"<diff>\n{diff}\n</diff>")
     return "\n\n".join(parts)
-
-
-def git(cwd: str | Path, *args: str) -> str:
-    out = subprocess.run(git_argv(*args), cwd=cwd, capture_output=True, text=True, check=True)
-    return out.stdout.strip()
 
 
 def worktree_root() -> Path:
@@ -285,22 +313,35 @@ def start(
     user_tools: bool = False,
     effort: str | None = None,
     reviewer: Choice | None = None,
+    ref: str | None = None,
+    basis: RunState | None = None,
+    carry: bool = True,
 ) -> RunState:
-    """Reserve a run and checkpoint it. A run that may edit gets a worktree on a new branch from
-    HEAD; any other works in the checkout as it is, uncommitted changes included, because those
-    are what the user is asking about."""
+    """Reserve a run and checkpoint it. A run that may edit gets a worktree on a new branch, with
+    a copy of the user's uncommitted work; any other works in the checkout as it is. With `ref`
+    both get a worktree of that branch or commit instead (ADR 0032).
+
+    `basis` is an earlier answer this change carries out. With `carry` its conversation goes on,
+    where the agent can do that and it is not too long; otherwise the change gets its text."""
     isolated = spec.mode in EDITING
     if isolated and not repo.is_git:
         raise ValueError("a headless run needs a git repository with at least one commit")
     trust.require(repo.root)
+    works_on = tree.preview(repo, ref, isolated)
+    base = tree.held_by(repo, works_on) if isolated or ref is not None else ""
+    built = _basis(basis, agent_name, user_tools, carry) if basis else None
+    if basis and built:
+        built = built.model_copy(update={"changed": _moved(basis, repo, works_on)})
     run_id = store.new_run(repo.root)
-    branch, base, path = "", "", repo.root
-    if isolated:
+    branch, path = "", repo.root
+    if base:
         try:
-            base = git(repo.root, "rev-parse", "HEAD")
-            branch, path = _free(repo, run_id)
+            free, path = _free(repo, run_id)
+            branch = free if isolated else ""
             path.parent.mkdir(parents=True, exist_ok=True)
-            git(repo.root, "worktree", "add", "-q", "-b", branch, str(path), base)
+            on = ("-b", branch) if branch else ("--detach",)
+            git(repo.root, "worktree", "add", "-q", *on, str(path), base)
+            _refuse_untrusted(repo, path, branch)
         except BaseException:
             store.forget_run(run_id)
             raise
@@ -314,6 +355,11 @@ def start(
         effort=effort,
         reviewer=reviewer,
         user_tools=user_tools,
+        protection=guard.protection(agent_name, user_tools) if agent_name else None,
+        tree=works_on,
+        stamps=_stamps(repo) if works_on.kind is TreeKind.LIVE else {},
+        basis=built,
+        session_usage=basis.session_usage if basis and built and built.session else None,
         worktree=str(path),
         branch=branch,
         base=base,
@@ -323,6 +369,69 @@ def start(
     )
     save(state)
     return state
+
+
+def _refuse_untrusted(repo: Repo, path: Path, branch: str) -> None:
+    """Another commit can carry agent configuration the user never trusted."""
+    try:
+        trust.require(path)
+    except trust.Untrusted:
+        git(repo.root, "worktree", "remove", "--force", str(path))
+        if branch:
+            git(repo.root, "branch", "-D", branch)
+        raise
+
+
+# A conversation is read again by every later model call. Past this estimate its answer alone is
+# the better start. Judgment, not a measurement.
+CARRY_TOKENS = 100_000
+CHARS_PER_TOKEN = 4
+# What an agent CLI's own instructions and tools take before it reads anything, about.
+AGENT_START = 15_000
+
+
+def conversation(state: RunState) -> int:
+    """About how many tokens the run's conversation holds: as reported, else by its size."""
+    if state.steps:
+        return state.steps[-1].context
+    said = sum(len(x.answer or "") + len(x.question) for x in state.exchanges)
+    return AGENT_START + (sum(a.chars for a in state.actions) + said) // CHARS_PER_TOKEN
+
+
+def _basis(earlier: RunState, agent_name: str, user_tools: bool, carry: bool) -> BuiltOn:
+    last = next((x for x in reversed(earlier.exchanges) if x.answer), None)
+    if last is None:
+        raise ValueError(f"run #{earlier.id} has no answer to build on")
+    goes_on = (
+        carry
+        and earlier.agent == agent_name
+        and AGENTS[agent_name].can_fork
+        and earlier.user_tools == user_tools
+        and conversation(earlier) <= CARRY_TOKENS
+    )
+    return BuiltOn(
+        run_id=earlier.id,
+        question=last.question,
+        answer=last.answer or "",
+        session=earlier.session if goes_on else None,
+    )
+
+
+def _moved(earlier: RunState, repo: Repo, now: Tree) -> list[str]:
+    """What differs between the code an answer is about and the code its change starts from."""
+    then = earlier.tree
+    if then is None or not then.commit or not now.commit:
+        return []
+    paths: set[str] = set()
+    if then.commit != now.commit:
+        paths |= set(
+            git(repo.root, "diff", "--name-only", "--no-renames", then.commit, now.commit)
+            .strip()
+            .splitlines()
+        )
+    return sorted(
+        paths | _differing(earlier.stamps, {} if now.kind is TreeKind.COMMIT else _stamps(repo))
+    )
 
 
 def _free(repo: Repo, run_id: int) -> tuple[str, Path]:
@@ -343,9 +452,15 @@ class ReplyRefused(Exception):
 CONTINUE = "Continue where you stopped."
 
 
-def reply(state: RunState, text: str | None = None) -> RunState:
+def reply(
+    state: RunState,
+    text: str | None = None,
+    mode: Mode | None = None,
+    limits: Limits | None = None,
+) -> RunState:
     """Set a run up for another turn in the same session: a follow-up to an answer, or more room
-    for a run its budget stopped. Either gets the run's whole budget again.
+    for a run its budget stopped. Either gets the run's whole budget again, or `limits`. A
+    follow-up may ask in another read-only `mode`; a change always starts a run of its own.
     The caller then drives it."""
     if state.closed:
         raise ReplyRefused(f"run #{state.id} was {state.closed}")
@@ -355,24 +470,40 @@ def reply(state: RunState, text: str | None = None) -> RunState:
         raise ReplyRefused("only an answer or a run stopped by its budget can continue")
     if not state.session or state.mode is Mode.VERIFY:
         raise ReplyRefused(f"run #{state.id} has no agent session to continue")
+    if mode is not None and (state.isolated or mode not in READ_ONLY):
+        raise ReplyRefused("a follow-up can only ask, investigate, plan, or review")
+    held = (limits or state.limits).max_context
+    if state.stopped_by == "context" and held and held <= (state.limits.max_context or 0):
+        raise ReplyRefused("the conversation is at its limit; allow a larger one to go on")
     update: dict[str, object] = {
         "status": Status.RUNNING,
         "note": None,
+        "stopped_by": None,
+        "limits": limits or state.limits,
         "budgeted_tokens": state.tokens,
         "budgeted_usd": state.cost_usd,
     }
     if not state.isolated:
         asked = text or CONTINUE
+        changed = mode is not None and mode is not state.mode
         update |= {
+            "mode": mode or state.mode,
             "phase": Phase.EXECUTE,
-            "reply": asked,
+            "reply": _in_mode(mode, asked) if mode and changed else asked,
             "exchanges": [*state.exchanges, Exchange(question=asked)],
         }
+        if not state.owned:  # the user may have worked on it since the last answer
+            repo = scan(Path(state.repo))
+            update |= {"tree": tree.preview(repo, None, edits=False), "stamps": _stamps(repo)}
     elif state.phase is Phase.EXECUTE:  # stopped mid-way; a fix turn has its feedback waiting
         update["reply"] = text or CONTINUE
     continued = state.model_copy(update=update)
     save(continued)
     return continued
+
+
+def _in_mode(mode: Mode, text: str) -> str:
+    return "\n".join([text, "", "For this reply:", *(f"- {x}" for x in policy.contract(mode))])
 
 
 def save(state: RunState) -> None:
@@ -429,6 +560,8 @@ def _prompt(state: RunState, spec: TaskSpec) -> str:
     resume, a fix turn starts fresh and needs both."""
     if state.reply:
         return state.reply
+    if state.phase is Phase.EXECUTE and state.session:
+        return CONTINUE  # the first turn was cut off; its session has the task
     if state.mode in READ_ONLY:
         return render(spec, TARGETS[state.agent])
     unattended = policy.workflow(spec.kind, spec.risk, unattended=True)
@@ -441,10 +574,38 @@ def _prompt(state: RunState, spec: TaskSpec) -> str:
         TARGETS[state.agent],
     )
     if state.phase is Phase.EXECUTE:
-        return task
+        return f"{task}\n\n{_built_on(state.basis)}" if state.basis else task
     if state.session:
         return state.feedback or ""
     return f"{task}\n\n{state.feedback or ''}"
+
+
+BASIS_CHARS = 16_000
+
+
+def _built_on(basis: BuiltOn) -> str:
+    since = ""
+    if basis.changed:
+        named = ", ".join(basis.changed[:20]) + (" and more" if len(basis.changed) > 20 else "")
+        since = f"\n\nThese files changed since that answer; read them again: {named}"
+    return _basis_text(basis) + since
+
+
+def _basis_text(basis: BuiltOn) -> str:
+    if basis.session:
+        return (
+            "This change carries out your last answer in this conversation. Rely on what you "
+            "already read instead of exploring again. The working directory is now a separate copy "
+            "of the project, in which you can edit; use paths relative to it."
+        )
+    answer = basis.answer
+    if len(answer) > BASIS_CHARS:
+        answer = answer[:BASIS_CHARS] + "\n[cut]"
+    return (
+        "This change carries out an earlier analysis. Start from the places it names and check "
+        "them against the code; do not repeat the exploration.\n\n"
+        f"<analysis>\nAsked: {basis.question}\n\n{answer}\n</analysis>"
+    )
 
 
 def _decide(spec: TaskSpec) -> tuple[Assumption, ...]:
@@ -478,9 +639,11 @@ def _progress(state: RunState) -> Callable[[Live], None]:
 
     def tell(live: Live) -> None:
         nonlocal last
-        if (now := time.monotonic()) - last >= PROGRESS_EVERY_S:
+        new_session = live.session and live.session != state.session
+        if (now := time.monotonic()) - last >= PROGRESS_EVERY_S or (new_session and not last):
             last = now
-            save(state.model_copy(update={"live": live}))
+            # With the session on record, a turn that is cut off goes on where it was.
+            save(state.model_copy(update={"live": live, "session": live.session or state.session}))
 
     return tell
 
@@ -490,6 +653,7 @@ def _limit(state: RunState) -> Limit:
     return Limit(
         tokens=cap.max_tokens - state.budget_spent,
         usd=None if cap.max_usd is None else cap.max_usd - state.cost_usd + state.budgeted_usd,
+        context=cap.max_context,
         progress=_progress(state),
     )
 
@@ -497,7 +661,7 @@ def _limit(state: RunState) -> Limit:
 def _agent_turn(state: RunState, agent: Agent, prompt: str, spec: TaskSpec) -> RunState:
     if _over_budget(state):
         return state.model_copy(
-            update={"status": Status.OVER_BUDGET, "note": "token or cost cap reached"}
+            update={"status": Status.OVER_BUDGET, "note": STOPPED["tokens"], "stopped_by": "tokens"}
         )
     repo = scan(Path(state.worktree))
     # A question needs no command of the repository run; looking into one may.
@@ -507,13 +671,15 @@ def _agent_turn(state: RunState, agent: Agent, prompt: str, spec: TaskSpec) -> R
     )
     before = {} if state.isolated else _stamps(repo)
     turn: Turn
-    resumed = bool(state.session) and (state.phase is Phase.FIX or state.reply is not None)
-    if state.session and resumed:
+    forked = state.basis.session if state.basis else None
+    if state.session:
         turn = agent.resume(state.session, prompt, state.worktree, allowed, _limit(state))
+    elif forked:
+        turn = agent.fork(forked, prompt, state.worktree, allowed, _limit(state))
     else:
         turn = agent.start(prompt, state.worktree, allowed, _limit(state))
     usage = turn.usage
-    if turn.session_usage and state.session_usage and resumed:
+    if turn.session_usage and state.session_usage:
         usage = usage.since(state.session_usage)
     fixing = state.phase is Phase.FIX
     store.record_call(
@@ -536,6 +702,7 @@ def _agent_turn(state: RunState, agent: Agent, prompt: str, spec: TaskSpec) -> R
         "cost_usd": state.cost_usd + (usage.cost_usd or 0.0),
         "agent_seconds": state.agent_seconds + usage.seconds,
         "steps": [*state.steps, *turn.steps][-STEPS_KEPT:],
+        "actions": [*state.actions, *turn.actions][-ACTIONS_KEPT:],
         "live": None,
         "message": message,
     }
@@ -547,13 +714,17 @@ def _agent_turn(state: RunState, agent: Agent, prompt: str, spec: TaskSpec) -> R
         return state.model_copy(update=update)
     if turn.stopped:
         # The phase stays, so that `reply` can go on from here.
-        note = "the run's own budget stopped the agent before it finished"
-        update |= {"status": Status.OVER_BUDGET, "note": note, "reply": None}
+        update |= {
+            "status": Status.OVER_BUDGET,
+            "note": STOPPED[turn.stopped],
+            "stopped_by": turn.stopped,
+            "reply": None,
+        }
         return state.model_copy(update=update)
     update |= {"rounds": state.rounds + fixing, "phase": Phase.VERIFY, "reply": None}
     done = state.model_copy(update=update)
     if not state.isolated:
-        return _answered(done, _touched(before, repo))
+        return _answered(done, sorted(_differing(before, _stamps(repo))))
     return _unchanged(done) if not fixing and not _changes(done) else done
 
 
@@ -570,9 +741,8 @@ def _stamps(repo: Repo) -> dict[str, tuple[int, int]]:
     return out
 
 
-def _touched(before: dict[str, tuple[int, int]], repo: Repo) -> list[str]:
-    after = _stamps(repo)
-    return sorted(p for p in before.keys() | after.keys() if before.get(p) != after.get(p))
+def _differing(before: dict[str, tuple[int, int]], after: dict[str, tuple[int, int]]) -> set[str]:
+    return {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
 
 
 def _answered(state: RunState, touched: list[str]) -> RunState:
@@ -820,23 +990,7 @@ def peek(state: RunState, limit: int = 400_000) -> tuple[str, bool]:
 def snapshot(state: RunState) -> str:
     """The git tree of what the run would commit, computed in a throwaway index so the real one
     is untouched. Equal snapshots mean equal content, whatever HEAD is."""
-    with tempfile.TemporaryDirectory(prefix="jamnik-index-") as tmp:
-        env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
-
-        def run(*args: str) -> str:
-            return subprocess.run(
-                git_argv(*args),
-                cwd=state.worktree,
-                env=env,
-                capture_output=True,
-                text=True,
-                check=True,
-            ).stdout.strip()
-
-        run("read-tree", "HEAD")
-        if paths := scan(Path(state.worktree)).dirty():
-            run("add", "-A", "--", *paths)
-        return run("write-tree")
+    return tree.write(state.worktree, scan(Path(state.worktree)).dirty())
 
 
 def unverified(state: RunState) -> bool:
@@ -946,14 +1100,14 @@ def drop(state: RunState) -> RunState:
 
 
 def _close(state: RunState, how: Closed) -> RunState:
-    if not state.isolated:  # its "worktree" is the user's checkout
+    if not state.owned:  # its "worktree" is the user's checkout
         closed = state.model_copy(update={"closed": how})
         save(closed)
         return closed
     if Path(state.worktree).exists():
         git(state.repo, "worktree", "remove", "--force", state.worktree)
     git(state.repo, "worktree", "prune")
-    if git(state.repo, "branch", "--list", state.branch):
+    if state.branch and git(state.repo, "branch", "--list", state.branch):
         git(state.repo, "branch", "-D", state.branch)
     closed = state.model_copy(update={"closed": how})
     save(closed)

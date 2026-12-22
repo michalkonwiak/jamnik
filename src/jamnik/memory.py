@@ -19,7 +19,7 @@ import re
 import time
 from enum import StrEnum
 
-from jamnik import refs, store
+from jamnik import refs, store, trust
 from jamnik.ir import Fact, Model
 from jamnik.repo import Repo, query_terms
 
@@ -82,8 +82,13 @@ def _refs(repo: Repo, claim: str, scope: str) -> list[str]:
     return [r for r in refs.mentioned(claim) if refs.exists(repo, r)]
 
 
+def _home(repo: Repo) -> str:
+    """Facts belong to the project, whichever checkout of it is read."""
+    return str(trust.origin(repo.root))
+
+
 def _scope(repo: Repo, user: bool) -> str:
-    return USER if user else str(repo.root)
+    return USER if user else _home(repo)
 
 
 def _get(memory_id: int, scopes: tuple[str, ...]) -> Memory:
@@ -201,7 +206,7 @@ def propose(repo: Repo, question: str, answer: str) -> Memory | None:
         claim = _check(f"{question.rstrip('?')}? {answer}")
     except MemoryRefused:
         return None
-    scope = str(repo.root)
+    scope = _home(repo)
     with store.connect() as conn:
         r = conn.execute(
             f"SELECT {_COLUMNS} FROM memory WHERE scope = ? AND claim = ? AND status != ?",
@@ -229,7 +234,7 @@ def propose(repo: Repo, question: str, answer: str) -> Memory | None:
 
 
 def _set(repo: Repo, memory_id: int, status: MemoryStatus) -> Memory:
-    before = _get(memory_id, (str(repo.root), USER))
+    before = _get(memory_id, (_home(repo), USER))
     if before.status is status:
         return before
     return _write(status.value, before, before.model_copy(update={"status": status}))
@@ -250,7 +255,7 @@ def forget(repo: Repo, memory_id: int) -> Memory:
 def repin(repo: Repo, memory_id: int) -> Memory:
     """The user says a stale fact still holds: pin it to its file and to the references the
     repository has as it is now."""
-    before = _get(memory_id, (str(repo.root), USER))
+    before = _get(memory_id, (_home(repo), USER))
     after = before.model_copy(
         update={
             "pin": _pin(repo, before.source),
@@ -265,12 +270,12 @@ def revert(repo: Repo, event_id: int) -> Memory:
     with store.connect() as conn:
         r = conn.execute(
             "SELECT before, after FROM memory_events WHERE id = ? AND scope IN (?, ?)",
-            (event_id, str(repo.root), USER),
+            (event_id, _home(repo), USER),
         ).fetchone()
     if r is None:
         raise MemoryRefused(f"no memory event #{event_id} for this repository")
     after = Memory.model_validate_json(r[1])
-    current = _get(after.id, (str(repo.root), USER))
+    current = _get(after.id, (_home(repo), USER))
     target = (
         Memory.model_validate_json(r[0])
         if r[0]
@@ -283,7 +288,7 @@ def listing(repo: Repo, include_inactive: bool = False) -> list[Memory]:
     with store.connect() as conn:
         rows = conn.execute(
             f"SELECT {_COLUMNS} FROM memory WHERE scope IN (?, ?) ORDER BY id",
-            (str(repo.root), USER),
+            (_home(repo), USER),
         ).fetchall()
     out = [_backfill(repo, _row(r)) for r in rows]
     if include_inactive:
@@ -296,7 +301,7 @@ def events(repo: Repo, limit: int = 20) -> list[Event]:
         rows = conn.execute(
             "SELECT id, at, memory_id, action, before, after FROM memory_events"
             " WHERE scope IN (?, ?) ORDER BY id DESC LIMIT ?",
-            (str(repo.root), USER, limit),
+            (_home(repo), USER, limit),
         ).fetchall()
     return [
         Event(

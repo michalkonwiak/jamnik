@@ -17,7 +17,7 @@ from pathlib import Path
 from pydantic import Field
 
 from jamnik.ir import Model
-from jamnik.repo import Repo, git_argv
+from jamnik.repo import Repo, git_argv, scan
 
 # A file git does not know yet, above this size, is data or a build product more often than work.
 UNTRACKED_LIMIT = 5_000_000
@@ -97,41 +97,48 @@ def _size(path: Path) -> int:
         return 0
 
 
-def current(repo: Repo) -> Tree:
-    """The checkout as it is."""
-    if not repo.is_git:
-        return Tree(kind=TreeKind.LIVE, commit=None)
-    try:
-        commit = resolve(repo.root, "HEAD")
-    except NoSuchCommit:  # before the first commit
-        commit = None
-    return Tree(kind=TreeKind.LIVE, commit=commit, changed=repo.changed())
-
-
-def copied(repo: Repo, ref: str | None) -> tuple[Tree, str]:
-    """What a worktree should start from, and the commit that holds it: `ref`, or without one the
-    checkout as it is, uncommitted work included."""
+def preview(repo: Repo, ref: str | None, edits: bool) -> Tree:
+    """The code a run started now would work on. Writes nothing."""
     if ref is not None:
-        commit = resolve(repo.root, ref)
-        return Tree(kind=TreeKind.COMMIT, commit=commit, ref=ref), commit
-    head = resolve(repo.root, "HEAD")
+        return Tree(kind=TreeKind.COMMIT, commit=resolve(repo.root, ref), ref=ref)
+    commit = None
+    if repo.is_git:
+        try:
+            commit = resolve(repo.root, "HEAD")
+        except NoSuchCommit:  # before the first commit
+            if edits:
+                raise
+    if not edits:
+        return Tree(kind=TreeKind.LIVE, commit=commit, changed=repo.changed())
     kept, left_out = uncommitted(repo)
-    if not kept:
-        return Tree(kind=TreeKind.COMMIT, commit=head, left_out=left_out), head
+    kind = TreeKind.SNAPSHOT if kept else TreeKind.COMMIT
+    return Tree(kind=kind, commit=commit, changed=kept, left_out=left_out)
+
+
+def held_by(repo: Repo, works_on: Tree) -> str:
+    """The commit a worktree with this code starts from. For uncommitted work that is a new
+    object no branch points to."""
+    assert works_on.commit
+    if works_on.kind is not TreeKind.SNAPSHOT:
+        return works_on.commit
     # The author is JAMNIK on purpose: this commit is a technical copy, not the user's.
     who = ("-c", "user.name=JAMNIK", "-c", "user.email=jamnik@localhost", "-c", "commit.gpgSign=no")
     message = "Uncommitted work, copied by JAMNIK for a run"
-    copy = git(repo.root, *who, "commit-tree", write(repo.root, kept), "-p", head, "-m", message)
-    return Tree(kind=TreeKind.SNAPSHOT, commit=head, changed=kept, left_out=left_out), copy
+    content = write(repo.root, works_on.changed)
+    return git(repo.root, *who, "commit-tree", content, "-p", works_on.commit, "-m", message)
 
 
 @contextmanager
-def checked_out(root: Path, commit: str) -> Generator[Path]:
-    """A temporary checkout of a commit, to read it."""
+def read(repo: Repo, ref: str | None) -> Generator[Repo]:
+    """The repository to compile against: the checkout, or a temporary one of `ref`."""
+    if ref is None:
+        yield repo
+        return
+    commit = resolve(repo.root, ref)
     with tempfile.TemporaryDirectory(prefix="jamnik-tree-") as tmp:
-        path = Path(tmp).resolve() / root.name
-        git(root, "worktree", "add", "-q", "--detach", str(path), commit)
+        path = Path(tmp).resolve() / repo.root.name
+        git(repo.root, "worktree", "add", "-q", "--detach", str(path), commit)
         try:
-            yield path
+            yield scan(path)
         finally:
-            git(root, "worktree", "remove", "--force", str(path))
+            git(repo.root, "worktree", "remove", "--force", str(path))

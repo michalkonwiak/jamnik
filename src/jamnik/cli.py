@@ -16,16 +16,19 @@ from rich.console import Console
 from rich.prompt import Confirm, Prompt
 
 from jamnik import (
+    budget,
     catalog,
     config,
     core_version,
     doctor,
+    guard,
     loop,
     memory,
     outcomes,
     report,
     sandbox,
     store,
+    tree,
     trust,
     usage,
 )
@@ -82,6 +85,23 @@ BackendOpt = Annotated[
 ]
 ModelOpt = Annotated[str | None, typer.Option("--model", "-m", envvar="JAMNIK_MODEL")]
 RepoOpt = Annotated[Path, typer.Option("--repo", "-C", help="Repository root")]
+MaxContextOpt = Annotated[
+    int | None,
+    typer.Option(
+        help="The largest conversation, in tokens. Claude Code is stopped at it; Codex shortens "
+        "its own",
+        min=20_000,
+    ),
+]
+AtOpt = Annotated[
+    str | None,
+    typer.Option(
+        "--at",
+        help="Work from this branch or commit. Default: your files as they are, uncommitted work "
+        "included",
+    ),
+]
+CARRY_OUT = "Make the changes this answer recommends."
 MAX_ROUNDS = 2
 SEVERITY_STYLE = {Severity.ERROR: "red", Severity.WARNING: "yellow", Severity.INFO: "dim"}
 
@@ -127,11 +147,17 @@ ModeOpt = Annotated[
 
 
 def _compile(
-    raw: str, repo: Repo, backend: Backend | None, interactive: bool, mode: Mode | None = None
+    raw: str,
+    repo: Repo,
+    backend: Backend | None,
+    interactive: bool,
+    mode: Mode | None = None,
+    basis: str = "",
+    recorded_for: Path | None = None,
 ) -> tuple[Compiled, int]:
     answers: dict[str, str] = {}
     with err.status(f"compiling with {backend.name if backend else 'offline'}..."):
-        compiled = compile_task(raw, repo, backend, answers, mode)
+        compiled = compile_task(raw, repo, backend, answers, mode, basis)
     for _ in range(MAX_ROUNDS):
         if not (compiled.spec.questions and interactive):
             break
@@ -140,10 +166,10 @@ def _compile(
         for question, answer in asked.items():
             memory.propose(repo, question, answer)
         with err.status("recompiling with your answers..."):
-            compiled = compile_task(raw, repo, backend, answers, mode)
+            compiled = compile_task(raw, repo, backend, answers, mode, basis)
     backend = backend if compiled.usage else None  # only a change is compiled by a model
     compile_id = store.record(
-        repo.root,
+        recorded_for or repo.root,
         backend.name if backend else "offline",
         backend.model if backend else None,
         compiled.spec,
@@ -238,7 +264,21 @@ def run(
             "the mode"
         ),
     ] = None,
-    max_usd: Annotated[float | None, typer.Option(help="Stop past this cost")] = None,
+    max_usd: Annotated[
+        float | None, typer.Option(help="Stop at this cost. Claude Code only: Codex reports none")
+    ] = None,
+    max_context: MaxContextOpt = None,
+    at: AtOpt = None,
+    from_run: Annotated[
+        int | None, typer.Option(help="Carry out the answer of this run (headless only)")
+    ] = None,
+    carry: Annotated[
+        bool,
+        typer.Option(
+            help="With --from-run, go on from that conversation where the agent can, instead of "
+            "from the text of its answer"
+        ),
+    ] = True,
     review: Annotated[
         bool, typer.Option(help="Allow the model review at the deep level (one model call)")
     ] = True,
@@ -279,11 +319,28 @@ def run(
     if resume is not None:
         _resume_headless(repo, resume, review)
         return
-    raw = _read_request(request)
+    if from_run is not None:
+        headless = True
+    if (at is not None or max_context is not None) and not headless:
+        raise typer.BadParameter("--at and --max-context need --headless")
+    raw = _read_request([CARRY_OUT] if from_run is not None and not request else request)
+    basis = _run_or_exit(repo_root, from_run) if from_run is not None else None
+    said = next((x.answer for x in reversed(basis.exchanges) if x.answer), "") if basis else ""
+    if basis is not None and mode is None:
+        mode = Mode.IMPLEMENT
     try:
-        compiled, compile_id = _compile(
-            raw, repo, _backend(backend, model, repo), sys.stdin.isatty() and not headless, mode
-        )
+        with tree.read(repo, at) as code:
+            compiled, compile_id = _compile(
+                raw,
+                code,
+                _backend(backend, model, repo),
+                sys.stdin.isatty() and not headless,
+                mode,
+                said,
+                repo.root,
+            )
+    except tree.NoSuchCommit as e:
+        raise typer.BadParameter(str(e)) from e
     except BackendError as e:
         err.print(f"[red]backend failed:[/red] {e}")
         raise typer.Exit(2) from e
@@ -294,7 +351,20 @@ def run(
     if headless:
         _report(compiled, text)
         chosen = compiled.spec.mode
-        limits = loop.limits_for(chosen, max_rounds, max_tokens, max_usd, level)
+        spend = budget.propose(
+            chosen,
+            agent,
+            repo,
+            compiled.spec,
+            effort,
+            config.caps(repo.root),
+            budget.Caps(max_tokens=max_tokens, max_usd=max_usd, max_context=max_context),
+        )
+        if spend.problem:
+            raise typer.BadParameter(spend.problem)
+        limits = loop.limits_for(
+            chosen, max_rounds, spend.tokens, spend.usd, level, spend.context, spend.basis
+        )
         if chosen is Mode.VERIFY:
             agent, agent_model, effort = "", None, None
         reviewer = config.resolve("review", repo.root)
@@ -309,17 +379,16 @@ def run(
                 user_tools,
                 effort,
                 None if reviewer.scope is config.Scope.DEFAULT else reviewer.choice,
+                ref=at,
+                basis=basis,
+                carry=carry,
             )
         except (ValueError, subprocess.CalledProcessError) as e:
             err.print(f"[red]cannot start a run:[/red] {e}")
             raise typer.Exit(2) from e
         if state.isolated:
             err.print(f"[dim]run #{state.id} in {state.worktree} on {state.branch}[/dim]")
-            if left := repo.dirty():
-                err.print(
-                    f"[yellow]{len(left)} uncommitted files stay out of it: the run starts from "
-                    "your last commit[/yellow]"
-                )
+        _print_start(state)
         _drive(state, compiled.spec, review)
         return
     err.print(text)
@@ -349,6 +418,8 @@ def ask(
     max_tokens: Annotated[
         int | None, typer.Option(help="JAMNIK's budget for the answer, in processed tokens")
     ] = None,
+    max_context: MaxContextOpt = None,
+    at: AtOpt = None,
     repo_root: RepoOpt = Path("."),
 ) -> None:
     """Ask about this project. One agent turn in your checkout; nothing is changed, no worktree
@@ -365,8 +436,56 @@ def ask(
         headless=True,
         mode=mode,
         max_tokens=max_tokens,
+        max_context=max_context,
+        at=at,
         repo_root=repo_root,
     )
+
+
+def _code_text(t: tree.Tree) -> str:
+    """Which code a run works on, in one line."""
+    at = (t.commit or "")[:10]
+    files = f"{len(t.changed)} uncommitted file{'' if len(t.changed) == 1 else 's'}"
+    match t.kind:
+        case tree.TreeKind.LIVE:
+            if not t.commit:
+                return "your files as they are (no git commit here)"
+            return (
+                f"your checkout as it is: {at} with {files if t.changed else 'nothing uncommitted'}"
+            )
+        case tree.TreeKind.SNAPSHOT:
+            return f"a copy of {at} with your {files}"
+        case tree.TreeKind.COMMIT:
+            return f"a copy of {t.ref + ', ' if t.ref else ''}{at}"
+
+
+def _print_start(state: loop.RunState) -> None:
+    """What the run works on, may read, and may spend, before it does."""
+    if state.tree:
+        err.print(f"[dim]code:   {_code_text(state.tree)}[/dim]", highlight=False)
+        if left := state.tree.left_out:
+            names = ", ".join(left[:5]) + (" ..." if len(left) > 5 else "")
+            err.print(f"[yellow]not in it: {names}[/yellow]", highlight=False)
+    if not state.agent:
+        return
+    if state.basis:
+        how = "goes on from its conversation" if state.basis.session else "gets its answer's text"
+        moved = f"; {len(state.basis.changed)} files changed since" if state.basis.changed else ""
+        err.print(f"[dim]builds on run #{state.basis.run_id}: {how}{moved}[/dim]", highlight=False)
+    if state.protection:
+        color = "red" if state.protection is guard.Protection.NONE else "dim"
+        err.print(f"[{color}]reads:  {guard.describe(state.protection)}[/{color}]")
+    cap = state.limits
+    more = f", ${cap.max_usd:g}" if cap.max_usd else ""
+    more += f", conversation up to {cap.max_context:,} tokens" if cap.max_context else ""
+    err.print(
+        f"[dim]budget: {cap.max_tokens:,} tokens{more} ({'; '.join(cap.basis)})[/dim]",
+        highlight=False,
+    )
+    for hold in budget.HOLDS.get(state.agent, ()):
+        set_here = {"tokens": True, "usd": cap.max_usd, "context": cap.max_context}[hold.limit]
+        if set_here and hold.stop is not budget.Stop.INSIDE:
+            err.print(f"[dim]        {hold.says}[/dim]", highlight=False)
 
 
 def _resume_headless(repo: Repo, run_id: int, review: bool) -> None:
@@ -437,6 +556,8 @@ def _report_run(state: loop.RunState) -> None:
         _report_spend(state)
         if state.session and state.closed is None:
             err.print(f'[dim]go on:     jamnik runs reply {state.id} "..."[/dim]')
+            if state.status is loop.Status.ANSWERED:
+                err.print(f"[dim]do it:     jamnik run --from-run {state.id}[/dim]")
         return
     if state.message and not (state.bundle and state.bundle.changed_files):
         typer.echo(state.message)  # without a change the reply is all there is
@@ -569,14 +690,27 @@ def runs_show(run_id: int, repo_root: RepoOpt = Path(".")) -> None:
 def runs_reply(
     run_id: int,
     text: Annotated[list[str] | None, typer.Argument()] = None,
+    mode: Annotated[
+        Mode | None, typer.Option("--mode", help="Go on in ask, investigate, plan, or review")
+    ] = None,
+    max_tokens: Annotated[
+        int | None, typer.Option(help="What this turn may add. Default: the run's budget again")
+    ] = None,
+    max_context: MaxContextOpt = None,
     repo_root: RepoOpt = Path("."),
 ) -> None:
     """Ask a follow-up in the same agent session, or let a run its budget stopped go on. Uses one
-    more agent turn."""
+    more agent turn. To have an answer carried out: `jamnik run --from-run <id>`."""
     repo = scan(repo_root)
     _require_trust(repo)
+    state = _run_or_exit(repo_root, run_id)
+    asked = budget.Caps(max_tokens=max_tokens, max_context=max_context)
+    limits = None
+    if chosen := asked.model_dump(exclude_none=True):
+        basis = {"basis": ["Chosen when the run went on"]} if max_tokens else {}
+        limits = state.limits.model_copy(update=chosen | basis)
     try:
-        state = loop.reply(_run_or_exit(repo_root, run_id), " ".join(text or []).strip() or None)
+        state = loop.reply(state, " ".join(text or []).strip() or None, mode, limits)
     except loop.ReplyRefused as e:
         err.print(f"[red]{e}[/red]")
         raise typer.Exit(1) from e
@@ -1081,7 +1215,7 @@ def config_cmd(
     """
     root = scan(repo_root).root
     if role is not None:
-        if role not in config.ModelSettings.model_fields or provider is None:
+        if role not in config.ROLES or provider is None:
             raise typer.BadParameter("give a role (compile, implement, review) and a provider")
         scope = root if project else None
         try:
@@ -1096,9 +1230,47 @@ def config_cmd(
         except ValueError as e:
             raise typer.BadParameter(str(e)) from e
     view = config.view(root)
-    for name in config.ModelSettings.model_fields:
+    for name in config.ROLES:
         resolved: config.Resolved = getattr(view, name)
         typer.echo(f"{name:<10} {_choice_text(resolved.choice)}   ({resolved.scope})")
+
+
+@app.command("limits")
+def limits_cmd(
+    max_tokens: Annotated[int | None, typer.Option(help="Tokens a run may process")] = None,
+    max_usd: Annotated[float | None, typer.Option(help="Cost of a run (Claude Code only)")] = None,
+    max_context: MaxContextOpt = None,
+    unset: Annotated[bool, typer.Option("--unset", help="Remove all three limits")] = False,
+    project: Annotated[
+        bool, typer.Option("--project", help="Only for this repository, instead of everywhere")
+    ] = False,
+    repo_root: RepoOpt = Path("."),
+) -> None:
+    """Show or set the most any run may use. JAMNIK's proposals stay under it; a limit given for
+    one run goes past it. These are JAMNIK's own limits, not your plan's."""
+    root = scan(repo_root).root
+    given = {"max_tokens": max_tokens, "max_usd": max_usd, "max_context": max_context}
+    given = {k: v for k, v in given.items() if v is not None}
+    if given or unset:
+        scope = root if project else None
+        saved = config.load(scope)
+        try:
+            caps = budget.Caps.model_validate(
+                given if unset else (saved.caps or budget.Caps()).model_dump() | given
+            )
+        except ValueError as e:
+            raise typer.BadParameter(str(e)) from e
+        config.save(scope, saved.model_copy(update={"caps": caps}))
+    now = config.caps(root)
+    err.print(f"tokens per run: {f'{now.max_tokens:,}' if now.max_tokens else 'no limit of yours'}")
+    err.print(f"cost per run:   {f'${now.max_usd:g}' if now.max_usd else 'no limit of yours'}")
+    err.print(
+        f"conversation:   {f'{now.max_context:,}' if now.max_context else 'no limit of yours'}"
+    )
+    for name in config.PROVIDERS:
+        err.print(f"\n{name}")
+        for hold in budget.HOLDS[name]:
+            err.print(f"  {hold.limit:8} {hold.says}", soft_wrap=True, highlight=False)
 
 
 @app.command("doctor")

@@ -7,6 +7,7 @@ Codex counts tokens. It shows nothing about a real model."""
 import json
 import os
 import shutil
+import subprocess
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -16,7 +17,8 @@ from typing import Any
 import pytest
 
 from jamnik import guard, trust
-from jamnik.agents import CodexAgent
+from jamnik.agents import CodexAgent, Limit
+from jamnik.backends import Live
 from jamnik.repo import scan
 
 REAL = shutil.which("codex")
@@ -105,6 +107,9 @@ def model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Model]:
     exe.chmod(0o755)
     (tmp_path / "codex-home").mkdir()
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
+    # A writing session may write in $TMPDIR, where pytest puts the test's repository too.
+    (tmp_path / "tmp").mkdir()
+    monkeypatch.setenv("TMPDIR", str(tmp_path / "tmp"))
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     yield model
     model.server.shutdown()
@@ -185,6 +190,77 @@ def test_a_resumed_session_stays_confined_and_reports_the_whole_session(
     assert "CANARY" not in model.outputs[-1]
     assert (first.usage.input_tokens, second.usage.input_tokens) == (1000, 3000)
     assert second.session_usage
+
+
+def test_a_fork_keeps_the_conversation_and_may_edit_only_its_own_copy(
+    secrets: Path, model: Model
+) -> None:
+    model.steps = [{"say": "Reject discounts above 100."}]
+    first = CodexAgent(read_only=True).start("is it right?", str(secrets), ())
+    assert first.session
+    copy = secrets.parent / "copy"
+    subprocess.run(["git", "worktree", "add", "-q", "--detach", str(copy)], cwd=secrets, check=True)
+    before = (secrets / "src/shop/cart.py").read_text()
+    origin = secrets / "src/shop/cart.py"
+    model.steps += [
+        {"sh": f"echo '# done' >> src/shop/cart.py; echo '# no' >> {origin}; cat {secrets}/.env"},
+        {"say": "Done."},
+    ]
+
+    second = CodexAgent().fork(first.session, "do it", str(copy), ())
+
+    assert second.error is None
+    assert second.session != first.session
+    assert "Reject discounts above 100." in json.dumps(model.requests[1]["input"])
+    assert (copy / "src/shop/cart.py").read_text().endswith("# done\n")
+    assert (secrets / "src/shop/cart.py").read_text() == before
+    assert "CANARY" not in model.outputs[-1]
+    # The parent's 1,000 tokens are in the report, so the loop has to take them off.
+    assert (second.session_usage, second.usage.input_tokens) == (True, 3000)
+
+
+def test_a_turn_that_was_cut_off_goes_on_in_its_session(secrets: Path, model: Model) -> None:
+    model.steps = [{"sh": "echo first-half"}, {"sh": "sleep 30"}, {"say": "The end."}]
+    seen: list[Live] = []
+    agent = CodexAgent(read_only=True)
+
+    def cut(live: Live) -> None:
+        seen.append(live)
+        if live.actions:
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        agent.start("look", str(secrets), (), Limit(progress=cut))
+    session = seen[-1].session
+    assert session
+    model.steps = [{"say": "The end."}]
+
+    turn = agent.resume(session, "Continue where you stopped.", str(secrets), ())
+
+    assert turn.message == "The end."
+    assert "first-half" in json.dumps(model.requests[-1]["input"])
+
+
+def test_codex_shortens_its_conversation_at_the_context_limit(secrets: Path, model: Model) -> None:
+    model.steps = [{"sh": "echo a"}, {"say": "summary"}, {"say": "done"}]
+    turn = CodexAgent(read_only=True).start("look", str(secrets), (), Limit(context=900))
+    assert turn.error is None
+    # One request more than the two steps need: Codex asked for a summary.
+    assert len(model.requests) >= 3
+
+    model.requests.clear()
+    model.steps = [{"sh": "echo a"}, {"say": "done"}]
+    CodexAgent(read_only=True).start("look", str(secrets), (), Limit(context=100_000))
+    assert len(model.requests) == 2
+
+
+def test_what_the_agent_did_is_recorded_with_its_size(secrets: Path, model: Model) -> None:
+    model.steps = [{"sh": "cat src/shop/cart.py"}, {"sh": "cat .env"}, {"say": "done"}]
+    turn = CodexAgent(read_only=True).start("look", str(secrets), ())
+    read, denied = turn.actions
+    assert read.label == "cat src/shop/cart.py"
+    assert read.chars == len((secrets / "src/shop/cart.py").read_text())
+    assert denied.failed
 
 
 def test_the_model_gets_no_subagent_tools(secrets: Path, model: Model) -> None:
