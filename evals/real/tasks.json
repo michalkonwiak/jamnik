@@ -1,0 +1,364 @@
+[
+  {
+    "id": "werkzeug-5f11cd39b",
+    "repo": "werkzeug",
+    "url": "https://github.com/pallets/werkzeug",
+    "license": "BSD-3-Clause",
+    "base": "2adaad1ab68312fa46efb07ff072b15b720e2444",
+    "fix": "5f11cd39b40ac03296ab7db446bfb0a737d77590",
+    "subject": "move `TestResponse.text` to `Response` (#3341)",
+    "date": "2026-11-05",
+    "test_files": [
+      "tests/test_apply_range.py",
+      "tests/test_debug.py",
+      "tests/test_exceptions.py",
+      "tests/test_formparser.py",
+      "tests/test_test.py",
+      "tests/test_utils.py",
+      "tests/test_wrappers.py"
+    ],
+    "split": "real",
+    "request": "move `TestResponse.text` to `Response`",
+    "request_source": "PR #3341 title"
+  },
+  {
+    "id": "werkzeug-6c4c680f5",
+    "repo": "werkzeug",
+    "url": "https://github.com/pallets/werkzeug",
+    "license": "BSD-3-Clause",
+    "base": "009eb5242652216fcdbe3e20eca08c7c0ce6c5da",
+    "fix": "6c4c680f5392342a68065114987f39160388064c",
+    "subject": "don't prefix default_exceptions",
+    "date": "2026-10-22",
+    "test_files": [
+      "tests/test_exceptions.py"
+    ],
+    "split": "real",
+    "request": "don't prefix default_exceptions",
+    "request_source": "commit subject"
+  },
+  {
+    "id": "werkzeug-ef9c58f4e",
+    "repo": "werkzeug",
+    "url": "https://github.com/pallets/werkzeug",
+    "license": "BSD-3-Clause",
+    "base": "665e760ca6325a348ce03e5cf780b17e4be01848",
+    "fix": "ef9c58f4ec28d43505da989fb6867af675930b41",
+    "subject": "modify headers and body in place (#3335)",
+    "date": "2026-10-22",
+    "test_files": [
+      "tests/test_internal.py",
+      "tests/test_wrappers.py"
+    ],
+    "split": "real-holdout",
+    "request": "Move header and body checks to sans-IO `Response`",
+    "request_source": "issue #3320"
+  },
+  {
+    "id": "werkzeug-594452f6a",
+    "repo": "werkzeug",
+    "url": "https://github.com/pallets/werkzeug",
+    "license": "BSD-3-Clause",
+    "base": "f7e37f0bf510fa355fdac3e922cc2078916b021f",
+    "fix": "594452f6a4fe4de38a544962fbf04bfc9d37fbc2",
+    "subject": "put sign in correct place for small negative float",
+    "date": "2026-10-01",
+    "test_files": [
+      "tests/test_routing.py"
+    ],
+    "split": "real",
+    "request": "put sign in correct place for small negative float",
+    "request_source": "commit subject"
+  },
+  {
+    "id": "werkzeug-830d4b395",
+    "repo": "werkzeug",
+    "url": "https://github.com/pallets/werkzeug",
+    "license": "BSD-3-Clause",
+    "base": "671537e0e5c7dcec4ac61ffc755dbd8936cefcfb",
+    "fix": "830d4b3957e9532be5f510e499dd797964d064d6",
+    "subject": "split `make_conditional` into `apply_conditions` and `apply_range` (#3308)",
+    "date": "2026-09-27",
+    "test_files": [
+      "tests/test_apply_conditions.py",
+      "tests/test_apply_range.py",
+      "tests/test_http.py",
+      "tests/test_send_file.py",
+      "tests/test_wrappers.py"
+    ],
+    "split": "real",
+    "request": "`make_conditional` has a lot of problems",
+    "request_source": "issue #3291"
+  },
+  {
+    "id": "werkzeug-fa93b5cee",
+    "repo": "werkzeug",
+    "url": "https://github.com/pallets/werkzeug",
+    "license": "BSD-3-Clause",
+    "base": "25663ddc295879d362a206b4c33f16ea2e694392",
+    "fix": "fa93b5cee027bc9baadba67f21360a8a39b2317b",
+    "subject": "don't modify SERVER_NAME or SERVER_PORT (#3298)",
+    "date": "2026-09-24",
+    "test_files": [
+      "tests/middleware/test_proxy_fix.py"
+    ],
+    "split": "real-holdout",
+    "request": "`ProxyFix` shouldn't set `SERVER_NAME` or `SERVER_PORT`",
+    "request_source": "issue #3294"
+  },
+  {
+    "id": "werkzeug-363585056",
+    "repo": "werkzeug",
+    "url": "https://github.com/pallets/werkzeug",
+    "license": "BSD-3-Clause",
+    "base": "6bcd0eb4c25d6f51888a52b1abe69045bdaedfe2",
+    "fix": "36358505609c12ae931ba0eee6ed8b62ac3de619",
+    "subject": "add `ETag` structured header class (#3288)",
+    "date": "2026-09-21",
+    "test_files": [
+      "tests/test_http.py",
+      "tests/test_wrappers.py"
+    ],
+    "split": "real",
+    "request": "add `ETag` structured header class",
+    "request_source": "PR #3288 title"
+  },
+  {
+    "id": "werkzeug-e27473b7f",
+    "repo": "werkzeug",
+    "url": "https://github.com/pallets/werkzeug",
+    "license": "BSD-3-Clause",
+    "base": "6a604e005d95af8129ee314863be8ad6b240dead",
+    "fix": "e27473b7f765ad0d774a612cb76aa0b8a0332c27",
+    "subject": "consistent behavior for header properties (#3279)",
+    "date": "2026-09-18",
+    "test_files": [
+      "tests/test_http.py",
+      "tests/test_wrappers.py"
+    ],
+    "split": "real",
+    "request": "consistent behavior for header properties",
+    "request_source": "PR #3279 title"
+  },
+  {
+    "id": "werkzeug-53633feff",
+    "repo": "werkzeug",
+    "url": "https://github.com/pallets/werkzeug",
+    "license": "BSD-3-Clause",
+    "base": "ef518e429b67a91a307de37a1845c93110180371",
+    "fix": "53633feffb843932cd7b9f77eb6e42dbc6cb1a58",
+    "subject": "stricter int and float converters (#3243)",
+    "date": "2026-08-19",
+    "test_files": [
+      "tests/test_routing.py"
+    ],
+    "split": "real-holdout",
+    "request": "`int` and `float` converter issues",
+    "request_source": "issue #3242"
+  },
+  {
+    "id": "werkzeug-218a653fd",
+    "repo": "werkzeug",
+    "url": "https://github.com/pallets/werkzeug",
+    "license": "BSD-3-Clause",
+    "base": "941a553e2a713bd5a70595d7f532be2dda8c6c4d",
+    "fix": "218a653fd952b0a7fde05657dff00c40be5b8291",
+    "subject": "make plain int parsing even stricter (#3235)",
+    "date": "2026-08-11",
+    "test_files": [
+      "tests/test_internal.py"
+    ],
+    "split": "real",
+    "request": "make plain int parsing even stricter",
+    "request_source": "PR #3235 title"
+  },
+  {
+    "id": "click-4f776f287",
+    "repo": "click",
+    "url": "https://github.com/pallets/click",
+    "license": "BSD-3-Clause",
+    "base": "08b803cf32ceb2ae6a772c62d5da42757a897d44",
+    "fix": "4f776f287abe8ccccad8085ecfd8e1dbf33466f0",
+    "subject": "Parser rewrite 2 (#3924)",
+    "date": "2026-12-09",
+    "test_files": [
+      "tests/test_arguments.py",
+      "tests/test_basic.py",
+      "tests/test_commands.py",
+      "tests/test_custom_classes.py",
+      "tests/test_deprecations.py",
+      "tests/test_imports.py",
+      "tests/test_normalization.py",
+      "tests/test_options.py",
+      "tests/test_parser.py",
+      "tests/test_shell_completion.py",
+      "tests/test_termui.py"
+    ],
+    "split": "real",
+    "request": "Parser rewrite 2",
+    "request_source": "PR #3924 title"
+  },
+  {
+    "id": "click-a46a95c73",
+    "repo": "click",
+    "url": "https://github.com/pallets/click",
+    "license": "BSD-3-Clause",
+    "base": "8abb77a8432e03ed14a95f972b44f905279415a7",
+    "fix": "a46a95c733d0ed72f63cd2915f2bc4a09a7179f9",
+    "subject": "Help pages no longer break a line within a hyphenated word (#3902)",
+    "date": "2026-11-12",
+    "test_files": [
+      "tests/test_compat.py",
+      "tests/test_formatting.py"
+    ],
+    "split": "real",
+    "request": "`HelpFormatter.write_usage` breaks options at a hyphen",
+    "request_source": "issue #3362"
+  },
+  {
+    "id": "click-fdb65f480",
+    "repo": "click",
+    "url": "https://github.com/pallets/click",
+    "license": "BSD-3-Clause",
+    "base": "dd149eb3129d887a22202c3fafa5ceb0e0d7018d",
+    "fix": "fdb65f4809719580436acb067410cec64433e5de",
+    "subject": "Add `context_settings` parameter to `CliRunner.invoke` (#3896)",
+    "date": "2026-11-06",
+    "test_files": [
+      "tests/test_termui.py",
+      "tests/test_testing.py"
+    ],
+    "split": "real-holdout",
+    "request": "Add `context_settings` parameter to `CliRunner.invoke`",
+    "request_source": "PR #3896 title"
+  },
+  {
+    "id": "click-ac0e297ec",
+    "repo": "click",
+    "url": "https://github.com/pallets/click",
+    "license": "BSD-3-Clause",
+    "base": "2247b35ea1c47c727d7a06e51fa280e12a863ff6",
+    "fix": "ac0e297ec2d7d78455a7d18ce306996e668c4a85",
+    "subject": "Print `\\x04` and `\\x1a` input bytes as `^D` and `^Z` in `CliRunner` (#3878)",
+    "date": "2026-11-05",
+    "test_files": [
+      "tests/test_testing.py"
+    ],
+    "split": "real",
+    "request": "Print `\\x04` and `\\x1a` input bytes as `^D` and `^Z` in `CliRunner`",
+    "request_source": "PR #3878 title"
+  },
+  {
+    "id": "click-2247b35ea",
+    "repo": "click",
+    "url": "https://github.com/pallets/click",
+    "license": "BSD-3-Clause",
+    "base": "06b2a678741131fd577ce170e23e5ca0aeba0309",
+    "fix": "2247b35ea1c47c727d7a06e51fa280e12a863ff6",
+    "subject": "Add `Parameter.spec` and deprecate `human_readable_name` (#3877)",
+    "date": "2026-10-04",
+    "test_files": [
+      "tests/test_arguments.py",
+      "tests/test_deprecations.py",
+      "tests/test_options.py"
+    ],
+    "split": "real",
+    "request": "Add `Parameter.spec` and deprecate `human_readable_name`",
+    "request_source": "PR #3877 title"
+  },
+  {
+    "id": "click-6aabf099b",
+    "repo": "click",
+    "url": "https://github.com/pallets/click",
+    "license": "BSD-3-Clause",
+    "base": "36baa15ff831b939a22bc527cd76ce653ef6f66d",
+    "fix": "6aabf099bfdd4c1e75fe8d0e0d4241372b988ab1",
+    "subject": "Stable (#3851)",
+    "date": "2026-09-05",
+    "test_files": [
+      "tests/test_abort_interrupt.py",
+      "tests/test_basic.py",
+      "tests/test_defaults.py",
+      "tests/test_exceptions/__init__.py",
+      "tests/test_exceptions/test_FileError.py",
+      "tests/test_options.py",
+      "tests/test_types/__init__.py",
+      "tests/test_types/test_Choice.py",
+      "tests/test_types/test_File.py",
+      "tests/test_types/test_FloatRange.py",
+      "tests/test_types/test_FuncParamType.py",
+      "tests/test_types/test_IntRange.py",
+      "tests/test_types/test_ParamType.py",
+      "tests/test_types/test_Path.py",
+      "tests/test_types/test_convert_type.py",
+      "tests/test_utils/test_sentinel.py"
+    ],
+    "split": "real-holdout",
+    "request": "Stable",
+    "request_source": "PR #3851 title"
+  },
+  {
+    "id": "click-2103e1576",
+    "repo": "click",
+    "url": "https://github.com/pallets/click",
+    "license": "BSD-3-Clause",
+    "base": "61b69e967e525bd502f5bf42def4d551e761fe0e",
+    "fix": "2103e157683c5e4cadc8ee1838df526a54bde9a4",
+    "subject": "Forward all user's parameters set in `PAGER` and improve flag detection (#3777)",
+    "date": "2026-08-19",
+    "test_files": [
+      "tests/test_termui.py"
+    ],
+    "split": "real",
+    "request": "Forward all user's parameters set in `PAGER` and improve flag detection",
+    "request_source": "PR #3777 title"
+  },
+  {
+    "id": "click-fc5c7f45d",
+    "repo": "click",
+    "url": "https://github.com/pallets/click",
+    "license": "BSD-3-Clause",
+    "base": "150d1071d69c5cdad7de78590013ffe56cf9e3bb",
+    "fix": "fc5c7f45da0a4443f60ba2d322fe4bf829977739",
+    "subject": "Fix error reporting on Windows when an error is raised in the pager  (#3764)",
+    "date": "2026-08-16",
+    "test_files": [
+      "tests/test_termui.py"
+    ],
+    "split": "real",
+    "request": "Fix error reporting on Windows when an error is raised in the pager ",
+    "request_source": "PR #3764 title"
+  },
+  {
+    "id": "click-150d1071d",
+    "repo": "click",
+    "url": "https://github.com/pallets/click",
+    "license": "BSD-3-Clause",
+    "base": "8b44edfff7d9a6c895fa804148c16b3a0bc9efb5",
+    "fix": "150d1071d69c5cdad7de78590013ffe56cf9e3bb",
+    "subject": "Settles progress bar on its final position (#3769)",
+    "date": "2026-08-15",
+    "test_files": [
+      "tests/test_termui.py"
+    ],
+    "split": "real-holdout",
+    "request": "`click.progressbar` doesn't show full completion when using `show_pos=True` combined with `update_min_steps`",
+    "request_source": "issue #3571"
+  },
+  {
+    "id": "click-8b44edfff",
+    "repo": "click",
+    "url": "https://github.com/pallets/click",
+    "license": "BSD-3-Clause",
+    "base": "9c4dfdaebe0e6b2aabc566eb81f6f10eb5cd6ea1",
+    "fix": "8b44edfff7d9a6c895fa804148c16b3a0bc9efb5",
+    "subject": "Changed `tempfile.NamedTemporaryFile` mode to `w` (#3739)",
+    "date": "2026-08-14",
+    "test_files": [
+      "tests/test_termui.py"
+    ],
+    "split": "real",
+    "request": "[Bug] On Windows, get_pager_file returns a typing.BinaryIO object NOT typing.TextIO",
+    "request_source": "issue #3740"
+  }
+]

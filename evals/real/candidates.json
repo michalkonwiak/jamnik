@@ -1,0 +1,1860 @@
+[
+  {
+    "repo": "werkzeug",
+    "fix": "0f43c6ebd426039e4b99ec22535c2c8a2ec2f69f",
+    "base": "16ba8750921c8464a92b91b3d29f420e89320e36",
+    "subject": "enable import conventions lint rule (#3349)",
+    "date": "2026-11-09",
+    "test_files": [
+      "tests/middleware/test_profiler.py",
+      "tests/test_http.py",
+      "tests/test_send_file.py",
+      "tests/test_utils.py",
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "6c2eee2c23fefa270fab76e0a1dcd169571c5e85",
+    "base": "284d15b0f1f9659da5882c1e62c40c9ce77cd5fd",
+    "subject": "test client writes multipart data to `BytesIO` (#3345)",
+    "date": "2026-11-09",
+    "test_files": [
+      "tests/test_test.py"
+    ],
+    "verdict": "excluded: its tests pass before the change"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "284d15b0f1f9659da5882c1e62c40c9ce77cd5fd",
+    "base": "67851024f747d71bc6614fc2d8ca4d7a8d558290",
+    "subject": "require watchdog>=7 (#3347)",
+    "date": "2026-11-09",
+    "test_files": [
+      "tests/live_apps/reloader_app.py",
+      "tests/test_serving.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "5f11cd39b40ac03296ab7db446bfb0a737d77590",
+    "base": "2adaad1ab68312fa46efb07ff072b15b720e2444",
+    "subject": "move `TestResponse.text` to `Response` (#3341)",
+    "date": "2026-11-05",
+    "test_files": [
+      "tests/test_apply_range.py",
+      "tests/test_debug.py",
+      "tests/test_exceptions.py",
+      "tests/test_formparser.py",
+      "tests/test_test.py",
+      "tests/test_utils.py",
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "task"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "ec95ee993a7975460c2e6468ebeccdd7c67386ba",
+    "base": "242a7380abcc325c7f0bc8f44eaf51377d6b5d8f",
+    "subject": "deprecate passing WSGI environment to `parse_cookie` (#3337)",
+    "date": "2026-10-25",
+    "test_files": [
+      "tests/test_http.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "242a7380abcc325c7f0bc8f44eaf51377d6b5d8f",
+    "base": "6c4c680f5392342a68065114987f39160388064c",
+    "subject": "deprecate `Map.bind_to_environ` (#3336)",
+    "date": "2026-10-24",
+    "test_files": [
+      "tests/middleware/test_proxy_fix.py",
+      "tests/test_routing.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "6c4c680f5392342a68065114987f39160388064c",
+    "base": "009eb5242652216fcdbe3e20eca08c7c0ce6c5da",
+    "subject": "don't prefix default_exceptions",
+    "date": "2026-10-22",
+    "test_files": [
+      "tests/test_exceptions.py"
+    ],
+    "verdict": "task"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "ef9c58f4ec28d43505da989fb6867af675930b41",
+    "base": "665e760ca6325a348ce03e5cf780b17e4be01848",
+    "subject": "modify headers and body in place (#3335)",
+    "date": "2026-10-22",
+    "test_files": [
+      "tests/test_internal.py",
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "task"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "665e760ca6325a348ce03e5cf780b17e4be01848",
+    "base": "ce52388246d936600a0de36de221eb4e2b8bf232",
+    "subject": "refactor exceptions (#3333)",
+    "date": "2026-10-16",
+    "test_files": [
+      "tests/test_exceptions.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "456407ae4201661b14f726e1409db185418b6df7",
+    "base": "0819a2a9b262aceab39d19ef30f3824d6048daf4",
+    "subject": "deprecate correcting location from iri (#3327)",
+    "date": "2026-10-13",
+    "test_files": [
+      "tests/test_utils.py",
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "0819a2a9b262aceab39d19ef30f3824d6048daf4",
+    "base": "4179e9ec5733ae5dbb0964652d0f218d995c673f",
+    "subject": "remove typing_extensions (#3326)",
+    "date": "2026-10-13",
+    "test_files": [
+      "tests/conftest.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "28360ef872ae984cc08209cb333db5649ce977bc",
+    "base": "15fc22b699ecacd04824092453c0cd2a8c4a3a67",
+    "subject": "clean up `Response.response` handling and docs (#3325)",
+    "date": "2026-10-13",
+    "test_files": [
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "ed82ed5e8c37f34b04a5910d58200c40b866605f",
+    "base": "594452f6a4fe4de38a544962fbf04bfc9d37fbc2",
+    "subject": "deprecate separate low API functions (#3321)",
+    "date": "2026-10-09",
+    "test_files": [
+      "tests/sansio/test_utils.py",
+      "tests/test_formparser.py",
+      "tests/test_http.py",
+      "tests/test_test.py",
+      "tests/test_utils.py",
+      "tests/test_wrappers.py",
+      "tests/test_wsgi.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "594452f6a4fe4de38a544962fbf04bfc9d37fbc2",
+    "base": "f7e37f0bf510fa355fdac3e922cc2078916b021f",
+    "subject": "put sign in correct place for small negative float",
+    "date": "2026-10-01",
+    "test_files": [
+      "tests/test_routing.py"
+    ],
+    "verdict": "task"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "f7e37f0bf510fa355fdac3e922cc2078916b021f",
+    "base": "7ad32e85d0500f3c961534350369a0eb3c39daf9",
+    "subject": "drop python 3.10 (#3311)",
+    "date": "2026-09-27",
+    "test_files": [
+      "tests/test_apply_conditions.py",
+      "tests/test_apply_range.py",
+      "tests/test_datastructures.py",
+      "tests/test_http.py",
+      "tests/test_send_file.py",
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "830d4b3957e9532be5f510e499dd797964d064d6",
+    "base": "671537e0e5c7dcec4ac61ffc755dbd8936cefcfb",
+    "subject": "split `make_conditional` into `apply_conditions` and `apply_range` (#3308)",
+    "date": "2026-09-27",
+    "test_files": [
+      "tests/test_apply_conditions.py",
+      "tests/test_apply_range.py",
+      "tests/test_http.py",
+      "tests/test_send_file.py",
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "task"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "671537e0e5c7dcec4ac61ffc755dbd8936cefcfb",
+    "base": "4eabe333c6b359979664cc313c3241b5a770ee84",
+    "subject": "deprecate `FileWrapper` (#3306)",
+    "date": "2026-09-25",
+    "test_files": [
+      "tests/test_wrappers.py",
+      "tests/test_wsgi.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "f7e71c134f4ebe40e50b1f656b0113cdbdfb9357",
+    "base": "d4b67549221d050e3e7300dfaa002b8b59672a12",
+    "subject": "deprecate `populate_request` (#3300)",
+    "date": "2026-09-25",
+    "test_files": [
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "d4b67549221d050e3e7300dfaa002b8b59672a12",
+    "base": "b5c57f308465deb39bcc801017c4edde1f81d6ea",
+    "subject": "deprecate `responder` (#3304)",
+    "date": "2026-09-25",
+    "test_files": [
+      "tests/test_wsgi.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "fa93b5cee027bc9baadba67f21360a8a39b2317b",
+    "base": "25663ddc295879d362a206b4c33f16ea2e694392",
+    "subject": "don't modify SERVER_NAME or SERVER_PORT (#3298)",
+    "date": "2026-09-24",
+    "test_files": [
+      "tests/middleware/test_proxy_fix.py"
+    ],
+    "verdict": "task"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "cdc9e2d2fff5f576580d7c73ad5280778ec5d55b",
+    "base": "6048fa48753c7b61e35cc34537667809dee8fa35",
+    "subject": "deprecate `ETagSet` methods (#3292)",
+    "date": "2026-09-24",
+    "test_files": [
+      "tests/test_datastructures.py",
+      "tests/test_http.py",
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "36358505609c12ae931ba0eee6ed8b62ac3de619",
+    "base": "6bcd0eb4c25d6f51888a52b1abe69045bdaedfe2",
+    "subject": "add `ETag` structured header class (#3288)",
+    "date": "2026-09-21",
+    "test_files": [
+      "tests/test_http.py",
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "task"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "6d03c6a3ff43a7577db742e13d54448384a1d0f8",
+    "base": "a7cad318957faa3c9d78983e0160f821a80985b0",
+    "subject": "clean up wrapper and datastructure docs and variables (#3286)",
+    "date": "2026-09-21",
+    "test_files": [
+      "tests/test_datastructures.py",
+      "tests/test_http.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "a7cad318957faa3c9d78983e0160f821a80985b0",
+    "base": "fd471c92b59a56c3c53f862050d1a0a3f2316db9",
+    "subject": "simplify form parsing customization (#3283)",
+    "date": "2026-09-18",
+    "test_files": [
+      "tests/test_formparser.py"
+    ],
+    "verdict": "excluded: its tests pass before the change"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "bd957c875680a99eb16ca433127abb35c08e4685",
+    "base": "e27473b7f765ad0d774a612cb76aa0b8a0332c27",
+    "subject": "deprecate `header_property` (#3282)",
+    "date": "2026-09-18",
+    "test_files": [
+      "tests/test_utils.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "e27473b7f765ad0d774a612cb76aa0b8a0332c27",
+    "base": "6a604e005d95af8129ee314863be8ad6b240dead",
+    "subject": "consistent behavior for header properties (#3279)",
+    "date": "2026-09-18",
+    "test_files": [
+      "tests/test_http.py",
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "task"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "7641d4990f06d583425a4e6ba25e9d2f18934885",
+    "base": "f97c305673ba121a1dae6764c37e8be48907a1d1",
+    "subject": "deprecate environ properties (#3276)",
+    "date": "2026-09-14",
+    "test_files": [
+      "tests/test_utils.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "f97c305673ba121a1dae6764c37e8be48907a1d1",
+    "base": "a33190bffb7f6dd4c7084c08257b4542689b8c66",
+    "subject": "deprecate UserAgent (#3273)",
+    "date": "2026-09-13",
+    "test_files": [
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "a33190bffb7f6dd4c7084c08257b4542689b8c66",
+    "base": "f27af2652a798931aa00c2476a4de130f597c1d3",
+    "subject": "refactor empty ContentRange and bool (#3270)",
+    "date": "2026-09-12",
+    "test_files": [
+      "tests/test_http.py",
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "f5af329db2ce41fb3c37f53146aceb248e2389b7",
+    "base": "bb2c10a1db220815ddea9fdec05dd561ae009731",
+    "subject": "deprecated data structures and mixins that are unused within Werkzeug (#3267)",
+    "date": "2026-09-07",
+    "test_files": [
+      "tests/test_datastructures.py",
+      "tests/test_routing.py",
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "bb2c10a1db220815ddea9fdec05dd561ae009731",
+    "base": "0005c79e09bae5f4cc2bd8ccd468d7dafe24a455",
+    "subject": "deprecate autocorrect_location_header (#3266)",
+    "date": "2026-09-06",
+    "test_files": [
+      "tests/middleware/test_proxy_fix.py",
+      "tests/test_test.py",
+      "tests/test_utils.py",
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "0005c79e09bae5f4cc2bd8ccd468d7dafe24a455",
+    "base": "002fcc5450870362028d3ffb3d91f05a4f1fa559",
+    "subject": "Merge branch 'stable'",
+    "date": "2026-08-21",
+    "test_files": [
+      "tests/test_formparser.py",
+      "tests/test_http.py",
+      "tests/test_routing.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "002fcc5450870362028d3ffb3d91f05a4f1fa559",
+    "base": "53633feffb843932cd7b9f77eb6e42dbc6cb1a58",
+    "subject": "Merge branch 'stable'",
+    "date": "2026-08-20",
+    "test_files": [
+      "tests/test_http.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "53633feffb843932cd7b9f77eb6e42dbc6cb1a58",
+    "base": "ef518e429b67a91a307de37a1845c93110180371",
+    "subject": "stricter int and float converters (#3243)",
+    "date": "2026-08-19",
+    "test_files": [
+      "tests/test_routing.py"
+    ],
+    "verdict": "task"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "ef518e429b67a91a307de37a1845c93110180371",
+    "base": "218a653fd952b0a7fde05657dff00c40be5b8291",
+    "subject": "Merge remote-tracking branch 'origin/stable'",
+    "date": "2026-08-13",
+    "test_files": [
+      "tests/sansio/test_utils.py",
+      "tests/test_routing.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "218a653fd952b0a7fde05657dff00c40be5b8291",
+    "base": "941a553e2a713bd5a70595d7f532be2dda8c6c4d",
+    "subject": "make plain int parsing even stricter (#3235)",
+    "date": "2026-08-11",
+    "test_files": [
+      "tests/test_internal.py"
+    ],
+    "verdict": "task"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "941a553e2a713bd5a70595d7f532be2dda8c6c4d",
+    "base": "efa80bff0ac50824ea4f7d848a10001cc614c893",
+    "subject": "discard invalid etag values (#3234)",
+    "date": "2026-08-10",
+    "test_files": [
+      "tests/test_http.py",
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "08887995ed524668c2554337ef611e8e08ed7b04",
+    "base": "b24c8ec7b05729276c75a05507eeaec4ed04dda8",
+    "subject": "Merge branch 'stable'",
+    "date": "2026-08-10",
+    "test_files": [
+      "tests/test_http.py",
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "a105941e29f675b4434141d6d6a5954cac5bf180",
+    "base": "9aede751e22d4f66c6027a34abb009df4240deab",
+    "subject": "Merge branch 'stable'",
+    "date": "2026-07-30",
+    "test_files": [
+      "tests/test_urls.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "9aede751e22d4f66c6027a34abb009df4240deab",
+    "base": "1b00618e787f40dfb21eba29caf8f8be7c8e1d93",
+    "subject": "fix boolean logic for external url (#3215)",
+    "date": "2026-07-29",
+    "test_files": [
+      "tests/test_routing.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "1b00618e787f40dfb21eba29caf8f8be7c8e1d93",
+    "base": "e6892a69e3321791779cbe7c16b3db7d862d2b32",
+    "subject": "deprecate `storage_class` attributes (#3169)",
+    "date": "2026-05-05",
+    "test_files": [
+      "tests/test_formparser.py",
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "801ea65e8bcfb215fad4a6184a7d80fa4115c95d",
+    "base": "c012b33e39fd5dd3405841af04ca9d2145ca80ce",
+    "subject": "parse plain int in a few more inputs (#3168)",
+    "date": "2026-05-02",
+    "test_files": [
+      "tests/test_internal.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "e3977925168204ff10eb3ff5c0eff85beaf24d48",
+    "base": "cd8be56a8a3cd70ed359cfaeeee6905933b1e07a",
+    "subject": "use base64 instead of hex digest (#3166)",
+    "date": "2026-05-01",
+    "test_files": [
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "cd8be56a8a3cd70ed359cfaeeee6905933b1e07a",
+    "base": "b659c4e5dd601d38d96dca7b8b2613a0b32b4632",
+    "subject": "use sha3-256 instead of sha-1 (#3164)",
+    "date": "2026-04-26",
+    "test_files": [
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "811b9e511e336fd122933690a50451f99ab6b0de",
+    "base": "cc89c44f3819295b8f34b47b3e111ef2475cc441",
+    "subject": "if-range discards weak etag (#3163)",
+    "date": "2026-04-23",
+    "test_files": [
+      "tests/test_http.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "a7e3ab2b42ab509148d2864e64a8f8378a638e7e",
+    "base": "b97e13cc74d8a45dca260d4037edd7d1f5094042",
+    "subject": "Prevent scientific notation being used for floats (#3147)",
+    "date": "2026-04-18",
+    "test_files": [
+      "tests/test_routing.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "b97e13cc74d8a45dca260d4037edd7d1f5094042",
+    "base": "a792bc2d1ebd52abfd285db847ef0fd42a911df9",
+    "subject": "move structured header parsing to class methods (#3116)",
+    "date": "2026-04-18",
+    "test_files": [
+      "tests/test_datastructures.py",
+      "tests/test_http.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "a792bc2d1ebd52abfd285db847ef0fd42a911df9",
+    "base": "3ea0d282d7ea183b73f9e8e7d8225f4bd9fc30c3",
+    "subject": "consistent header capitalization (#3162)",
+    "date": "2026-04-17",
+    "test_files": [
+      "tests/middleware/test_lint.py",
+      "tests/test_datastructures.py",
+      "tests/test_formparser.py",
+      "tests/test_routing.py",
+      "tests/test_send_file.py",
+      "tests/test_serving.py",
+      "tests/test_test.py",
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "3ea0d282d7ea183b73f9e8e7d8225f4bd9fc30c3",
+    "base": "68e1b7b7b957d0e5b7f8ced4d8d82de24e39edb2",
+    "subject": "deprecate Accept-Charset header (#3161)",
+    "date": "2026-04-16",
+    "test_files": [
+      "tests/test_http.py",
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "68e1b7b7b957d0e5b7f8ced4d8d82de24e39edb2",
+    "base": "aa03442c2fb6d3111ca74d709246dbfbaa49b8c2",
+    "subject": "deprecate Pragma header (#3160)",
+    "date": "2026-04-16",
+    "test_files": [
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "aa03442c2fb6d3111ca74d709246dbfbaa49b8c2",
+    "base": "b5a33d286ce0ce75f0681571e9fe9685a1dcb1d9",
+    "subject": "deprecate Content-MD5 header (#3158)",
+    "date": "2026-04-12",
+    "test_files": [
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "b5a33d286ce0ce75f0681571e9fe9685a1dcb1d9",
+    "base": "2bd7b8d7008a9636509bd4cdbb5ad2f5bc036800",
+    "subject": "clean up old comments (#3157)",
+    "date": "2026-04-11",
+    "test_files": [
+      "tests/test_datastructures.py",
+      "tests/test_debug.py",
+      "tests/test_routing.py",
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "6987f1183a0ede666aa82c4c522f2b01eac8b659",
+    "base": "9029a1ec49170a0a1f2908b7732ae9e4390c2ce3",
+    "subject": "Merge branch 'stable'",
+    "date": "2026-04-02",
+    "test_files": [
+      "tests/sansio/test_utils.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "9029a1ec49170a0a1f2908b7732ae9e4390c2ce3",
+    "base": "1576ad3c7b8f9908815841c61676f79b5a6888ae",
+    "subject": "deprecate `HTTP_STATUS_CODES` (#3139)",
+    "date": "2026-03-24",
+    "test_files": [
+      "tests/test_exceptions.py",
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "8bb42611d6cc9eff06f8256efd39e77d21e7e6b2",
+    "base": "64b09e734b1db8afbf770f1feb8d3cb48de157d5",
+    "subject": "Merge branch 'stable'",
+    "date": "2026-03-23",
+    "test_files": [
+      "tests/test_http.py",
+      "tests/test_routing.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "ac25626bb6134c12d379a1321d83d998f8c9f4b9",
+    "base": "ef10b724f500f9c3f28f117a4f2a62ca273ff6fb",
+    "subject": "validate host characters (#3113)",
+    "date": "2026-02-23",
+    "test_files": [
+      "tests/sansio/test_utils.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "eb8f217bfb909634efd5bb91ef717623a49d6c59",
+    "base": "ac9cc16ff16c6a1244be65b5be51f08dae145ce3",
+    "subject": "Merge branch 'stable'",
+    "date": "2026-02-19",
+    "test_files": [
+      "tests/test_security.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "ac9cc16ff16c6a1244be65b5be51f08dae145ce3",
+    "base": "0af402f2e92b11d36f60fa9c6c4d38128a8a9547",
+    "subject": "always set `Accept-Ranges` header (#3110)",
+    "date": "2026-02-12",
+    "test_files": [
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "0af402f2e92b11d36f60fa9c6c4d38128a8a9547",
+    "base": "620ae56fd8876a9c52f0d84560dbf0495fd441d4",
+    "subject": "add Sec-Fetch headers (#3082)",
+    "date": "2026-02-12",
+    "test_files": [
+      "tests/sansio/test_request.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "620ae56fd8876a9c52f0d84560dbf0495fd441d4",
+    "base": "bf7529e62685e0b87350481703ddae5b6351072d",
+    "subject": "consider methods for duplicate rule check (#3109)",
+    "date": "2026-02-12",
+    "test_files": [
+      "tests/test_routing.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "bf7529e62685e0b87350481703ddae5b6351072d",
+    "base": "b43ad6ec8679d20a778e93b1a9e852c1e2937f2a",
+    "subject": "Add a DuplicateRuleError (#3038)",
+    "date": "2026-02-06",
+    "test_files": [
+      "tests/test_routing.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "da6cc8e27cd8ff873a696709d4d07641c8506aa0",
+    "base": "e543df40bf90efe46a82ca23cc747799200b36f8",
+    "subject": "more resource cleanup (#3104)",
+    "date": "2026-02-05",
+    "test_files": [
+      "tests/test_datastructures.py",
+      "tests/test_formparser.py",
+      "tests/test_send_file.py",
+      "tests/test_test.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "54bb70e6cf15e7b90eecc8e479261d45a62fe883",
+    "base": "70551309d170d43696fff527cd5b5893421996ba",
+    "subject": "refactor `EnvironBuilder` file handling and related code (#3101)",
+    "date": "2026-02-05",
+    "test_files": [
+      "tests/test_datastructures.py",
+      "tests/test_formparser.py",
+      "tests/test_send_file.py",
+      "tests/test_test.py",
+      "tests/test_utils.py",
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "91e489698897a3af58accf80a81bf8496df88df6",
+    "base": "19b20246de1ac08f48a4b2a8b1860d35201e5b1d",
+    "subject": "remove previously deprecated code (#3099)",
+    "date": "2026-02-03",
+    "test_files": [
+      "tests/test_datastructures.py",
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "19b20246de1ac08f48a4b2a8b1860d35201e5b1d",
+    "base": "bf03239d9c9ae86fcf011c168e75a526a493bdf0",
+    "subject": "drop python 3.9 (#3098)",
+    "date": "2026-02-03",
+    "test_files": [
+      "tests/sansio/test_request.py",
+      "tests/test_datastructures.py",
+      "tests/test_debug.py",
+      "tests/test_security.py",
+      "tests/test_serving.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "1618eccd4a3c0b831c9ad1ba5733a2acbf7c0384",
+    "base": "c3e4a23fe5c38a5aa48b03ef4a256ed9e439ccb6",
+    "subject": "Check event type before pattern matching in watchdog reloader (#3091)",
+    "date": "2026-02-03",
+    "test_files": [
+      "tests/test_serving.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "851971087451c34c61eeff36f227b69500d61de5",
+    "base": "2f86acb6de57c87f10ab69b5548e687ff6e71304",
+    "subject": "validate `request.trusted_hosts` in `Map.bind_to_environ` (#3008)",
+    "date": "2026-02-03",
+    "test_files": [
+      "tests/test_routing.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "2f86acb6de57c87f10ab69b5548e687ff6e71304",
+    "base": "cb307c144e7b9092bf72b1a1dba5281e7c6ff838",
+    "subject": "improve subdomain and host matching (#3006)",
+    "date": "2026-02-03",
+    "test_files": [
+      "tests/test_routing.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "cb307c144e7b9092bf72b1a1dba5281e7c6ff838",
+    "base": "06f33b24182ad4e03ec35eb55b3daf358d12b11e",
+    "subject": "`redirect` defaults to 303 (#3092)",
+    "date": "2026-01-24",
+    "test_files": [
+      "tests/test_test.py",
+      "tests/test_utils.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "11c9fe9272e281b90abe89dc59f86e44ee453bab",
+    "base": "decab7ed68c5d6a096b110b63716a097d98ef2c9",
+    "subject": "Merge branch 'stable'",
+    "date": "2026-01-08",
+    "test_files": [
+      "tests/sansio/test_multipart.py",
+      "tests/test_debug.py",
+      "tests/test_formparser.py",
+      "tests/test_security.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "a9f6b3c7924912e62ea74f39f10fb611d6e7725e",
+    "base": "7d67f88e6c8ed49ab205e2b6b208aede8b9b27d7",
+    "subject": "Merge branch 'stable'",
+    "date": "2025-11-28",
+    "test_files": [
+      "tests/sansio/test_multipart.py",
+      "tests/test_debug.py",
+      "tests/test_formparser.py",
+      "tests/test_security.py",
+      "tests/test_serving.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "werkzeug",
+    "fix": "7d67f88e6c8ed49ab205e2b6b208aede8b9b27d7",
+    "base": "bb45f5d049078d9ee97de3a2d7f7a28b74ece7cf",
+    "subject": "Fix typos discovered by codespell (#3069)",
+    "date": "2025-11-26",
+    "test_files": [
+      "tests/test_test.py",
+      "tests/test_wrappers.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "656c391b60c93f2cb052967f7e9c66a8d678900d",
+    "base": "4f776f287abe8ccccad8085ecfd8e1dbf33466f0",
+    "subject": "Remove deprecations 9.0 (#3929)",
+    "date": "2026-12-09",
+    "test_files": [
+      "tests/test_deprecations.py",
+      "tests/test_testing.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "click",
+    "fix": "4f776f287abe8ccccad8085ecfd8e1dbf33466f0",
+    "base": "08b803cf32ceb2ae6a772c62d5da42757a897d44",
+    "subject": "Parser rewrite 2 (#3924)",
+    "date": "2026-12-09",
+    "test_files": [
+      "tests/test_arguments.py",
+      "tests/test_basic.py",
+      "tests/test_commands.py",
+      "tests/test_custom_classes.py",
+      "tests/test_deprecations.py",
+      "tests/test_imports.py",
+      "tests/test_normalization.py",
+      "tests/test_options.py",
+      "tests/test_parser.py",
+      "tests/test_shell_completion.py",
+      "tests/test_termui.py"
+    ],
+    "verdict": "task"
+  },
+  {
+    "repo": "click",
+    "fix": "08b803cf32ceb2ae6a772c62d5da42757a897d44",
+    "base": "e38188e9e205005d5af5f9e59df51904c984586a",
+    "subject": "Python 3.11 cleanups (#3921)",
+    "date": "2026-11-16",
+    "test_files": [
+      "tests/test_arguments.py",
+      "tests/test_deprecations.py",
+      "tests/test_options.py",
+      "tests/test_utils/test_sentinel.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "click",
+    "fix": "e38188e9e205005d5af5f9e59df51904c984586a",
+    "base": "8d0cd41bb5c36b792cc3a22d2c668472b8b9b079",
+    "subject": "Drop support for Python 3.10 (#3920)",
+    "date": "2026-11-12",
+    "test_files": [
+      "tests/test_basic.py",
+      "tests/test_options.py",
+      "tests/typing/typing_aliased_group.py",
+      "tests/typing/typing_confirmation_option.py",
+      "tests/typing/typing_edit.py",
+      "tests/typing/typing_group_kw_options.py",
+      "tests/typing/typing_help_option.py",
+      "tests/typing/typing_options.py",
+      "tests/typing/typing_password_option.py",
+      "tests/typing/typing_path.py",
+      "tests/typing/typing_progressbar.py",
+      "tests/typing/typing_prompt.py",
+      "tests/typing/typing_simple_example.py",
+      "tests/typing/typing_version_option.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "click",
+    "fix": "a46a95c733d0ed72f63cd2915f2bc4a09a7179f9",
+    "base": "8abb77a8432e03ed14a95f972b44f905279415a7",
+    "subject": "Help pages no longer break a line within a hyphenated word (#3902)",
+    "date": "2026-11-12",
+    "test_files": [
+      "tests/test_compat.py",
+      "tests/test_formatting.py"
+    ],
+    "verdict": "task"
+  },
+  {
+    "repo": "click",
+    "fix": "fdb65f4809719580436acb067410cec64433e5de",
+    "base": "dd149eb3129d887a22202c3fafa5ceb0e0d7018d",
+    "subject": "Add `context_settings` parameter to `CliRunner.invoke` (#3896)",
+    "date": "2026-11-06",
+    "test_files": [
+      "tests/test_termui.py",
+      "tests/test_testing.py"
+    ],
+    "verdict": "task"
+  },
+  {
+    "repo": "click",
+    "fix": "dd149eb3129d887a22202c3fafa5ceb0e0d7018d",
+    "base": "ac0e297ec2d7d78455a7d18ce306996e668c4a85",
+    "subject": "Merge stable into main (#3910)",
+    "date": "2026-11-06",
+    "test_files": [
+      "tests/test_abort_interrupt.py",
+      "tests/test_arguments.py",
+      "tests/test_basic.py",
+      "tests/test_commands.py",
+      "tests/test_context.py",
+      "tests/test_defaults.py",
+      "tests/test_formatting.py",
+      "tests/test_options.py",
+      "tests/test_stream_lifecycle.py",
+      "tests/test_termui.py",
+      "tests/test_testing.py",
+      "tests/test_types/test_File.py",
+      "tests/test_types/test_convert_type.py",
+      "tests/test_utils/test_echo.py",
+      "tests/test_utils/test_echo_via_pager.py",
+      "tests/test_utils/test_prompt.py",
+      "tests/test_utils/test_style.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "click",
+    "fix": "ac0e297ec2d7d78455a7d18ce306996e668c4a85",
+    "base": "2247b35ea1c47c727d7a06e51fa280e12a863ff6",
+    "subject": "Print `\\x04` and `\\x1a` input bytes as `^D` and `^Z` in `CliRunner` (#3878)",
+    "date": "2026-11-05",
+    "test_files": [
+      "tests/test_testing.py"
+    ],
+    "verdict": "task"
+  },
+  {
+    "repo": "click",
+    "fix": "2247b35ea1c47c727d7a06e51fa280e12a863ff6",
+    "base": "06b2a678741131fd577ce170e23e5ca0aeba0309",
+    "subject": "Add `Parameter.spec` and deprecate `human_readable_name` (#3877)",
+    "date": "2026-10-04",
+    "test_files": [
+      "tests/test_arguments.py",
+      "tests/test_deprecations.py",
+      "tests/test_options.py"
+    ],
+    "verdict": "task"
+  },
+  {
+    "repo": "click",
+    "fix": "06b2a678741131fd577ce170e23e5ca0aeba0309",
+    "base": "3cbaa76b6014be7427d1ab06b4af40f01e7c278e",
+    "subject": "Deprecate parameter names that are: not a Python identifier, or a Python Keyword, or not lower-cased (#3866)",
+    "date": "2026-09-22",
+    "test_files": [
+      "tests/test_arguments.py",
+      "tests/test_deprecations.py",
+      "tests/test_options.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "click",
+    "fix": "3cbaa76b6014be7427d1ab06b4af40f01e7c278e",
+    "base": "6aabf099bfdd4c1e75fe8d0e0d4241372b988ab1",
+    "subject": "Merge stable into main (#3876)",
+    "date": "2026-09-21",
+    "test_files": [
+      "tests/test_arguments.py",
+      "tests/test_info_dict.py",
+      "tests/test_types/test_Path.py",
+      "tests/test_utils/test_make_default_short_help.py",
+      "tests/typing/typing_path.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "click",
+    "fix": "6aabf099bfdd4c1e75fe8d0e0d4241372b988ab1",
+    "base": "36baa15ff831b939a22bc527cd76ce653ef6f66d",
+    "subject": "Stable (#3851)",
+    "date": "2026-09-05",
+    "test_files": [
+      "tests/test_abort_interrupt.py",
+      "tests/test_basic.py",
+      "tests/test_defaults.py",
+      "tests/test_exceptions/__init__.py",
+      "tests/test_exceptions/test_FileError.py",
+      "tests/test_options.py",
+      "tests/test_types/__init__.py",
+      "tests/test_types/test_Choice.py",
+      "tests/test_types/test_File.py",
+      "tests/test_types/test_FloatRange.py",
+      "tests/test_types/test_FuncParamType.py",
+      "tests/test_types/test_IntRange.py",
+      "tests/test_types/test_ParamType.py",
+      "tests/test_types/test_Path.py",
+      "tests/test_types/test_convert_type.py",
+      "tests/test_utils/test_sentinel.py"
+    ],
+    "verdict": "task"
+  },
+  {
+    "repo": "click",
+    "fix": "e1fd5946ab26aaf372009eaff1acf947140b40fb",
+    "base": "2103e157683c5e4cadc8ee1838df526a54bde9a4",
+    "subject": "Add support of `pathlib.Path` to `edit` (#3781)",
+    "date": "2026-08-19",
+    "test_files": [
+      "tests/test_termui.py",
+      "tests/typing/typing_edit.py"
+    ],
+    "verdict": "excluded: its tests fail on the change itself (pytest exit 2)"
+  },
+  {
+    "repo": "click",
+    "fix": "2103e157683c5e4cadc8ee1838df526a54bde9a4",
+    "base": "61b69e967e525bd502f5bf42def4d551e761fe0e",
+    "subject": "Forward all user's parameters set in `PAGER` and improve flag detection (#3777)",
+    "date": "2026-08-19",
+    "test_files": [
+      "tests/test_termui.py"
+    ],
+    "verdict": "task"
+  },
+  {
+    "repo": "click",
+    "fix": "f36d58bbd7f188178de2d4fe1d0292c510375ca7",
+    "base": "cbd7a4109da16ce58f54c2a618b4c986e3041fcf",
+    "subject": "Refactor pager stream handling (#3767)",
+    "date": "2026-08-17",
+    "test_files": [
+      "tests/test_termui.py",
+      "tests/test_utils/test_echo_via_pager.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "click",
+    "fix": "fc5c7f45da0a4443f60ba2d322fe4bf829977739",
+    "base": "150d1071d69c5cdad7de78590013ffe56cf9e3bb",
+    "subject": "Fix error reporting on Windows when an error is raised in the pager  (#3764)",
+    "date": "2026-08-16",
+    "test_files": [
+      "tests/test_termui.py"
+    ],
+    "verdict": "task"
+  },
+  {
+    "repo": "click",
+    "fix": "150d1071d69c5cdad7de78590013ffe56cf9e3bb",
+    "base": "8b44edfff7d9a6c895fa804148c16b3a0bc9efb5",
+    "subject": "Settles progress bar on its final position (#3769)",
+    "date": "2026-08-15",
+    "test_files": [
+      "tests/test_termui.py"
+    ],
+    "verdict": "task"
+  },
+  {
+    "repo": "click",
+    "fix": "8b44edfff7d9a6c895fa804148c16b3a0bc9efb5",
+    "base": "9c4dfdaebe0e6b2aabc566eb81f6f10eb5cd6ea1",
+    "subject": "Changed `tempfile.NamedTemporaryFile` mode to `w` (#3739)",
+    "date": "2026-08-14",
+    "test_files": [
+      "tests/test_termui.py"
+    ],
+    "verdict": "task"
+  },
+  {
+    "repo": "click",
+    "fix": "9c4dfdaebe0e6b2aabc566eb81f6f10eb5cd6ea1",
+    "base": "00e592cea702e0b2caa0dee42489fdb1c22cd845",
+    "subject": "Sort help args to make them reproducible (#3728)",
+    "date": "2026-08-09",
+    "test_files": [
+      "tests/test_commands.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "5e906a8afb67242dffdd91404dbf31f469054b15",
+    "base": "cfa01eeb7894a408af70b29d28c0b24f8680f9fb",
+    "subject": "`click.prompt` typing clarifications / improvements (#3407)",
+    "date": "2026-07-22",
+    "test_files": [
+      "tests/test_types.py",
+      "tests/test_utils/test_prompt.py",
+      "tests/typing/typing_prompt.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "cfa01eeb7894a408af70b29d28c0b24f8680f9fb",
+    "base": "333c28d79cd982990ee98eef61ec20ab1a4f38ba",
+    "subject": "Deprecate `isolated_filesystem` and document its limits (#3704)",
+    "date": "2026-07-20",
+    "test_files": [
+      "tests/test_arguments.py",
+      "tests/test_basic.py",
+      "tests/test_deprecations.py",
+      "tests/test_shell_completion.py",
+      "tests/test_testing.py",
+      "tests/test_utils/test_open_file.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "click",
+    "fix": "333c28d79cd982990ee98eef61ec20ab1a4f38ba",
+    "base": "7df2f82305f20f1611a9668b38d26933b648d807",
+    "subject": "Mark clearly functions private status. Deprecated Python 2 utilities. (#3695)",
+    "date": "2026-07-17",
+    "test_files": [
+      "tests/test_deprecations.py",
+      "tests/test_testing.py",
+      "tests/test_utils/test_KeepOpenFile.py",
+      "tests/test_utils/test_LazyFile.py",
+      "tests/test_utils/test_make_default_short_help.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "7df2f82305f20f1611a9668b38d26933b648d807",
+    "base": "b551fe85714c906565303fae98136d7c72b252ea",
+    "subject": "Add built-in PowerShell shell completion support (#3637)",
+    "date": "2026-07-16",
+    "test_files": [
+      "tests/test_shell_completion.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "b67832c2167e5b0ff6764a8c04a0a9087e697b5a",
+    "base": "8c1a0a7abbc1c36f70d1f65f3604acc46c5ce6ab",
+    "subject": "Fix parsing when a parameter is named `help` (#3678)",
+    "date": "2026-07-09",
+    "test_files": [
+      "tests/test_basic.py",
+      "tests/test_info_dict.py",
+      "tests/test_options.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "8c1a0a7abbc1c36f70d1f65f3604acc46c5ce6ab",
+    "base": "8a4ce842564ae94ab050062db8525196ad476c19",
+    "subject": "Strip all ANSI sequences (#3681)",
+    "date": "2026-07-09",
+    "test_files": [
+      "tests/test_compat.py",
+      "tests/test_formatting.py",
+      "tests/test_utils/test_style.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "8a4ce842564ae94ab050062db8525196ad476c19",
+    "base": "8dd4d60eb5ad4532abdd9b2809a7d9e2aa679b87",
+    "subject": "Validate `style()` color arguments (#3677)",
+    "date": "2026-07-08",
+    "test_files": [
+      "tests/test_utils/test_style.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "94c191ca6c9598865fc5672b85cf138845b337d5",
+    "base": "16fc00e2f4a2717a521084f193709a6058afc693",
+    "subject": "Add `@custom_version_option`, freeze `@version_option` (#3581)",
+    "date": "2026-07-07",
+    "test_files": [
+      "tests/test_basic.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "16fc00e2f4a2717a521084f193709a6058afc693",
+    "base": "fe3ad76e5807e7a401ed7520f051071c6ae1fa6e",
+    "subject": "Do not trigger a `BytesWarning` under `python -bb` (#3642)",
+    "date": "2026-07-02",
+    "test_files": [
+      "tests/test_types.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "fe3ad76e5807e7a401ed7520f051071c6ae1fa6e",
+    "base": "6ec99f89261b32f8a50848786eca055e1967659f",
+    "subject": "Strip ANSI from `confirm()` and `prompt()` (#3653)",
+    "date": "2026-07-02",
+    "test_files": [
+      "tests/test_termui.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "240603f240a9ff179d834fede836060d897c6980",
+    "base": "679a7a0eccbdded7a6e85680bdaaf08003765e01",
+    "subject": "Merge remote-tracking branch 'upstream/stable' into merge-stable-into-main",
+    "date": "2026-07-01",
+    "test_files": [
+      "tests/test_basic.py",
+      "tests/test_options.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "click",
+    "fix": "8a1b1a33d739be05b7e91251e3c0dde77c5e152f",
+    "base": "4fc0e90e1c19faf82bc18f8551eb1ed78dc738ac",
+    "subject": "Merge `stable` into `main` after `CHANGES` rST to Markdown conversion (#3563)",
+    "date": "2026-06-07",
+    "test_files": [
+      "tests/test_stream_lifecycle.py",
+      "tests/test_termui.py",
+      "tests/test_types.py",
+      "tests/test_utils.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "click",
+    "fix": "c48021040a50c659b74e24ac2b11c9c9c6620a21",
+    "base": "1a994adbb114d402275a614942e2f838a654e648",
+    "subject": "Add help parameter to arguments (#3473)",
+    "date": "2026-05-28",
+    "test_files": [
+      "tests/test_arguments.py",
+      "tests/test_info_dict.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "1a994adbb114d402275a614942e2f838a654e648",
+    "base": "6a141c3681027e8124ce5a3c70e608dbbebffafb",
+    "subject": "Merge stable into main (#3521)",
+    "date": "2026-05-27",
+    "test_files": [
+      "tests/test_arguments.py",
+      "tests/test_commands.py",
+      "tests/test_options.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "click",
+    "fix": "6a141c3681027e8124ce5a3c70e608dbbebffafb",
+    "base": "3a40e43e8f61761cb7bd4f3e27ae3060690a84eb",
+    "subject": "remove colorama (#3505)",
+    "date": "2026-05-24",
+    "test_files": [
+      "tests/test_utils.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "click",
+    "fix": "3a40e43e8f61761cb7bd4f3e27ae3060690a84eb",
+    "base": "c3535905c77a29afc84861b29d3ad366ce5451bd",
+    "subject": "Merge branch 'stable'",
+    "date": "2026-05-23",
+    "test_files": [
+      "tests/test_shell_completion.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "click",
+    "fix": "c3535905c77a29afc84861b29d3ad366ce5451bd",
+    "base": "bc36cd1a2b3bc18f401a98476154dbc5a2d212c9",
+    "subject": "Fix broken fish completion and multiline help string",
+    "date": "2026-05-23",
+    "test_files": [
+      "tests/test_shell_completion.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "bc36cd1a2b3bc18f401a98476154dbc5a2d212c9",
+    "base": "dbf4d14c712750c31e15916b659925683150533b",
+    "subject": "Merge branch 'stable'",
+    "date": "2026-05-21",
+    "test_files": [
+      "tests/test_defaults.py",
+      "tests/test_options.py",
+      "tests/test_termui.py",
+      "tests/test_testing.py",
+      "tests/test_utils.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "click",
+    "fix": "dbf4d14c712750c31e15916b659925683150533b",
+    "base": "4e869f3a172a58df077932dc80b130cdf4ba9774",
+    "subject": "Merge stable into main (#3479)",
+    "date": "2026-05-19",
+    "test_files": [
+      "tests/test_shell_completion.py",
+      "tests/test_utils.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "click",
+    "fix": "3bb230dcd5d751f8605b46e9df5a541639d5fd4e",
+    "base": "63274a79d08fdc5c19220696144489f7144a8547",
+    "subject": "WIP: Fix `HelpFormatter.write_usage` producing spurious characters (#3434)",
+    "date": "2026-05-16",
+    "test_files": [
+      "tests/test_formatting.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "click",
+    "fix": "63274a79d08fdc5c19220696144489f7144a8547",
+    "base": "7c99ebe23b931f27562d926814423cce85fd9766",
+    "subject": "`click.get_pager_file`: add tests (#1572 followup) (#3405)",
+    "date": "2026-05-16",
+    "test_files": [
+      "tests/test_termui.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "7c99ebe23b931f27562d926814423cce85fd9766",
+    "base": "d959898db264aaf07e70ad4eafa254286f9a5185",
+    "subject": "Make `TextWrapper` ANSI-aware (#3420)",
+    "date": "2026-05-15",
+    "test_files": [
+      "tests/test_formatting.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "d959898db264aaf07e70ad4eafa254286f9a5185",
+    "base": "ba745ac64037b7d4cdd0abce10446c0a2861935f",
+    "subject": "Add capture mode to `CliRunner` and revert default `fileno` exposure (#3391)",
+    "date": "2026-05-15",
+    "test_files": [
+      "tests/test_testing.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "ec8226954e2657324e7a25fec6657e4fbde33bcb",
+    "base": "3619563d9bf8763360d3f0d95eb76e43f26dea5e",
+    "subject": "Dual-option value arbitration: `first` vs. `last` vs. `most explicit` policy (#3404)",
+    "date": "2026-05-15",
+    "test_files": [
+      "tests/test_options.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "c943271a269e6941fcc51e3506ead074b9dda6be",
+    "base": "fc6c7c47edd6110b6bd5a1a5297b2035214b0cd1",
+    "subject": "Show custom error message in prompt with `hide_input=True` (#3256)",
+    "date": "2026-05-13",
+    "test_files": [
+      "tests/test_termui.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "fc6c7c47edd6110b6bd5a1a5297b2035214b0cd1",
+    "base": "5b9630f50fde938b72ad8c99542efe3a6f5717e2",
+    "subject": "`FuncParamType` should use `ValueError` message in `self.fail()` (#3211)",
+    "date": "2026-05-08",
+    "test_files": [
+      "tests/test_types.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "831c8f0948af519e45b90801d7430ff25451f972",
+    "base": "19fd4d6e18bc9fce451f92f422696b11169faa57",
+    "subject": "Add NoSuchCommand exception with suggestions for misspelled commands (#3228)",
+    "date": "2026-04-30",
+    "test_files": [
+      "tests/test_commands.py",
+      "tests/test_options.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "19fd4d6e18bc9fce451f92f422696b11169faa57",
+    "base": "c69643b60cf971cd5d8e5d3902632807ceab9b8f",
+    "subject": "Fix: Ensure fish completion handles multiline help strings correctly (#3126)",
+    "date": "2026-04-30",
+    "test_files": [
+      "tests/test_shell_completion.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "2468b70997a6ec27ced4b4867954c90da3f92075",
+    "base": "ddede2147c9370ab8275f81db4826b6895d2e7dc",
+    "subject": "Fix readline backspace/line-wrapping on linux (#2969)",
+    "date": "2026-04-30",
+    "test_files": [
+      "tests/test_utils.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "0cd28d6548f92e46396e0ffdd19ec5ea75b4b5e4",
+    "base": "8d3449517a97b6fd457a025bd9c3d2acfd301fa4",
+    "subject": "fix help hint showing shadowed option name (#3208)",
+    "date": "2026-04-29",
+    "test_files": [
+      "tests/test_formatting.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "b03f211e602d915f413068eba87ff08469b38477",
+    "base": "c8da1fcc2cb4523c1fb5bef7f0ca82394dde1efd",
+    "subject": "Auto-detect `type=UNPROCESSED` when `flag_value` has non-basic types (#3363)",
+    "date": "2026-04-28",
+    "test_files": [
+      "tests/test_options.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "c8da1fcc2cb4523c1fb5bef7f0ca82394dde1efd",
+    "base": "8a2b48901a08b3d2ec3a9bbd151948a9765368c6",
+    "subject": "Split string values from `default_map` for multi-value parameters (#3364)",
+    "date": "2026-04-28",
+    "test_files": [
+      "tests/test_defaults.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "8a2b48901a08b3d2ec3a9bbd151948a9765368c6",
+    "base": "30a7f7c8e6cf40c1a09f22ac83377c6ae1d201b5",
+    "subject": "`ParamType` and other typing improvements (#3371)",
+    "date": "2026-04-28",
+    "test_files": [
+      "tests/test_imports.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "8bd8b4a074c55c03b6eb5666edc44a9c43df38a2",
+    "base": "d777956105fde08e01dd895dde2b86ccdf558d59",
+    "subject": "add codespell pre-commit hook (#3373)",
+    "date": "2026-04-22",
+    "test_files": [
+      "tests/test_defaults.py",
+      "tests/test_options.py",
+      "tests/test_termui.py",
+      "tests/test_types.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "4a352253c9ff013e36d11e4a6820d36d00ff2cd4",
+    "base": "c7e1ba8448cbcb2cdd9c1c7f4a592e863dcc3995",
+    "subject": "Reduce blast-radius of `UNSET` in `default_map` (#3240)",
+    "date": "2026-04-16",
+    "test_files": [
+      "tests/test_defaults.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "76552ff1e8c85837f911fc34037e702ae4327eda",
+    "base": "8c95c73bd5ef89eac638f85f1904a104ba4b1a32",
+    "subject": "Show default string in prompt (#3328)",
+    "date": "2026-04-16",
+    "test_files": [
+      "tests/test_options.py",
+      "tests/test_termui.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "8c95c73bd5ef89eac638f85f1904a104ba4b1a32",
+    "base": "60cad4ad6583bf885c62d6f4597f3555d1ee1a0f",
+    "subject": "Reconcile default value passing and default activation (#3239)",
+    "date": "2026-04-16",
+    "test_files": [
+      "tests/test_options.py",
+      "tests/test_termui.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "89af4ae2d682e8ab9f14a036bad19e8990d828d4",
+    "base": "32010b9e9a33fa4981de7052c1ae1a71770613ef",
+    "subject": "Expose original file descriptor in `CliRunner` (#3244)",
+    "date": "2026-04-16",
+    "test_files": [
+      "tests/test_testing.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "452935115a4073a074069d5428db998766886b8b",
+    "base": "ac2dd7aadf08aa0ce7f75bf0e96b95ad5e62d1b9",
+    "subject": "Path normalization documentation clean-up + `shlex.split` extensive tests (#3330)",
+    "date": "2026-04-11",
+    "test_files": [
+      "tests/test_termui.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "ac2dd7aadf08aa0ce7f75bf0e96b95ad5e62d1b9",
+    "base": "1339fd3323357119a9c7a6326c788f80295954ce",
+    "subject": "Allow debugger interactions in tests (#3235)",
+    "date": "2026-04-11",
+    "test_files": [
+      "tests/test_testing.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "63ea71f9b0544b7c4ba21385a1164a7b29b17e42",
+    "base": "1458800409ed12076f18451889b0857db36aa522",
+    "subject": "Document and fix command sanitizing with `shlex.split` (#3245)",
+    "date": "2026-04-08",
+    "test_files": [
+      "tests/test_termui.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "1458800409ed12076f18451889b0857db36aa522",
+    "base": "04ef3a6f473deb2499721a8d11f92a7d2c0912f2",
+    "subject": "Fix speculative empty string check (#3299)",
+    "date": "2026-04-08",
+    "test_files": [
+      "tests/test_options.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "5850ef97230f84c74d0234ab0f30f23b398a6eee",
+    "base": "ae46cfd6bc997804893adc799589248eadcdbc29",
+    "subject": "Fix callable ``flag_value`` being instantiated when used as a default (#3225)",
+    "date": "2026-03-01",
+    "test_files": [
+      "tests/test_defaults.py",
+      "tests/test_options.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "ae46cfd6bc997804893adc799589248eadcdbc29",
+    "base": "b6afbf05ea6dbc8a4e7cdd448dd345c783973137",
+    "subject": "`NamedTextIOWrapper`: stop closing buffer (#3139)",
+    "date": "2026-02-28",
+    "test_files": [
+      "tests/test_stream_lifecycle.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "b6afbf05ea6dbc8a4e7cdd448dd345c783973137",
+    "base": "fa7f035ab58dc4d9b8818b92fbc6a8f3c3234af6",
+    "subject": "Hide `Sentinel.UNSET` values as `None` in `lookup_default()` (#3224)",
+    "date": "2026-02-27",
+    "test_files": [
+      "tests/test_defaults.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "ebcd548d50662bc8fa4f8b9ec7fe13cb8310bfaa",
+    "base": "7f7bbe4569ea68e8dabee232eade069ef3310aea",
+    "subject": "Fix handling of options which set both is_flag=False and flag_value=... (#3152)",
+    "date": "2025-11-19",
+    "test_files": [
+      "tests/test_options.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "b91bb9548a5617b1197add95e084d569f57149c3",
+    "base": "ea70da487b05d6bb758d472a3a9ffab4a5b7fcd5",
+    "subject": "Provide altered context to callbacks to hide `UNSET` values as `None` (#3137)",
+    "date": "2025-11-12",
+    "test_files": [
+      "tests/test_context.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "8d4051e9e57be1bfb5421e3eb5a93b4b42077b0c",
+    "base": "06f52a45782a0bd2cb9aa5f289afb68ac3b2b2e5",
+    "subject": "Ensure that `type_cast_value` never gets `UNSET` (#3090)",
+    "date": "2025-10-08",
+    "test_files": [
+      "tests/test_arguments.py",
+      "tests/test_options.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "8533c966b84783718e74286aa7b098f3ff1e9221",
+    "base": "5f86603a84e12bdec1584c15c9f982740e613c45",
+    "subject": "Fix rendering when `prompt_suffix` is empty (#3021)",
+    "date": "2025-10-01",
+    "test_files": [
+      "tests/test_utils.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "27aaed3fe5bcd6adedd6e91de234914af9859cf1",
+    "base": "2ed395b0b5ac4d56553ff715335f456f812cdc78",
+    "subject": "Fix default handling to defer `UNSET` normalization (#3079)",
+    "date": "2025-09-24",
+    "test_files": [
+      "tests/test_defaults.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "6a1c0d077311f180b356965914e2de5b9e0fdb44",
+    "base": "7d7183604158f064390539d83d4a19a978c6b08a",
+    "subject": "Hide `Sentinel.UNSET` values for defaults processed by `Context.invoke` (#3068)",
+    "date": "2025-09-24",
+    "test_files": [
+      "tests/test_commands.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "81a482fbfdd5a553cf4704f822ade04c3b102fbc",
+    "base": "23780fa3efcc471137aca7c6b4624164f760a647",
+    "subject": "Merge branch 'main' into stable",
+    "date": "2025-09-18",
+    "test_files": [
+      "tests/test_arguments.py",
+      "tests/test_basic.py",
+      "tests/test_chain.py",
+      "tests/test_context.py",
+      "tests/test_options.py",
+      "tests/test_termui.py",
+      "tests/test_utils.py"
+    ],
+    "verdict": "excluded: maintenance subject"
+  },
+  {
+    "repo": "click",
+    "fix": "701b313160be12752e49b3f7cea32402c0969a69",
+    "base": "3be1f33c8e0b13295853f6aa64d1f7412b5312df",
+    "subject": "Fix completions for quoted/escaped parameters in Fish (#3013)",
+    "date": "2025-08-09",
+    "test_files": [
+      "tests/test_shell_completion.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "1f4002096439d6661f1df5ceff7eccd3862153ac",
+    "base": "4f936ac1981645488f396953bc59e50445de00b6",
+    "subject": "Properly lazily import shutil (#3023)",
+    "date": "2025-08-08",
+    "test_files": [
+      "tests/test_imports.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "4f936ac1981645488f396953bc59e50445de00b6",
+    "base": "1c68e531ef5e45f6facdb777c720d0f984614b81",
+    "subject": "show correct auto complete value for nargs option in combination with flag option (#2816)",
+    "date": "2025-08-06",
+    "test_files": [
+      "tests/test_shell_completion.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "0be2bd385064053bb75f92db317de128db729d52",
+    "base": "c88f333de440c5066ff563f784a6561f4713cf78",
+    "subject": "Don't include envvar in error hint when envvar not configured (#2972)",
+    "date": "2025-07-22",
+    "test_files": [
+      "tests/test_options.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "737bfbd3122d96d41924323a3f45a8021c30d4c8",
+    "base": "7b72bfb8cd3a0cec38197f6786ed583b5b3737e7",
+    "subject": "fix a race in `click.testing.StreamMixer`'s finalization, seen in a multi-threaded context (#2991)",
+    "date": "2025-07-22",
+    "test_files": [
+      "tests/test_testing.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "eaf33a957975e7d0943fad8d2b4b905b6bd98cb9",
+    "base": "a1235aacb1be55dc66ddcfefbf64dec44b6ab54d",
+    "subject": "Fix rendering of Enum choices' default (#3004)",
+    "date": "2025-07-22",
+    "test_files": [
+      "tests/test_options.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "a1235aacb1be55dc66ddcfefbf64dec44b6ab54d",
+    "base": "565f36d5bc4a15d304337b749e113fb4477b1843",
+    "subject": "Fix Zsh completions with colons (#2846)",
+    "date": "2025-07-21",
+    "test_files": [
+      "tests/test_shell_completion.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  },
+  {
+    "repo": "click",
+    "fix": "565f36d5bc4a15d304337b749e113fb4477b1843",
+    "base": "5c1239b0116b66492cdd0848144ab3c78a04495a",
+    "subject": "Fix reconciliation of envvar with `default`, `flag_value` and `type` parameters for flag options (#2956)",
+    "date": "2025-07-01",
+    "test_files": [
+      "tests/test_arguments.py",
+      "tests/test_basic.py",
+      "tests/test_imports.py",
+      "tests/test_options.py"
+    ],
+    "verdict": "not examined: enough tasks"
+  }
+]
