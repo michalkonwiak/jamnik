@@ -17,6 +17,8 @@ A run showed "686k tokens" next to a budget. The number was right and still misl
 7. **Causes come from the record.** Above 100k tokens a run names the largest steps: what was read, and about how much it added. No model writes that text.
 8. **Cost stays the CLI's estimate at API prices.** JAMNIK keeps no price list.
 
+**Amended 2026-12-22.** Codex, like Claude Code, reports the whole session at the end of a resumed turn. JAMNIK took it for the turn alone, so follow-ups and fix turns with Codex counted the earlier turns again. It now subtracts the last report (checked against Codex CLI 0.179.0). Totals recorded before this for Codex runs with more than one turn are too high.
+
 ## Consequences
 
 - The defaults are judgment. One real question (686k) and two real bugfixes (141k and 155k) are the only runs behind them. They should move when the ledger has more.

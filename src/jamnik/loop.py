@@ -530,7 +530,7 @@ def _agent_turn(state: RunState, agent: Agent, prompt: str, spec: TaskSpec) -> R
     message = turn.message[:MESSAGE_CHARS].strip() or None
     update: dict[str, object] = {
         "session": turn.session or state.session,
-        "session_usage": turn.usage if turn.session_usage else None,
+        "session_usage": turn.usage if turn.session_usage else state.session_usage,
         "models": list(dict.fromkeys([*state.models, *usage.models])),
         "tokens": state.tokens + usage.tokens,
         "cost_usd": state.cost_usd + (usage.cost_usd or 0.0),

@@ -84,6 +84,7 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 - A question without a question mark at its end was run as a feature.
 - The agent's reply was cut to its last 1,500 characters.
 - A run failed to start when a branch with its name was left from another JAMNIK home.
+- Follow-ups and fix turns with Codex counted the tokens of the earlier turns again. Totals recorded before this for such runs are too high.
 - The cost of a resumed Claude Code session was counted again in every fix turn, because the CLI reports the whole session. Each turn now counts only its own share.
 - Cancel did nothing when JAMNIK Core was started by a process that ignores SIGINT, such as a shell's background job. The run kept working.
 - `AGENTS.md`, the instructions for agents working on JAMNIK, had been replaced by a self-reference; it is restored and current.
