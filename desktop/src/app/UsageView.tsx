@@ -15,6 +15,7 @@ import {
   resetText,
   ROLE_LABEL,
   share,
+  spendParts,
   since,
   windowLabel,
 } from "../core/usage";
@@ -238,7 +239,7 @@ function Headline({ data }: { data: UsageReport }) {
       <dl className="grid grid-cols-2 gap-x-6 gap-y-7 @2xl:grid-cols-[1.35fr_1fr_1fr_1fr] @2xl:items-end">
         <Figure
           lead
-          label="Tokens"
+          label="Tokens processed"
           value={formatTokens(totals.tokens)}
           note={change(totals.tokens, previous?.tokens)}
         />
@@ -264,6 +265,7 @@ function Headline({ data }: { data: UsageReport }) {
         />
       </dl>
       <p className="max-w-[90ch] text-[12px] leading-relaxed text-faint">
+        Every model call reads the conversation again, so tokens processed are many times what an agent took in.{" "}
         {previous && previous.calls > 0 && "Changes compare with the same number of days before. "}
         {totals.cost_usd !== null
           ? "Cost is what the tokens would cost at API prices, not what a subscription bills. "
@@ -307,10 +309,15 @@ function Breakdown({ data }: { data: UsageReport }) {
           ))}
         </Table>
         <dl className="flex flex-wrap gap-x-8 gap-y-2 text-[12.5px]">
-          <Pair name="Input" value={formatTokens(totals.input_tokens)} />
-          <Pair name="of it cached" value={part(totals.cached_input_tokens, totals.input_tokens)} />
-          <Pair name="Output" value={formatTokens(totals.output_tokens)} />
-          <Pair name="of it reasoning" value={part(totals.reasoning_tokens, totals.output_tokens)} />
+          {spendParts({
+            fresh_input: totals.input_tokens - (totals.cached_input_tokens ?? 0),
+            cached_input: totals.cached_input_tokens,
+            output: totals.output_tokens,
+            reasoning: null,
+          }).map((p) => (
+            <Pair key={p.label} name={p.label} value={part(p.tokens, totals.tokens)} />
+          ))}
+          <Pair name="Thinking, inside the output" value={part(totals.reasoning_tokens, totals.output_tokens)} />
         </dl>
       </Clause>
       <Clause title="Models">
@@ -412,7 +419,7 @@ function Tasks({
             }
             detail={[
               new Date(t.at * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" }),
-              t.run_id === null ? "compiled only" : (t.closed ?? t.status?.replace("_", " ")),
+              t.run_id === null ? "compiled only" : (t.closed ?? t.status?.replaceAll("_", " ")),
             ]
               .filter(Boolean)
               .join(", ")}

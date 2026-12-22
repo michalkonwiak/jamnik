@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunView } from "./protocol";
-import { actions, statusLabel, timeline } from "./runs";
+import { actions, statusLabel, timeline, waits } from "./runs";
 
 function run(over: Partial<RunView>): RunView {
   return {
@@ -13,6 +13,12 @@ function run(over: Partial<RunView>): RunView {
     models: [],
     reviewer: null,
     user_tools: false,
+    mode: "implement",
+    exchanges: [],
+    reply: null,
+    steps: [],
+    live: null,
+    spend: null,
     worktree: "/w",
     branch: "jamnik/run-1",
     base: "abc",
@@ -24,6 +30,8 @@ function run(over: Partial<RunView>): RunView {
     rounds: 0,
     reviewed: false,
     tokens: 0,
+    budgeted_tokens: 0,
+    budgeted_usd: 0,
     cost_usd: 0,
     agent_seconds: 0,
     bundle: null,
@@ -80,6 +88,8 @@ describe("actions", () => {
       resume: true,
       take: false,
       drop: true,
+      reply: false,
+      extend: false,
     });
   });
 
@@ -92,5 +102,22 @@ describe("actions", () => {
     const closed = run({ phase: "done", status: "verified", closed: "taken" });
     expect(Object.values(actions(closed)).some(Boolean)).toBe(false);
     expect(statusLabel(closed)).toBe("Taken");
+  });
+
+  it("offers a follow-up on an answer and never a take or a drop", () => {
+    const answered = run({ mode: "ask", branch: "", phase: "done", status: "answered", session: "s" });
+    expect(actions(answered)).toMatchObject({ take: false, drop: false, reply: true });
+    expect(waits(answered)).toBe(false);
+  });
+
+  it("offers no take when the change is empty", () => {
+    const empty = run({ phase: "done", status: "no_change", bundle: null });
+    expect(actions(empty).take).toBe(false);
+    expect(waits(empty)).toBe(false);
+  });
+
+  it("offers more budget to a run its budget stopped", () => {
+    expect(actions(run({ mode: "ask", status: "over_budget", session: "s" })).extend).toBe(true);
+    expect(actions(run({ mode: "ask", status: "over_budget", session: null })).extend).toBe(false);
   });
 });

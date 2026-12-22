@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from jamnik.capabilities import flags_used
-from tests.agent_fakes import FAKE, FIXED, MAKEFILE, Fake, cart, worktree_of
+from tests.agent_fakes import BROKEN, FAKE, FIXED, MAKEFILE, Fake, cart, worktree_of
 from tests.gh_fake import FakeGh, pull
 
 root = Path(sys.argv[1]).resolve()
@@ -27,6 +27,28 @@ for args in (["remote", "add", "origin", str(remote)], ["push", "-q", "-u", "ori
 subprocess.run(["git", "init", "-q", "-b", "main", str(root / "notes")], check=True)
 (root / "notes" / "README.md").write_text("# Notes\n")
 
+ANSWER = """**Mostly yes.** The total is right for ordinary carts, and wrong in two cases.
+
+## What goes wrong
+
+1. A discount above 100% makes the total negative (`src/shop/cart.py:4`).
+2. A quantity of 0 stays in the cart.
+
+| Case | Today | Expected |
+| --- | --- | --- |
+| 120% discount | -400 | rejected |
+| quantity 0 | kept | removed |
+
+## What I would do
+
+- Reject a percent outside 0 to 100 in `apply_discount`.
+- Drop the item when its quantity reaches 0.
+
+```python
+if not 0 <= percent <= 100:
+    raise ValueError("percent must be between 0 and 100")
+```
+"""
 agent = root / "codex"
 flags = " ".join(f for group in flags_used("codex").values() for f in group)
 effort = [{"reasoningEffort": e, "description": d} for e, d in (("low", "Quick"), ("high", "Slow"))]
@@ -65,6 +87,7 @@ agent.write_text(FAKE.format(python=sys.executable).replace("log = Path", probe 
 agent.chmod(0o700)
 fake = Fake(root)
 retry_tree = Path(worktree_of(repo)).with_name("shop-2")
+costly = cart(str(retry_tree.with_name("shop-6")))
 fake.steps(
     {"fail": "ERROR: You've hit your usage limit. Try again later."},
     {"sleep": 30},
@@ -77,6 +100,11 @@ fake.steps(
             ],
         }
     },
+    {"message": ANSWER, "usage": {"cached_input_tokens": 60_000}, "tokens": 80_000},
+    {"message": "Yes. `subtotal_cents` never checks the sign.", "tokens": 90_000, "sleep": 2},
+    {"message": "Both files already do that, so I changed nothing."},
+    {"write": {costly: BROKEN}, "message": "Not done yet.", "tokens": 2_100_000},
+    {"write": {costly: FIXED + "# capped\n"}, "message": "Capped the discount."},
 )
 FakeGh(root).save(
     signed_in=False,

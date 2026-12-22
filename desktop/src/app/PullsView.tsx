@@ -334,7 +334,7 @@ function PullPage({
       }
       return text;
     },
-    onSuccess: onTask,
+    onSuccess: (text) => onTask(text),
   });
   const p = pull.data;
   if (!p)

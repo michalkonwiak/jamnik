@@ -1,6 +1,7 @@
 import { useDeferredValue, useState } from "react";
+import { modeInfo } from "../core/modes";
 import type { Project, RunBrief, RunView } from "../core/protocol";
-import { statusLabel, statusTone } from "../core/runs";
+import { statusLabel, statusTone, waits } from "../core/runs";
 import { Button, Empty, ErrorNote, Glyph, Inching, Mark } from "../ui/kit";
 import { type MenuItem, useMenu } from "../ui/Menu";
 import { carry } from "../ui/motion";
@@ -14,11 +15,11 @@ const LISTED = 50;
 /** Runs in the order they concern the user: a decision to make, work under way, then the past. */
 function sorted(runs: RunView[]) {
   const working = runs.filter((r) => !r.closed && r.status === "running" && !r.interrupted);
-  const waiting = runs.filter((r) => !r.closed && !working.includes(r));
+  const waiting = runs.filter(waits);
   return [
     { title: "Needs you", runs: waiting },
     { title: "Working", runs: working },
-    { title: "Done", runs: runs.filter((r) => r.closed) },
+    { title: "Done", runs: runs.filter((r) => !working.includes(r) && !waits(r)) },
   ].filter((g) => g.runs.length);
 }
 
@@ -67,11 +68,12 @@ export function Runs({
       >
         <Mark tone={r.closed ? "neutral" : statusTone(r)} className="mt-1" />
         <span className="flex min-w-0 flex-col">
-          <span data-title className={`w-fit max-w-full truncate text-[13px] ${r.closed ? "text-muted" : "font-medium"}`}>
+          <span data-title className={`w-fit max-w-full truncate text-[13px] ${r.closed || r.status === "answered" ? "text-muted" : "font-medium"}`}>
             {r.intent ?? `Run ${r.id}`}
           </span>
           <span className="flex gap-2 text-[12px] text-faint">
             <span>{statusLabel(r)}</span>
+            {r.mode !== "implement" && <span>{modeInfo(r.mode).label}</span>}
             <span >#{r.id}</span>
           </span>
         </span>

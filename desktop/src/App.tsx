@@ -3,7 +3,7 @@ import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
 import { Activity, lazy, type ReactNode, Suspense, useCallback, useEffect, useState } from "react";
 import { pickProject } from "./app/actions";
 import { ChangesView } from "./app/ChangesView";
-import { Composer } from "./app/Composer";
+import { Composer, type Draft } from "./app/Composer";
 import { CoreGate } from "./app/CoreGate";
 import { keys, useCoreStatus, useInitialize, useRunEvents, useRuns } from "./app/core";
 import { Guide } from "./app/Guide";
@@ -22,7 +22,7 @@ import { UsageView } from "./app/UsageView";
 import { Welcome } from "./app/Welcome";
 import { call, inDesktop } from "./core/client";
 import { setHome } from "./core/paths";
-import { PROTOCOL, type Project, type RunView } from "./core/protocol";
+import { type Mode, PROTOCOL, type Project, type RunView } from "./core/protocol";
 import { Button, Callout, ErrorNote, Inching } from "./ui/kit";
 
 const Palette = lazy(() => import("./app/Palette"));
@@ -38,7 +38,7 @@ export function App() {
   const [theme, setTheme, themeError] = useTheme();
   const preferences = usePreferences();
   const [dialog, setDialog] = useState<"settings" | "commands" | "guide" | null>(null);
-  const [drafts] = useState(() => new Map<string, string>());
+  const [drafts] = useState(() => new Map<string, Draft>());
   const [messages] = useState(() => new Map<string, string>());
   const wide = useWide();
   const docked = useWide(DOCKED);
@@ -94,9 +94,9 @@ export function App() {
     saveLocal(LAST_PROJECT, p.root);
   };
   /** Put a request in the composer. An unfinished one stays; the new one goes below it. */
-  const request = (text: string) => {
-    const kept = drafts.get(at)?.trim();
-    drafts.set(at, kept ? `${kept}\n\n${text}` : text);
+  const request = (text: string, mode: Mode | null = null) => {
+    const kept = drafts.get(at)?.text.trim();
+    drafts.set(at, { text: kept ? `${kept}\n\n${text}` : text, mode });
     setFresh((n) => n + 1);
     openRun(null);
   };
@@ -245,6 +245,7 @@ export function App() {
                       runId={run}
                       onStarted={openRun}
                       onChanges={() => go("changes")}
+                      onTask={request}
                       {...panes}
                     />
                   )}

@@ -1,30 +1,26 @@
-import { Modal } from "../ui/Modal";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { call } from "../core/client";
+import { answers } from "../core/modes";
+import { runModel } from "../core/models";
 import { tildify } from "../core/paths";
-import type { Failure, Finding, Project, RunView } from "../core/protocol";
-import {
-  actions,
-  formatSeconds,
-  formatTokens,
-  statusLabel,
-  statusTone,
-  timeline,
-} from "../core/runs";
-import { type Mood, useWidth } from "../ui/Dog";
-import { Button, Callout, Clause, Dog, Empty, ErrorNote, Fold, Glyph, Inching, Inline, Mono, Segmented, Status } from "../ui/kit";
-import { choiceLabel, runModel } from "../core/models";
-import { ROLE_LABEL } from "../core/usage";
+import type { Finding, Mode, Project, RunView } from "../core/protocol";
+import { actions, formatSeconds, statusLabel, statusTone, timeline } from "../core/runs";
+import { useWidth } from "../ui/Dog";
+import { Button, Callout, Dog, Empty, ErrorNote, Fold, Glyph, Inching, Inline, Mono, Segmented, Status } from "../ui/kit";
+import { Markdown } from "../ui/Markdown";
+import { Modal } from "../ui/Modal";
 import { OutputText } from "../ui/Output";
+import { AnswerPanel } from "./AnswerPanel";
 import { keys, useRuns } from "./core";
 import { DiffView } from "./DiffView";
 import { ReportView } from "./ReportView";
+import { AT_WORK, Busy, FailureNote, OverBudget, RunDetails, useRunActions, Working } from "./run-parts";
 import { Workspace } from "./layout";
 import { Ledger, Line } from "./SpecView";
 import { TrustReview } from "./TrustPanel";
 
-interface Props {
+export interface RunProps {
   project: Project;
   runId: number;
   wide: boolean;
@@ -32,9 +28,10 @@ interface Props {
   onCloseInspector: () => void;
   onStarted: (runId: number) => void;
   onChanges: () => void;
+  onTask: (text: string, mode: Mode | null) => void;
 }
 
-export function RunPanel(props: Props) {
+export function RunPanel(props: RunProps) {
   const runs = useRuns(props.project.root);
   const listed = runs.data?.find((r) => r.id === props.runId);
   // The list holds the latest runs; search also opens older ones.
@@ -54,60 +51,22 @@ export function RunPanel(props: Props) {
         <ErrorNote error={runs.error ?? older.error} />
       </div>
     );
-  return <Run {...props} run={run} />;
+  return answers(run.mode) ? <AnswerPanel {...props} run={run} /> : <Run {...props} run={run} />;
 }
 
-type Tab = "evidence" | "changes" | "agent";
+type Tab = "evidence" | "changes";
 
-function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, onChanges }: Props & { run: RunView }) {
-  const client = useQueryClient();
+/** A change, or a run of the checks: what came of it, then the diff and the evidence. */
+function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, onChanges }: RunProps & { run: RunView }) {
   const [selectedTab, setTab] = useState<Tab>("evidence");
-  const tab = selectedTab === "changes" && run.closed ? "evidence" : selectedTab;
-  const [taken, setTaken] = useState<string[] | null>(null);
+  const checksOnly = run.mode === "verify";
+  const tab = selectedTab === "changes" && (run.closed || checksOnly) ? "evidence" : selectedTab;
+  const { act, taken } = useRunActions(project, run, onStarted);
   const [confirm, setConfirm] = useState<"drop" | "take" | null>(null);
   const can = actions(run);
   const ran = runModel(run);
   const params = { repo: project.root, run_id: run.id };
-  const refresh = () => {
-    void client.invalidateQueries({ queryKey: keys.openRuns });
-    return client.invalidateQueries({ queryKey: keys.runs(project.root) });
-  };
-
-  const act = useMutation({
-    mutationFn: async (action: "cancel" | "resume" | "take" | "drop" | "retry") => {
-      switch (action) {
-        case "cancel":
-          await call("runs.cancel", params);
-          return;
-        case "resume":
-          await call("runs.resume", params);
-          return;
-        case "take":
-          setTaken((await call("runs.take", params)).files);
-          return;
-        case "drop":
-          await call("runs.drop", params);
-          return;
-        case "retry": {
-          const agent = run.agent === "codex" ? "codex" : "claude";
-          const { run_id } = await call("runs.start", {
-            repo: project.root,
-            compile_id: run.compile_id,
-            agent,
-            agent_model: run.model,
-            effort: run.effort,
-            reviewer: run.reviewer,
-            max_rounds: run.limits.max_rounds,
-            max_tokens: run.limits.max_tokens,
-            max_usd: run.limits.max_usd,
-          });
-          onStarted(run_id);
-          return;
-        }
-      }
-    },
-    onSettled: refresh,
-  });
+  const working = run.status === "running" && !run.interrupted;
 
   const diff = useQuery({
     queryKey: ["diff", project.root, run.id, run.phase, run.rounds, run.status],
@@ -124,17 +83,21 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, o
       <header className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[12.5px] text-faint">
           <Status tone={run.closed ? "neutral" : statusTone(run)}>{statusLabel(run)}</Status>
-          <span>
-            {ran.provider} {ran.name}
-            {ran.effort ? `, ${ran.effort}` : ""}
-          </span>
-          <span >Run #{run.id}</span>
+          {run.agent && (
+            <span>
+              {ran.provider} {ran.name}
+              {ran.effort ? `, ${ran.effort}` : ""}
+            </span>
+          )}
+          <span>Run #{run.id}</span>
         </div>
-        <h1 data-carried className="display selectable line-clamp-4 w-fit text-[clamp(23px,4cqw,34px)]">
+        <h1 data-carried className="display selectable line-clamp-3 w-fit text-[clamp(20px,3cqw,27px)]">
           {run.intent ?? `Run ${run.id}`}
         </h1>
       </header>
-      <Trace run={run} />
+      {checksOnly
+        ? working && <Busy run={run} />
+        : run.status !== "no_change" && <Trace run={run} />}
 
       <div className="flex flex-col gap-3 empty:hidden">
         <ErrorNote error={act.error} />
@@ -142,6 +105,8 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, o
           <FailureNote failure={run.failure} note={run.note} onRetry={() => act.mutate("retry")} busy={act.isPending} />
         )}
         {run.failure?.kind === "untrusted" && <TrustReview root={run.repo} />}
+        {run.status === "over_budget" && !run.closed && <OverBudget run={run} act={act} can={can.extend} />}
+        {run.note && !run.failure && run.status !== "over_budget" && <Callout>{run.note}</Callout>}
         {run.interrupted && !run.closed && (
           <Callout title="Interrupted">
             No process is driving this run. Resume continues from the last checkpoint ({run.phase}); Drop deletes its
@@ -162,8 +127,15 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, o
         )}
       </div>
 
+      {run.message && !working && (
+        <section aria-label="What the agent says">
+          <Markdown text={run.message} />
+        </section>
+      )}
+
+      {run.status !== "no_change" && (
       <div className="flex flex-col gap-7">
-        <Segmented
+        {!checksOnly && <Segmented
           look="tabs"
           label="Section"
           value={tab}
@@ -171,9 +143,8 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, o
           options={[
             { value: "evidence", label: "Evidence" },
             { value: "changes", label: "Changes", count: changed, disabled: run.closed !== null },
-            { value: "agent", label: "Agent" },
           ]}
-        />
+        />}
         <div key={tab} className="rise flex min-w-0 flex-col gap-8">
           {tab === "evidence" &&
             (bundle ? (
@@ -221,7 +192,9 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, o
             ) : (
               <Empty>
                 {run.status === "running" && !run.interrupted
-                  ? "Checks run as soon as the agent finishes its turn."
+                  ? checksOnly
+                    ? "The checks are running."
+                    : "Checks run as soon as the agent finishes its turn."
                   : "This run stopped before verification."}
               </Empty>
             ))}
@@ -237,10 +210,9 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, o
             ) : (
               <DiffView text={diff.data.text} truncated={diff.data.truncated} />
             ))}
-
-          {tab === "agent" && <AgentNotes run={run} />}
         </div>
       </div>
+      )}
 
       {confirm && (
         <Modal
@@ -290,10 +262,14 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, o
                 ? "Checks passed. Review the changes before applying them to your checkout."
                 : "Verification is incomplete or some checks failed. Review the evidence before applying the changes."))
             : can.cancel
-              ? "The agent edits its own copy. Your checkout stays as it is."
+              ? checksOnly
+                ? "The checks run on your files as they are."
+                : "The agent edits its own copy. Your checkout stays as it is."
               : can.resume
                 ? "Nothing is lost: the run stopped at a checkpoint."
-                : "This run left nothing to take."}
+                : run.bundle?.changed_files.length
+                  ? "The run did not finish. Its changes stay in its own copy."
+                  : "This run left nothing to take."}
       </p>
       <div className="flex flex-wrap gap-2">
         {can.drop && (
@@ -320,42 +296,7 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, o
     </div>
   );
 
-  const inspector = (
-    <div className="flex h-full flex-col gap-8 overflow-y-auto p-5">
-      <section aria-label="Usage" className="flex flex-col gap-5">
-        <div>
-          <div className="display text-[30px]">{formatTokens(run.tokens)}</div>
-          <div className="text-[12px] text-faint">agent tokens of {formatTokens(run.limits.max_tokens)} allowed</div>
-          <Budget used={run.tokens} cap={run.limits.max_tokens} />
-        </div>
-        <dl className="flex flex-col gap-2 text-[12.5px]">
-          <Stat label="Agent time" value={formatSeconds(run.agent_seconds)} />
-          <Stat label="Fix rounds" value={`${run.rounds} of ${run.limits.max_rounds}`} />
-          <Stat label="Cost" value={run.cost_usd ? `$${run.cost_usd.toFixed(2)}` : "not reported"} />
-        </dl>
-      </section>
-      <Calls project={project} run={run} />
-      <Clause title="Where">
-        <dl className="flex flex-col gap-3 text-[12.5px]">
-          <Field
-            label={ran.confirmed ? "Model, as the CLI reported it" : "Model requested"}
-            value={[ran.name, ran.effort].filter(Boolean).join(", ")}
-          />
-          {!ran.confirmed && run.status !== "running" && (
-            <p className="-mt-2 text-[12px] leading-relaxed text-faint">
-              {ran.provider} did not report which model answered.
-            </p>
-          )}
-          {run.reviewer && <Field label="Reviewer" value={choiceLabel(run.reviewer)} />}
-          {!run.closed && <Field label="Branch" value={run.branch} mono />}
-          {!run.closed && <Field label="Worktree" value={tildify(run.worktree)} mono />}
-          <Field label="Base" value={run.base.slice(0, 12)} mono />
-          {run.commit && <Field label="Commit" value={run.commit.slice(0, 12)} mono />}
-          <Field label="Spec" value={`compile #${run.compile_id}`} mono />
-        </dl>
-      </Clause>
-    </div>
-  );
+  const inspector = <RunDetails project={project} run={run} />;
 
   return (
     <Workspace
@@ -377,12 +318,13 @@ function Trace({ run }: { run: RunView }) {
   const reach = (width * (now + 1)) / steps.length;
   const active = steps.find((s) => s.state === "active")?.phase;
   const work = active && AT_WORK[active];
+  const working = run.status === "running" && !run.interrupted;
   const good = run.status === "verified" && run.closed !== "dropped";
   return (
     <div className="relative">
       {width > 0 && (
         <Dog
-          height={44}
+          height={working ? 44 : 30}
           reach={reach}
           at={0}
           mood={work ? work.mood : good ? "glad" : "still"}
@@ -390,7 +332,7 @@ function Trace({ run }: { run: RunView }) {
           className="relative z-10 translate-y-px"
         />
       )}
-      {work && width > 0 && <Working key={active} says={work.says} reach={reach} width={width} />}
+      {work && width > 0 && <Working key={active} says={work.says} doing={run.live?.doing ?? null} reach={reach} width={width} />}
       <ol ref={track} aria-label="Run phases" className="grid grid-cols-5 border-t border-line-strong">
         {steps.map((s) => (
           <li
@@ -412,80 +354,6 @@ function Trace({ run }: { run: RunView }) {
         ))}
       </ol>
     </div>
-  );
-}
-
-type Phase = ReturnType<typeof timeline>[number]["phase"];
-
-/** What the dog does in a phase, and what it says at the start, after a minute, and after five. */
-type AtWork = { mood: Mood; says: [string, string, string] };
-
-const AT_WORK: Partial<Record<Phase, AtWork>> = {
-  execute: { mood: "digging", says: ["Working, digging in…", "Still digging…", "This one is buried deep…"] },
-  verify: { mood: "sniffing", says: ["Sniffing out what broke…", "Still sniffing…", "Checking every corner…"] },
-  fix: { mood: "digging", says: ["Digging again…", "Still digging…", "This one is buried deep…"] },
-  review: { mood: "sniffing", says: ["A second nose is on it…", "Still sniffing…", "Reading every line…"] },
-  finish: { mood: "walking", says: ["Bringing it back…", "Bringing it back…", "Bringing it back…"] },
-};
-
-/** Stands in front of the dog, or above its back once that is where the room is. */
-function Working({ says, reach, width }: { says: AtWork["says"]; reach: number; width: number }) {
-  const [age, setAge] = useState(0);
-  useEffect(() => {
-    const timers = [setTimeout(() => setAge(1), 60_000), setTimeout(() => setAge(2), 300_000)];
-    return () => timers.forEach(clearTimeout);
-  }, []);
-  const ahead = reach < width / 2;
-  return (
-    <span
-      aria-hidden
-      className="absolute text-[12.5px] text-muted"
-      style={ahead ? { top: 14, left: Math.max(reach, 88) + 36 } : { top: -2, left: 18 }}
-    >
-      {says[age]}
-    </span>
-  );
-}
-
-const FAILURE_TITLE: Record<Failure["kind"], string> = {
-  limit: "The agent hit its usage limit",
-  auth: "The agent CLI is not signed in",
-  missing: "The agent CLI was not found",
-  timeout: "The agent ran out of time",
-  untrusted: "The repository is not trusted for this run",
-  unsupported: "The agent CLI version does not fit this JAMNIK",
-  other: "The agent stopped with an error",
-};
-
-function FailureNote({
-  failure,
-  note,
-  onRetry,
-  busy,
-}: {
-  failure: Failure;
-  note: string | null;
-  onRetry: () => void;
-  busy: boolean;
-}) {
-  return (
-    <Callout
-      tone="refuted"
-      title={FAILURE_TITLE[failure.kind]}
-      actions={
-        <Button onClick={onRetry} disabled={busy}>
-          Retry with the same spec
-        </Button>
-      }
-    >
-      <p>{failure.advice}</p>
-      {note && (
-        <details className="mt-2">
-          <summary className="link w-fit text-[12px]">What the CLI said</summary>
-          <OutputText label="CLI output" text={note} />
-        </details>
-      )}
-    </Callout>
   );
 }
 
@@ -520,104 +388,5 @@ function Evidence({ findings, preexisting }: { findings: Finding[]; preexisting:
         ))}
       </Ledger>
     </div>
-  );
-}
-
-function AgentNotes({ run }: { run: RunView }) {
-  if (!run.message && !run.note && !run.review) return <Empty>The agent has not reported yet.</Empty>;
-  return (
-    <div className="flex flex-col gap-6">
-      {run.message && (
-        <Clause title="Agent's summary">
-          <OutputText prose label="Agent summary" text={run.message} />
-        </Clause>
-      )}
-      {run.review && (
-        <Clause title="Review" aside={run.review.approve ? "approved" : "changes requested"}>
-          {run.review.findings.length === 0 ? (
-            <Empty>No findings.</Empty>
-          ) : (
-            <Ledger>
-              {run.review.findings.map((f, i) => (
-                <Line key={f.file + f.problem} id={`R${i + 1}`} note={<Mono>{f.file}</Mono>}>
-                  <span className="selectable">{f.problem}</span>
-                </Line>
-              ))}
-            </Ledger>
-          )}
-        </Clause>
-      )}
-      {run.note && !run.failure && (
-        <Clause title="Note">
-          <OutputText prose label="Agent note" text={run.note} />
-        </Clause>
-      )}
-    </div>
-  );
-}
-
-function Budget({ used, cap }: { used: number; cap: number }) {
-  const part = Math.min(1, used / cap);
-  return (
-    <div aria-hidden className="mt-2.5 h-1 bg-ink/10">
-      <div
-        className={`h-full origin-left transition-[scale] duration-500 ease-(--out) ${part > 0.85 ? "bg-refuted" : "bg-ink"}`}
-        style={{ scale: `${Math.max(part, used ? 0.01 : 0)} 1` }}
-      />
-    </div>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between gap-3">
-      <dt className="text-faint">{label}</dt>
-      <dd >{value}</dd>
-    </div>
-  );
-}
-
-function Field({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <dt className="text-[12px] text-faint">{label}</dt>
-      <dd className={`selectable break-all ${mono ? "font-mono text-[11px]" : ""}`}>{value}</dd>
-    </div>
-  );
-}
-
-/** Every model call of this task, JAMNIK's own included. */
-function Calls({ project, run }: { project: Project; run: RunView }) {
-  const calls = useQuery({
-    queryKey: [...keys.usage, "calls", run.id, run.phase, run.rounds, run.status],
-    queryFn: () =>
-      call("usage.calls", { repo: project.root, run_id: run.id, compile_id: run.compile_id }),
-    placeholderData: keepPreviousData,
-  });
-  if (calls.error) return <ErrorNote error={calls.error} />;
-  if (!calls.data?.length) return null;
-  return (
-    <Clause title="Model calls">
-    <ul aria-label="Model calls" className="flex flex-col gap-3 text-[12.5px]">
-      {calls.data.map((c) => (
-        <li key={c.id} className="flex flex-col">
-          <span className="flex justify-between gap-3">
-            <span>{ROLE_LABEL[c.role]}</span>
-            <span >
-              {c.input_tokens === null ? "—" : formatTokens(c.input_tokens + (c.output_tokens ?? 0))}
-            </span>
-          </span>
-          <span className="flex justify-between gap-3 text-[12px] text-faint">
-            <span className="truncate">
-              {c.reported[0] ?? (c.model ? `${c.model}, requested` : "default model")}
-            </span>
-            <span className="shrink-0">
-              {c.ok ? formatSeconds(c.seconds) : `failed, ${formatSeconds(c.seconds)}`}
-            </span>
-          </span>
-        </li>
-      ))}
-    </ul>
-    </Clause>
   );
 }

@@ -1046,3 +1046,94 @@ body:has([data-reduce="true"]) .veil + * {
     grid-template-rows: auto minmax(0, 1fr);
   }
 }
+
+/* An agent's reply -------------------------------------------------------------------------- */
+
+.markdown {
+  max-width: 74ch;
+  font-size: 15px;
+  line-height: 1.65;
+}
+.markdown > :first-child {
+  margin-top: 0;
+}
+.markdown :is(p, ul, ol, pre, blockquote, table) {
+  margin-block: 0.8em;
+}
+.markdown :is(h2, h3, h4) {
+  margin: 1.6em 0 0.5em;
+  font-weight: 640;
+  line-height: 1.3;
+  letter-spacing: -0.012em;
+}
+.markdown h2 {
+  font-size: 20px;
+}
+.markdown h3 {
+  font-size: 17px;
+}
+.markdown h4 {
+  font-size: 15px;
+}
+.markdown :is(ul, ol) {
+  padding-left: 1.5em;
+}
+.markdown ul {
+  list-style: disc;
+}
+.markdown ol {
+  list-style: decimal;
+}
+.markdown li + li {
+  margin-top: 0.35em;
+}
+.markdown li::marker {
+  color: var(--faint);
+}
+.markdown li > :is(p, ul, ol) {
+  margin-block: 0.35em;
+}
+.markdown strong {
+  font-weight: 660;
+}
+.markdown code {
+  font-family: var(--font-mono);
+  font-size: 0.82em;
+  font-stretch: 80%;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  padding: 0.1em 0.35em;
+}
+.markdown pre {
+  overflow-x: auto;
+  background: var(--sunken);
+  padding: 14px 16px;
+  line-height: 1.6;
+}
+.markdown pre code {
+  background: none;
+  padding: 0;
+  font-size: 12px;
+}
+.markdown blockquote {
+  padding-left: 1em;
+  border-left: 2px solid var(--line-strong);
+  color: var(--muted);
+}
+.markdown hr {
+  margin-block: 1.6em;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.markdown table {
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.markdown :is(th, td) {
+  padding: 0.45em 1.2em 0.45em 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.markdown th {
+  font-weight: 600;
+}

@@ -4,12 +4,12 @@ import { Modal } from "../ui/Modal";
 
 const steps = [
   [
-    "Describe one change",
-    "Write the outcome and anything to leave alone. Compile builds a plan from your request and the repository. Read it and answer any open questions.",
+    "Ask, or say what to change",
+    "A question gets an answer and changes nothing. A change gets a plan to look over first. JAMNIK tells them apart from your words; you can switch.",
   ],
   [
     "Choose what can run",
-    "Review the project commands before granting trust. Start run lets your agent edit a separate copy of the code. Your agent account limits apply.",
+    "Review the project commands before granting trust. A change is made in a separate copy of the code. Your agent account limits apply.",
   ],
   [
     "Decide what to keep",

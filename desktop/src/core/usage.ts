@@ -1,15 +1,46 @@
 // How usage reads in the UI. Core did the counting; this is only presentation.
-import type { Bucket, CallRole, LimitWindow, Totals } from "./protocol";
+import type { Bucket, CallRole, LimitWindow, RunUsage, Totals } from "./protocol";
 
 export type Range = "7" | "30" | "90" | "all";
 export type Metric = "tokens" | "seconds" | "cost_usd";
 
 export const ROLE_LABEL: Record<CallRole, string> = {
   compile: "Compile",
+  answer: "Answers",
   implement: "Implement",
   fix: "Fix turns",
   review: "Review",
 };
+
+export interface Part {
+  label: string;
+  tokens: number;
+  color: string;
+  note?: string;
+}
+
+/** The parts of a total. They add up to it, so nothing is shown twice. */
+export function spendParts(u: Pick<RunUsage, "fresh_input" | "cached_input" | "output" | "reasoning">): Part[] {
+  const said = u.cached_input !== null;
+  const parts: Part[] = [
+    { label: said ? "New input" : "Input", tokens: u.fresh_input, color: "var(--series-agent)" },
+    {
+      label: "Read again from cache",
+      tokens: u.cached_input ?? 0,
+      color: "var(--line-strong)",
+      note: "the conversation so far, on every call",
+    },
+    {
+      label: "Output",
+      tokens: u.output,
+      color: "var(--series-own)",
+      note: u.reasoning ? `${share(u.reasoning, u.output)} of it thinking` : undefined,
+    },
+  ];
+  return parts.filter((p) => p.tokens > 0);
+}
+
+export const nearBudget = (spent: number, budget: number) => spent >= budget * 0.8;
 
 /** Midnight at the start of the range, local time. Today counts as one of its days. */
 export function since(range: Range, now: Date): number | null {

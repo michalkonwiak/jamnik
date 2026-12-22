@@ -44,11 +44,18 @@ const shot = async (name) => {
         .map((a) => a.finished.catch(() => {})),
     ),
   );
-  const overflow = await page.evaluate(() =>
-    [...document.querySelectorAll("body,main,.document,.pane,.spine,aside,dialog[open],button,article")]
-      .filter((el) => el.scrollWidth > el.clientWidth + 2 && el.clientWidth)
-      .map((el) => el.tagName + " " + el.className),
-  );
+  const wider = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll("body,main,.document,.pane,.spine,aside,dialog[open],button,article")]
+        .filter((el) => el.scrollWidth > el.clientWidth + 2 && el.clientWidth)
+        .map((el) => el.tagName + " " + el.className),
+    );
+  let overflow = await wider();
+  // A resize reaches the layout a few frames later.
+  for (let i = 0; overflow.length && i < 10; i++) {
+    await page.waitForTimeout(50);
+    overflow = await wider();
+  }
   assert.deepEqual(overflow, [], name);
   const saturated = await page.evaluate(() =>
     [
@@ -273,7 +280,7 @@ try {
     await page.getByText(/The request changed since/).waitFor({ state: "hidden" });
     await radio("Agent prompt").click();
     await button("Commands").click();
-    await page.getByRole("combobox").waitFor();
+    await page.getByRole("dialog").getByRole("combobox").waitFor();
     await shot("palette");
     await page.getByRole("option", { name: "Dark" }).click();
     await page.waitForSelector('html[data-theme="dark"]');
@@ -357,10 +364,8 @@ try {
     await radio("Changes").click();
     await page.getByText("src/shop/cart.py", { exact: true }).first().waitFor();
     await shot("diff");
-    await radio("Changes").press("ArrowRight");
     await page.setViewportSize({ width: 1280, height: 820 });
     await page.getByText("Updated cart.py.").waitFor();
-    await shot("agent");
     await button("Take changes").click();
     await shot("confirm-take");
     await button("Apply to checkout").click();
@@ -466,6 +471,66 @@ try {
     await shot("usage-compact");
     await page.setViewportSize({ width: 1280, height: 820 });
 
+    // A question: no plan, no copy, no evidence; the answer is the page and the talk goes on.
+    await page.keyboard.press("Meta+1");
+    await page.keyboard.press("Meta+n");
+    await field.fill("is the cart total right? if not what can i do");
+    await button("Mode: Ask, picked from the text").waitFor();
+    await shot("ask");
+    await button("Mode: Ask, picked from the text").click();
+    await shot("modes");
+    await page.getByRole("radio", { name: /^Review/ }).click();
+    await button("Mode: Review").click();
+    await page.getByRole("radio", { name: /^Auto/ }).first().click();
+    await field.press("Meta+Enter");
+    await page.getByRole("heading", { name: "What goes wrong" }).waitFor();
+    await page.getByRole("cell", { name: "rejected" }).waitFor();
+    assert.equal(await button("Take changes").count(), 0);
+    assert.equal(await page.getByLabel("Run phases").count(), 0);
+    assert.equal(git("branch", "--list", "jamnik/*").includes("run-3"), false);
+    await page.getByText("It is not your plan's limit", { exact: false }).waitFor();
+    await shot("answer");
+    await page.getByLabel("Follow-up").fill("Can it go negative?");
+    await page.getByLabel("Follow-up").press("Meta+Enter");
+    await page.locator('main .dog[data-mood="sniffing"]').waitFor();
+    await shot("answering");
+    await page.getByText("never checks the sign", { exact: false }).waitFor();
+    await shot("follow-up");
+    await page.setViewportSize({ width: 540, height: 420 });
+    await shot("answer-compact");
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await button("Make these changes").click();
+    await button("Mode: Implement").waitFor();
+    assert.match(await field.inputValue(), /Make the changes this answer recommends/);
+    // A change that turns out to need none: the reply, and nothing to take.
+    await field.fill("Reject a negative percent.");
+    await field.press("Meta+Enter");
+    await button("Start run").click();
+    await page.getByText("so I changed nothing", { exact: false }).waitFor();
+    assert.equal(await button("Take changes").count(), 0);
+    await shot("no-change");
+    // The checks alone: no agent.
+    await page.keyboard.press("Meta+n");
+    await field.fill("run the tests");
+    await button("Run checks").click();
+    await page.getByText(/^Checks (pass|fail)$/).first().waitFor();
+    await page.getByText("No model was called", { exact: false }).waitFor();
+    await shot("checks");
+    // A run stopped by its own budget says so, and goes on from the same session.
+    await page.keyboard.press("Meta+n");
+    await field.fill("Cap the discount in cart.py.");
+    await field.press("Meta+Enter");
+    await button("Start run").click();
+    await page.getByText("Stopped at this run's budget").waitFor();
+    assert.equal(await button("Take changes").count(), 0);
+    await shot("over-budget");
+    await button("Continue with the same budget again").click();
+    await page.getByText("Capped the discount.").waitFor();
+    await button("Take changes").waitFor();
+    await button("Drop run").click();
+    await button("Delete worktree").click();
+    await page.getByText("Dropped", { exact: true }).first().waitFor();
+
     // Project: memory, permissions, setup.
     await page.keyboard.press("Meta+5");
     await page.getByText("No facts yet.", { exact: false }).waitFor();
@@ -506,7 +571,7 @@ try {
     await project("notes");
     await page.getByText("No runs yet.", { exact: false }).waitFor();
     await page.keyboard.press("Meta+k");
-    await page.getByRole("combobox").fill("discounts above");
+    await page.getByRole("dialog").getByRole("combobox").fill("discounts above");
     await page.getByRole("option").filter({ hasText: "shop" }).first().waitFor();
     await shot("search");
     await page.getByRole("option").filter({ hasText: "#2" }).click();
@@ -519,7 +584,7 @@ try {
     await page.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();
     await button("Project: shop").waitFor();
     await page.keyboard.press("Meta+4");
-    await page.locator("main table").getByRole("button", { name: /cart/ }).first().click();
+    await page.locator("main table").getByRole("button", { name: /Reject discounts/ }).first().click();
     await page.getByLabel("Run phases").waitFor();
     await page.locator("nav[aria-label=Runs] button").filter({ hasText: "#1" }).click();
     await button("Drop run").click();

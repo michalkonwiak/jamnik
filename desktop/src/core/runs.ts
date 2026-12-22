@@ -1,5 +1,6 @@
 // How a run reads in the UI. Pure functions over Core's RunView: no rules Core owns are
 // re-derived here, only presentation.
+import { answers, edits } from "./modes";
 import type { Phase, RunView, Status } from "./protocol";
 
 export type StepState = "done" | "active" | "pending" | "skipped" | "stopped";
@@ -40,30 +41,35 @@ export function timeline(run: RunView): Step[] {
 
 export type Tone = "confirmed" | "refuted" | "inconclusive" | "running" | "neutral";
 
-type Standing = Pick<RunView, "status" | "closed" | "interrupted">;
+type Standing = Pick<RunView, "mode" | "status" | "closed" | "interrupted">;
 
 export function statusTone(run: Standing): Tone {
   if (run.interrupted) return "inconclusive";
   const tones: Record<Status, Tone> = {
     running: "running",
+    answered: "neutral",
+    no_change: "neutral",
     verified: "confirmed",
     refuted: "refuted",
     inconclusive: "inconclusive",
-    over_budget: "refuted",
+    over_budget: "inconclusive",
     failed: "refuted",
   };
   return tones[run.status];
 }
 
 export function statusLabel(run: Standing): string {
-  if (run.closed) return run.closed === "taken" ? "Taken" : "Dropped";
+  if (run.closed && run.closed !== "empty") return run.closed === "taken" ? "Taken" : "Dropped";
   if (run.interrupted) return "Interrupted";
+  const checks = run.mode === "verify";
   const labels: Record<Status, string> = {
     running: "Running",
-    verified: "Verified",
-    refuted: "Refuted",
+    answered: "Answered",
+    no_change: "No changes",
+    verified: checks ? "Checks pass" : "Verified",
+    refuted: checks ? "Checks fail" : "Refuted",
     inconclusive: "Inconclusive",
-    over_budget: "Over budget",
+    over_budget: "Stopped by its budget",
     failed: "Failed",
   };
   return labels[run.status];
@@ -72,13 +78,24 @@ export function statusLabel(run: Standing): string {
 /** What the user can do with the run now. Core still refuses anything that is not allowed. */
 export function actions(run: RunView) {
   const open = run.closed === null;
+  const ended = run.status !== "running";
+  const isolated = edits(run.mode);
   return {
     cancel: open && run.status === "running" && !run.interrupted,
     resume: open && run.interrupted,
-    take: open && run.phase === "done",
-    drop: open && (run.status !== "running" || run.interrupted),
+    // Only a change can be taken, so a run without one never offers it.
+    take: open && isolated && run.phase === "done" && !!run.bundle?.changed_files.length,
+    drop: open && isolated && (ended || run.interrupted),
+    /** Another message to the same session. */
+    reply: open && ended && !!run.session && answers(run.mode),
+    /** More room for a run its own budget stopped. */
+    extend: open && !!run.session && run.status === "over_budget",
   };
 }
+
+/** Whether the user still has something to do with it. An answer waits for nothing. */
+export const waits = (run: Standing) =>
+  !run.closed && (run.interrupted || (run.status !== "running" && edits(run.mode) && run.status !== "no_change"));
 
 export function formatTokens(n: number): string {
   if (n < 1000) return String(n);
