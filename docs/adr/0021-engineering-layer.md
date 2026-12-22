@@ -28,7 +28,7 @@ Rules:
 2. A violation an agent can fix (`Rules-protected`, `Rules-boundary`, `Rules-size`, `Tests-intact`) is `refuted` and goes back to the agent as a fix turn with the rule and the offending paths. One that needs a person (`Rules-approve`, `Rules-gates`, an unreadable file) is `inconclusive`: no fix turn, and the run cannot end `verified`.
 3. Only new violations count. An import or a skipped test that was there at HEAD is not the agent's doing.
 4. `Tests-intact` is exempt when the request asks to remove or skip tests. The exemption is a word match, so it can be too generous. It errs toward letting the user's stated intent through.
-5. The no-progress stop applies only after a fix turn. Output is compared after removing timings and hex addresses, so a flaky duration does not count as progress.
+5. The no-progress stop applies only after a fix turn. Output is compared after removing timings, hex addresses, and paths under the temporary directory (fresh for every sandboxed check), so a changed duration or temp path does not count as progress.
 
 ## Consequences
 

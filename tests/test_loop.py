@@ -536,8 +536,32 @@ def test_a_fix_turn_that_leaves_the_same_failure_ends_the_run(repo: Path, fake: 
     run(repo, "napraw rabat", "--max-rounds", "3")
 
     state = last_run(repo)
-    assert len(fake.calls) == 2
+    tails = [r.tail for r in state.bundle.runs] if state.bundle else []
+    assert len(fake.calls) == 2, tails
     assert state.status is loop.Status.REFUTED
+    assert "same checks failing with the same output" in (state.note or "")
+
+
+def test_a_fresh_temporary_path_in_the_output_is_still_the_same_failure(
+    repo: Path, fake: Fake
+) -> None:
+    # Each check gets its own TMPDIR, and tools print paths under it (pytest's tmp_path).
+    fresh_dir = 'mktemp -d "$${TMPDIR:-/tmp}/t.XXXXXX"; '
+    (repo / "Makefile").write_text(MAKEFILE.replace("test:\n\t", "test:\n\t@" + fresh_dir))
+    subprocess.run(["git", "commit", "-qam", "Print a temp dir"], cwd=repo, check=True)
+    trust.grant(scan(repo))
+    wt = worktree_of(repo)
+    fake.steps(
+        {"write": {cart(wt): BROKEN}},
+        {"write": {cart(wt): BROKEN + "\n# tried something\n"}},
+        {"write": {cart(wt): FIXED}},
+    )
+
+    run(repo, "napraw rabat", "--max-rounds", "3")
+
+    state = last_run(repo)
+    tails = [r.tail for r in state.bundle.runs] if state.bundle else []
+    assert len(fake.calls) == 2, tails
     assert "same checks failing with the same output" in (state.note or "")
 
 

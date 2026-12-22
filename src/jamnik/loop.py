@@ -365,7 +365,11 @@ def _verify(state: RunState, spec: TaskSpec, reviewer: Backend | None) -> RunSta
     return state.model_copy(update=update | {"phase": Phase.FINISH})
 
 
-_NOISE = re.compile(r"\b\d+(?:\.\d+)?\s*(?:ms|s|sec|seconds)\b|0x[0-9a-fA-F]+")
+# What differs between two runs of the same failing check: timings, addresses, and paths under
+# the temporary directory, which the check sandbox makes fresh for every check.
+_NOISE = re.compile(
+    r"\b\d+(?:\.\d+)?\s*(?:ms|s|sec|seconds)\b|0x[0-9a-fA-F]+|(?:/private)?/(?:var/folders|tmp)/\S*"
+)
 
 
 def _failures(bundle: Bundle) -> set[tuple[str, str]]:
