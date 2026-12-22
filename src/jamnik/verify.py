@@ -238,8 +238,9 @@ def _within(
     return Verdict.CONFIRMED, f"changed only {', '.join(changed)}" if changed else "no file changed"
 
 
-def verify(spec: TaskSpec, compile_id: int, repo: Repo, timeout: int = TIMEOUT_S) -> Bundle:
+def verify(spec: TaskSpec, compile_id: int, repo: Repo, timeout: int | None = None) -> Bundle:
     runs: dict[str, Evidence] = {}
+    timeout = TIMEOUT_S if timeout is None else timeout
 
     def run(command: str) -> Evidence:
         if command not in runs:

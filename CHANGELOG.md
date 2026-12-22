@@ -45,6 +45,7 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 ### Fixed
 
 - `AGENTS.md`, the instructions for agents working on JAMNIK, had been replaced by a self-reference; it is restored and current.
+- A run no longer ends `verified` when one of the repository's checks could not decide (timed out or blocked by the sandbox); it ends `inconclusive` and says which check.
 - `jamnik doctor` no longer reports agent docs for naming a file by its basename or relative to a subpackage, a script defined in a subpackage's `package.json`, or an npm built-in command, and reports a symlinked `CLAUDE.md` once.
 
 ## 0.1.0 (unreleased)

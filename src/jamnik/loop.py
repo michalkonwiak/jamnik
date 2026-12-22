@@ -489,6 +489,16 @@ def _finish(state: RunState, spec: TaskSpec) -> RunState:
         note = "the agent changed no file"
     elif state.bundle and state.bundle.refuted:
         status = Status.INCONCLUSIVE
+    elif undecided := [
+        c
+        for c in (state.bundle.checks if state.bundle else ())
+        if c.verdict is not Verdict.CONFIRMED
+    ]:
+        # The Definition of Done needs the repository's checks to pass. One that could not
+        # decide (timed out, blocked by the sandbox) leaves the run unproven, not verified.
+        status = Status.INCONCLUSIVE
+        reasons = "; ".join(f"{c.id}: {c.reason}" for c in undecided[:3])
+        note = note or f"not every repository check could decide ({reasons})"
     elif any(f.verdict is Verdict.CONFIRMED for f in findings):
         status = Status.VERIFIED
     return state.model_copy(

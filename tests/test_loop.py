@@ -442,3 +442,23 @@ def test_a_run_changed_after_it_finished_is_not_taken(repo: Path, fake: Fake) ->
     assert result.exit_code == 1
     assert "changed after it was verified" in " ".join(result.output.split())
     assert not (repo / "late.py").exists()
+
+
+def test_a_run_whose_repository_check_cannot_decide_is_not_verified(
+    repo: Path, fake: Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jamnik import verify
+
+    (repo / "Makefile").write_text(
+        MAKEFILE.replace("test:\n\tgrep -q fixed", "test:\n\tsleep 5; grep -q fixed")
+    )
+    subprocess.run(["git", "commit", "-qam", "Slow tests"], cwd=repo, check=True)
+    monkeypatch.setattr(verify, "TIMEOUT_S", 1)
+    fake.steps({"write": {cart(worktree_of(repo)): FIXED}})
+
+    result = run(repo, "napraw rabat")
+
+    state = last_run(repo)
+    assert state.status is loop.Status.INCONCLUSIVE, result.output
+    assert "DoD-test: timed out" in (state.note or "")
+    assert result.exit_code == 1
