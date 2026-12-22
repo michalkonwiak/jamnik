@@ -20,7 +20,7 @@ What comes next and what has to be true before it starts. A feature is added whe
 The gate for everything below. Plan: [VALIDATION.md](VALIDATION.md).
 
 1. Build tasks with headroom (free): diagnostic tasks and decoys in the `warehouse` fixture are built; bug-fix tasks from real repositories, selected by a rule fixed in advance, are next. The `raw-retry` control arm is built.
-2. Staged pilot, each stage approved separately: stage 1 is `raw` on the 4 diagnostic tasks, at most 8 calls ([VALIDATION.md](VALIDATION.md) "Budget").
+2. Staged pilot, each stage approved separately ([VALIDATION.md](VALIDATION.md) "Budget"). Stage 1 done: no headroom on the diagnostic fixture. Next: the rule-grounded review measurement (7 calls), then stage 3 on 20 real tasks from werkzeug and click once the harness runs them.
 3. Main run on representative and holdout tasks: `raw`, `raw-retry`, `jamnik-offline`, `jamnik-loop`, sized from the pilot.
 4. Publish the results, negative ones included, with a cause for every JAMNIK loss. Then decide on model compile (keep or remove) and on the compiler's scope.
 
@@ -44,9 +44,8 @@ Exit: a holdout result for silent failures, first pass, regressions, tokens, and
 | Linux check sandbox | Linux users ask for headless runs |
 | Graph-based context ranking or tree-sitter | The large-repository eval shows the lexical ranking failing |
 | Parallel attempts | The benchmark shows a task class where one attempt often fails |
-| Model-judged intent check (ADR 0021) | The pilot shows real agents producing changes like the 4 decoys verification misses (`evals/results/decoys-20261222.json`) |
+| Rule-grounded review for medium-risk specs that cite business rules (ADR 0022) | The review measurement flags the wrong decoys without flagging the correct pilot changes |
 | Lazy baseline: skip the pre-run checks for low-risk tasks | Run data shows baseline check time is a large share of a run |
-| Old tests against new code, as evidence for the user | The edited-assertion decoy shows up in real runs |
 
 ## Not planned
 

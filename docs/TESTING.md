@@ -90,6 +90,9 @@ The cases in `evals/compiler/adversarial.json` flag potential unsupported detail
 ```sh
 uv run python -m evals.bench validate
 uv run python -m evals.bench decoys       # free: wrong solutions must fail grading
+uv run python -m evals.bench replay FILE  # free: JAMNIK's verdict on recorded changes
+uv run python -m evals.bench review --dry-run   # what the review measurement would cost
+uv run python -m evals.real.mine          # free (network to clone): real tasks by the fixed rule
 uv run python -m evals.bench run --repeats 3 --workers 1 --out evals/outcome/runs/m1-codex-x3.jsonl
 uv run python -m evals.bench report evals/outcome/runs/m1-codex-x3.jsonl --expected-repeats 3
 ```

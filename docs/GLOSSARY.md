@@ -68,6 +68,14 @@ Each term has one meaning in code and docs.
 
 **Project rules.** What a repository declares in `jamnik.toml` and `verify` checks by code on every agent change: protected paths, paths that need approval, import boundaries, change-size limits, and required quality gates (`rules.py`, ADR 0021). They are read from the trusted origin repository, not from a run's worktree.
 
-**Tests intact.** The default project rule that refutes a change which removes a test that existed before it, or adds a skip or xfail marker to one, unless the request asks for that. It catches a change that turns the suite green by weakening it.
+**Tests intact.** The default project rule about a change that removes, skips, or edits tests that existed before it. JAMNIK runs the old version of the test file against the new code: if it still passes, the change hid nothing (a test was replaced by a stronger one); if it fails, a removed or skipped test refutes the change and an edited one waits for the user (`Tests-edited`). It catches a change that turns the suite green by weakening it.
 
 **No-progress stop.** The end of a headless run's fix turns when the last turn changed no file, or left the same checks refuted with the same output. The run ends `refuted` instead of spending another turn.
+
+**Old tests on new code.** The check behind `Tests-intact` and `Tests-edited`: the HEAD version of a changed test file, run against the agent's code with the trusted test command.
+
+**Rule-grounded review.** The model review that reads the full text of the business rules the spec cites, from the trusted repository, along with the spec and the diff, and must quote the rule a change breaks. Selective: it runs only for high-risk specs today (ADR 0022).
+
+**Decoy.** A hand-written plausible wrong solution to a benchmark task (`evals/outcome/decoys/`). It must fail the grading; it shows what verification can and cannot catch.
+
+**Replay.** Applying a recorded agent change to a fresh copy of its task and asking JAMNIK's verification for a verdict, without a model call (`evals.bench replay`). It counts correct changes JAMNIK would refuse.

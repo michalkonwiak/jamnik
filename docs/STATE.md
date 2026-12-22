@@ -92,6 +92,11 @@ Start a session here. Update this file after each finished stage. Rules for mode
   - Built: project rules in `jamnik.toml` (`rules.py`: protected, approve, boundaries, size, gates) and `Tests-intact` on by default; `jamnik.toml` in the trust hash and read from the origin; `doctor` shows the rules. A fix turn that changes nothing or repeats the same failure ends the run.
   - Benchmark, free: the `warehouse` fixture with 4 diagnostic and 2 held-out tasks (all 31 tasks pass `evals.bench validate`), `run` skips holdout splits unless named, 8 decoys with `evals.bench decoys`, and `tokens_per_correct` / `seconds_per_correct` in the report. Decoys: JAMNIK refused 4 of 8, and 2 of the 6 that pass the agent's own suite, both through the new rules (`evals/results/decoys-20261222.json`).
   - Waiting for approval: pilot stage 1, `raw` on the 4 diagnostic tasks, at most 8 Codex calls (VALIDATION.md "Budget").
+- **Semantic verification and real tasks (2026-12-22): ADR 0022; pilot stage 1 done (4 of 10 approved Codex calls).**
+  - Stage 1: Codex alone passed all 4 diagnostic tasks, added tests each time, and once implemented an unrequested rule. Replay found one false refusal by `Tests-intact` (a replaced test). Fixed by running the old tests on the new code; `Tests-edited` holds changes that alter behavior an old test pinned. Decoys: 3 of 6 suite-passing ones held, up from 2. Replay: 0 of 4 correct changes refused.
+  - Rule-grounded review: the high-risk review now reads the cited doc rules from the origin repository. `evals.bench review` measures it (7 calls, waiting for approval).
+  - Real tasks: 20 from werkzeug and click by the fixed rule (`evals/real/`, 6 holdout). babel not mined yet. `evals.bench` cannot run them yet.
+  - Dogfooding started ([DOGFOODING.md](DOGFOODING.md)): offline compile and `verify` on JAMNIK's own change found a misclassification (fixed) and a real test failure.
 
 ## What the measurements say
 
@@ -109,10 +114,11 @@ Start a session here. Update this file after each finished stage. Rules for mode
 
 ## Next tasks
 
-1. **Validation:** pilot stage 1 waits for approval (at most 8 calls). Free meanwhile: mine representative tasks from real repositories by the selection rule in [VALIDATION.md](VALIDATION.md), and validate them with `evals.bench validate`.
-2. **v0.1.0 checklist ([RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md)):** run the release workflow by hand and install its `.dmg` on a clean account; merge the changelog sections. The real-session rows need a small model budget from the maintainer.
-3. **Model checks waiting for a budget:** one high-risk headless run with the unattended workflow (about 2 calls) to confirm the agent now carries the task out; one isolated Claude headless run on `shop_discount_rounding` (1 call) to compare its tokens with the 154,948 of the non-isolated run in `evals/results/headless-real-20261221.json`. The 2026-12-21 budgets (6 + 6 calls) are spent.
-4. **Client registration:** try `jamnik mcp` in Claude Code, Codex, and Cursor (the maintainer's sessions, no extra eval calls).
+1. **Validation:** the rule-grounded review measurement waits for approval (7 calls). Free meanwhile: make `evals.bench` run `evals/real` tasks (upstream checkout at `base`, pinned environment, grade with the change's tests and the suite), then mine babel. Stage 3 (up to 28 calls) needs both and an approval.
+2. **Dogfooding:** keep using offline compile and `verify` on JAMNIK changes and log what happens in [DOGFOODING.md](DOGFOODING.md). Open items there: the trust prompt lists `ruff format`; sandboxed `verify` is about 50% slower than an unsandboxed run.
+3. **v0.1.0 checklist ([RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md)):** run the release workflow by hand and install its `.dmg` on a clean account; merge the changelog sections. The real-session rows need a small model budget from the maintainer.
+4. **Model checks waiting for a budget:** one high-risk headless run with the unattended workflow (about 2 calls) to confirm the agent now carries the task out; one isolated Claude headless run on `shop_discount_rounding` (1 call) to compare its tokens with the 154,948 of the non-isolated run in `evals/results/headless-real-20261221.json`. The 2026-12-21 budgets (6 + 6 calls) are spent.
+5. **Client registration:** try `jamnik mcp` in Claude Code, Codex, and Cursor (the maintainer's sessions, no extra eval calls).
 
 ## Commands
 

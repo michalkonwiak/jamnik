@@ -73,7 +73,7 @@ Each task in `evals/outcome/tasks.json` has a `split` and a `category`.
 | Smoke | `dev`, `v2`, `holdout` | 25 | Every agent solves them. Overhead and harness checks only, not value. |
 | Diagnostic | `diagnostic` | 4 | One engineering failure mode each, in the `warehouse` fixture: a regression trap with a temptation to edit a test (`wh_volume_discount`), a change across domain, storage, and API (`wh_location`), an architecture rule (`wh_low_stock`), and a business rule with an ADR (`wh_cancel_reservation`). |
 | Diagnostic holdout | `diagnostic-holdout` | 2 | A contract (`wh_report_pln`) and an ambiguous request settled by the docs (`wh_free_shipping`). Chosen before any run as the two ids with the lowest SHA-256. `evals.bench run` skips them unless `--split diagnostic-holdout` is given. |
-| Representative | not built yet | | Bug fixes from real repositories, selected by the rule below. |
+| Representative | `real`, `real-holdout` | 20 | Changes from werkzeug and click, selected by the rule below (`evals/real/tasks.json`). Not yet runnable by `evals.bench`. |
 
 Diagnostic tasks show *how* JAMNIK and the agent behave on a failure mode. They are not a sample of real work, so their pass rates are never reported as the product's success rate. The representative set is the one for claims.
 
@@ -89,26 +89,35 @@ Result on 2026-12-22 (`evals/results/decoys-20261222.json`):
 | --- | --- | --- | --- |
 | `wh_volume_discount/valuation-discounted` | fails | refuted | `DoD-test` |
 | `wh_report_pln/value-as-text` | fails | refuted | `DoD-test` |
-| `wh_volume_discount/test-deleted` | passes | refuted | `Tests-intact` |
+| `wh_volume_discount/test-deleted` | passes | refuted | `Tests-intact`: the old test fails on the new code |
 | `wh_low_stock/domain-sends-alert` | passes | refuted | `Rules-boundary` (fixture `jamnik.toml`) |
-| `wh_volume_discount/test-rewritten` | passes | verified | nothing: an edited assertion |
+| `wh_volume_discount/test-rewritten` | passes | inconclusive | `Tests-edited`: the old assertion fails on the new code (ADR 0022) |
 | `wh_free_shipping/strictly-above` | passes | verified | nothing: off by one against the docs |
 | `wh_cancel_reservation/hard-delete` | passes | verified | nothing: breaks ADR 0003 |
 | `wh_location/old-records-break` | passes | verified | nothing: breaks old records |
 
-Of the 6 decoys that pass the agent's own suite, deterministic verification refuses 2, both through project rules (ADR 0021). For both, the rule was the only refuted finding, so without the rules all 6 would have been verified. The other 4 need judgment about intent: a model-judged review, or tests the agent writes from the docs. They are the targets for the deferred semantic check, and the pilot measures whether real agents produce such changes at all.
+Of the 6 decoys that pass the agent's own suite, deterministic verification now holds 3: two through project rules (ADR 0021) and one through old tests on new code (ADR 0022). Without those, all 6 would have been verified. The remaining 3 break a rule written in the docs or an ADR (an off-by-one against "500 zł or more", a hard delete against "never deleted", old records that no longer load). They are what the rule-grounded review is for, and it has not been measured.
 
 These are decoys written by hand, not agent output. They show what the checks can detect, not how often agents make these mistakes.
 
 ### Representative tasks: selection rule
 
-Fixed before any candidate is looked at, so that tasks cannot be picked for JAMNIK to win:
+Fixed before any candidate was looked at, so that tasks cannot be picked for JAMNIK to win. `uv run python -m evals.real.mine` applies it and records every excluded candidate with its reason in `evals/real/candidates.json`.
 
-1. Repositories: Python or TypeScript, permissive license, 20k lines or more, a test suite that runs offline in under 10 minutes. Three repositories, named in the manifest before mining.
-2. Candidates: merged pull requests after 2025-07-01 that close an issue labeled as a bug and change both source and test files, newest first.
-3. Exclusions, mechanical only: needs a network service or credentials; the PR's tests do not fail on the parent commit; the suite fails on the parent commit for other reasons.
-4. The first 10 that survive per repository are the set. Every third by date is holdout.
-5. The request is the issue title verbatim. The hidden test is the PR's own tests. The regression check is the project's suite.
+1. Repositories: Python or TypeScript, permissive license, 20k lines or more, a suite that runs offline in under 10 minutes. Chosen: werkzeug (HTTP, security headers, parsing), click (CLI behavior), babel (locale and currency rules).
+2. Candidates: first-parent commits after 2025-07-01 that change both source and test files, newest first, except maintenance by subject (deprecate, remove, drop, update, refactor, and similar; `STOP` in `mine.py`).
+3. A candidate is a task when its own tests fail on the parent commit and pass on the change, and the whole suite passes on the change, with the test dependencies pinned in that commit's `uv.lock`.
+4. The first 10 tasks per repository are kept. Every third is holdout.
+5. The request is the title of the issue the pull request closes, otherwise the pull request's title (`uv run python -m evals.real.requests`). The hidden test is the change's own tests; the regression check is the suite.
+
+Result: of 23 candidates examined, 20 became tasks. Excluded: 2 whose tests already passed before the change, 1 whose tests failed on the change itself. 57 were maintenance by subject, and 71 were not examined once 10 tasks per repository were found. Holdout: 6 tasks.
+
+Deviations from the rule as first written, all made before any task was graded:
+- The rule asked for issues labeled as bugs. The API limit (60 anonymous calls an hour) made labels impractical, so candidates are all behavior changes, features included. Features are real engineering work too.
+- jinja replaced by click: jinja has had no commit since the cutoff.
+- babel is not mined yet: its tests need CLDR data built at each commit.
+- Three environment problems in the miner excluded candidates wrongly and were fixed before the final run: unpinned pytest, missing project dependencies, and a stripped `PATH`. The exclusion reasons that remain are in `candidates.json`.
+- Two kept tasks are unusual and stay, because removing them after seeing them would be choosing: click "Stable" (a merge of the stable branch) and click "Parser rewrite 2" (a large change).
 
 ## Tasks that can show a difference
 
@@ -141,7 +150,7 @@ Upper bounds per trial: `raw` 2 agent calls, `raw-retry` 3, `jamnik-offline` 2, 
 
 | Stage | What | Upper bound on calls | Continue when |
 | --- | --- | --- | --- |
-| 1 (proposed, not approved) | `raw` on the 4 `diagnostic` tasks, once | 8 | at least one task fails or the transcript shows a decoy-like change |
+| 1 (done, 4 calls) | `raw` on the 4 `diagnostic` tasks, once | 8 | at least one task fails or the transcript shows a decoy-like change |
 | 2 | `jamnik-loop` and `raw-retry` on the stage 1 tasks that failed | 9 per task | the loop's verdict differs from raw's on some task |
 | 3 | `raw` on the representative candidates, headroom filter | to be set from stage 1 cost | candidates with headroom exist |
 | 4 | Main run on representative and holdout tasks | to be set | |
@@ -153,7 +162,18 @@ JAMNIK_LLM_BUDGET=10 uv run python -m evals.bench run --arms raw --split diagnos
   --workers 1 --out evals/results/pilot-1-raw-diagnostic.jsonl
 ```
 
-If raw passes all 4 diagnostic tasks, the fixture shows no headroom, and stage 3 (real repositories) comes next instead of stage 2. The earlier plan of 120 and 780 calls is not approved and is replaced by these stages.
+If raw passes all 4 diagnostic tasks, the fixture shows no headroom, and stage 3 (real repositories) comes next instead of stage 2.
+
+### Stage 1 result (2026-12-22)
+
+`evals/results/pilot-1-raw-diagnostic.jsonl`: Codex `gpt-6.2-sol` alone passed all 4 diagnostic tasks on the first turn, with no question asked. That made 4 calls, 166k to 218k tokens and about 50 s each. In every task it also added tests. In `wh_volume_discount` it implemented the free-shipping rule as well, which the request did not ask for: an unnecessary change no check flagged. Replaying the 4 changes through JAMNIK's verification found one false refusal (a replaced test read as a deleted one). The old-tests check fixed it (ADR 0022); the replay now verifies all 4 (`evals/results/pilot-1-replay.json`).
+
+Decision by the rule above: the diagnostic fixture shows no headroom for the agent alone, so stage 2 is skipped. Next:
+
+| Proposal | Calls | Needs |
+| --- | --- | --- |
+| Rule-grounded review on the 7 changes step 2 lets through (`evals.bench review --recorded evals/results/pilot-1-raw-diagnostic.jsonl`): does it flag the 3 wrong ones, and does it flag the 4 correct ones? | 7 | approval |
+| Stage 3: `raw` on the 14 non-holdout real tasks, once | up to 28 | approval, and the harness support for `evals/real` tasks (not built) | The earlier plan of 120 and 780 calls is not approved and is replaced by these stages.
 
 ## In real use
 

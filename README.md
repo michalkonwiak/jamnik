@@ -25,7 +25,7 @@ Hand a task to Claude Code or Codex through JAMNIK. The agent works in a separat
 An agent's "done" is a claim made by the same process that did the work. A skill or an `AGENTS.md` file can ask the agent to run the tests; nothing makes its claim depend on them. JAMNIK sits outside the agent:
 
 - **The repository decides.** A run is `verified` only when every check your repository defines passed. Checks that already failed before the agent started are reported as such, not blamed on it.
-- **Green by weakening the tests does not count.** A change that deletes or newly skips an existing test is refuted. Rules you declare in `jamnik.toml` (protected paths, import boundaries, size limits, paths that need your approval) are checked by code on every change, and the agent cannot edit them for its own run.
+- **Green by weakening the tests does not count.** When a change deletes, skips, or edits an existing test, JAMNIK runs the old test against the new code; if it fails, the change is refuted or held for you. Rules you declare in `jamnik.toml` (protected paths, import boundaries, size limits, paths that need your approval) are checked by code on every change, and the agent cannot edit them for its own run.
 - **Your tree stays yours.** The agent works on its own branch in its own worktree. You read the verdict and the diff, then take the change as uncommitted edits or drop it.
 - **Repository commands run under your control.** Nothing runs until you trust the repository. On macOS, checks run in a sandbox with no network and no access to your credentials; where no sandbox exists, JAMNIK says so.
 - **Runs survive interruptions.** Every phase is checkpointed; an interrupted run resumes where it stopped.

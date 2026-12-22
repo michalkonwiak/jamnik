@@ -37,7 +37,9 @@ Out of scope: an attacker who already runs code as the user, a compromised provi
 JAMNIK keeps a trust record per repository (the origin repository of a worktree). The record holds:
 
 - the check commands found when the user trusted the repository;
-- a SHA-256 hash over every file under `.claude/` and `.codex/`, and over `.mcp.json` and `jamnik.toml` (`trust.AGENT_CONFIG`). `jamnik.toml` holds the project rules that `verify` enforces on an agent's change; it is hashed so that neither a pulled change nor an agent in its worktree can loosen them without the user trusting the repository again. `verify` reads the rules from the origin repository, never from the worktree. Symbolic links count by their target path and are never followed. Whole directories count, so a file type a CLI adds in a later release is covered without a JAMNIK change.
+- a SHA-256 hash over every file under `.claude/` and `.codex/`, and over `.mcp.json` and `jamnik.toml` (`trust.AGENT_CONFIG`). `jamnik.toml` holds the project rules that `verify` enforces on an agent's change; it is hashed so that neither a pulled change nor an agent in its worktree can loosen them without the user trusting the repository again. `verify` reads the rules from the origin repository, never from the worktree. The high-risk review reads the business rules it quotes from the origin repository too, so an agent cannot rewrite the docs its change is judged against.
+
+A narrowed test run (test selection, and the old-tests check of `Tests-intact`) passes test files to the trusted test command. Each must be a relative path inside the repository, without `..`, that names an existing test module the full command would collect. The old-tests check writes the HEAD version of a test file as a twin next to it and removes it after the run: HEAD is code the user trusted, not the agent's. Symbolic links count by their target path and are never followed. Whole directories count, so a file type a CLI adds in a later release is covered without a JAMNIK change.
 
 `trust.require` runs before each operation in the table that needs trust. It refuses with a message that starts `workspace trust:` when:
 

@@ -1,6 +1,6 @@
 # 0021. Enforce what code can decide, and stop turns that cannot help
 
-Status: accepted, 2026-12-22
+Status: accepted, 2026-12-22. Tests-intact amended by ADR 0022: judged by running the old tests, not by names.
 
 ## Context
 

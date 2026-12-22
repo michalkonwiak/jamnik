@@ -31,6 +31,10 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 - Project rules in `jamnik.toml` (ADR 0021): protected paths, paths that need your approval, import boundaries, change-size limits, and required quality gates, checked by code on every agent change. `Tests-intact` is on by default: a change that removes an existing test or newly skips one is refuted unless you asked for it. `jamnik.toml` is covered by workspace trust, and `jamnik doctor` shows the rules in force.
 - A headless run stops instead of spending another fix turn when the last turn changed nothing or left the same checks failing with the same output.
 - Benchmark: a `warehouse` fixture with diagnostic and held-out tasks, plausible wrong solutions checked by `evals.bench decoys` (no model calls), holdout splits that run only when named, and the cost of a correct result in `evals.bench report` (`docs/VALIDATION.md`).
+- `Tests-intact` judges a removed or skipped test by running the old test file against the new code: a test replaced by a stronger one is no longer refuted, and an edited assertion that hides a behavior change waits for you (`Tests-edited`, ADR 0022).
+- The high-risk review reads the full text of the business rules the spec cites, from your repository rather than the agent's worktree.
+- Requests that ask to build something ("dodaj review …") are no longer read as a read-only review.
+- Benchmark: `evals.bench replay` and `evals.bench review`, and 20 representative tasks from real repositories selected by a fixed rule (`evals/real/`).
 - The macOS app carries its own Python and Core (ADR 0019, `scripts/bundle_core.py`): it needs no separate install. Its notices cover the Python runtime and every library linked into it. `jamnik doctor` reports when `jamnik` is not on `PATH` and prints the command that links the app's launcher. The release workflow can run by hand to build the artifacts without a tag.
 
 ### Changed
