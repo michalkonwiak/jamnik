@@ -466,8 +466,9 @@ function Code({ tree }: { tree: Tree }) {
     <p className="selectable text-[13px] leading-relaxed text-muted">
       {codeText(tree)}
       {tree.left_out.length > 0 && (
-        <span className="font-medium text-ink"> Not in it, by name or size: {named(tree.left_out)}.</span>
+        <span className="font-medium text-ink"> Not in it, by name, place, or size: {named(tree.left_out)}.</span>
       )}
+      {tree.ignored.length > 0 && ` Files git ignores are not in it: ${named(tree.ignored)}.`}
     </p>
   );
 }

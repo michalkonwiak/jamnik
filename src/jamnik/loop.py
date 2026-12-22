@@ -41,7 +41,7 @@ from jamnik.ir import Assumption, Kind, Mode, Model, Risk, TaskSpec
 from jamnik.render import Target, render
 from jamnik.repo import SECRET, SKIP_DIRS, Repo, git_argv, scan
 from jamnik.trace import Tracer
-from jamnik.tree import Tree, TreeKind, git
+from jamnik.tree import Tree, TreeKind, copy_packages, git, names, packages, raw
 from jamnik.verify import Bundle, Verdict, VerifyLevel, failing_at, verify
 
 TARGETS = {"codex": Target.CODEX, "claude": Target.CLAUDE}
@@ -360,6 +360,11 @@ def start(
             on = ("-b", branch) if branch else ("--detach",)
             git(repo.root, "worktree", "add", "-q", *on, str(path), base)
             _refuse_untrusted(repo, path, branch)
+            brought = copy_packages(repo.root, path)
+            absent = [p for p in packages(repo.root) if p not in brought]
+            works_on = works_on.model_copy(
+                update={"packages": brought, "ignored": [*works_on.ignored, *absent]}
+            )
         except BaseException:
             store.forget_run(run_id)
             raise
@@ -443,9 +448,7 @@ def _moved(earlier: RunState, repo: Repo, now: Tree) -> list[str]:
     paths: set[str] = set()
     if then.commit != now.commit:
         paths |= set(
-            git(repo.root, "diff", "--name-only", "--no-renames", then.commit, now.commit)
-            .strip()
-            .splitlines()
+            names(repo.root, "diff", "--name-only", "--no-renames", then.commit, now.commit)
         )
     return sorted(
         paths | _differing(earlier.stamps, {} if now.kind is TreeKind.COMMIT else _stamps(repo))
@@ -1007,16 +1010,25 @@ def _review(state: RunState, spec: TaskSpec, reviewer: Backend | None) -> RunSta
 
 
 def _stage(state: RunState, *flags: str) -> None:
-    """Stage what the agent changed, minus secret-looking files and dependency or build
-    directories, so an `.env` or `.venv` the run created never reaches a reviewer or a commit."""
-    if paths := scan(Path(state.worktree)).dirty():
-        git(state.worktree, "add", "-A", *flags, "--", *paths)
+    """Stage what the agent changed, minus new files that look like secrets, dependencies, or
+    build output, so an `.env` or `.venv` the run created never reaches a commit."""
+    if paths := scan(Path(state.worktree)).dirty(source=True):
+        git(state.worktree, "--literal-pathspecs", "add", "-A", *flags, "--", *paths)
 
 
 def _diff(state: RunState) -> str:
     _stage(state, "-N")
-    text = git(state.worktree, "diff", state.base)
+    seen = [p for p in names(state.worktree, "diff", "--name-only", state.base) if _shown(p)]
+    text = _patch(state.worktree, state.base, seen)
     return text if len(text) <= DIFF_CHARS else text[:DIFF_CHARS] + "\n... diff truncated"
+
+
+def _shown(path: str) -> bool:
+    return not SECRET.search(path)
+
+
+def _patch(worktree: str, base: str, paths: list[str]) -> str:
+    return git(worktree, "--literal-pathspecs", "diff", base, "--", *paths) if paths else ""
 
 
 def peek(state: RunState, limit: int = 400_000) -> tuple[str, bool]:
@@ -1024,22 +1036,17 @@ def peek(state: RunState, limit: int = 400_000) -> tuple[str, bool]:
     is safe while the agent works. New files are included; secret-looking files and dependency
     or build directories are left out, as when staging. Returns the diff and whether it was cut."""
     wt = state.worktree
-
-    def keep(path: str) -> bool:
-        return not SECRET.search(path) and not set(Path(path).parts) & SKIP_DIRS
-
-    tracked = [p for p in git(wt, "diff", "--name-only", state.base).splitlines() if keep(p)]
-    parts = [git(wt, "diff", state.base, "--", *tracked)] if tracked else []
-    for path in git(wt, "ls-files", "--others", "--exclude-standard").splitlines():
-        if keep(path):
+    tracked = [p for p in names(wt, "diff", "--name-only", state.base) if _shown(p)]
+    parts = [_patch(wt, state.base, tracked)]
+    for path in names(wt, "ls-files", "--others", "--exclude-standard"):
+        if _shown(path) and not set(Path(path).parts) & SKIP_DIRS:
             new = subprocess.run(  # exits 1 when the files differ, which they always do
                 git_argv("diff", "--no-index", "--", "/dev/null", path),
                 cwd=wt,
                 capture_output=True,
-                text=True,
                 check=False,
             )
-            parts.append(new.stdout.strip())
+            parts.append(new.stdout.decode(errors="replace").strip())
     text = "\n".join(p for p in parts if p)
     return text[:limit], len(text) > limit
 
@@ -1047,7 +1054,7 @@ def peek(state: RunState, limit: int = 400_000) -> tuple[str, bool]:
 def snapshot(state: RunState) -> str:
     """The git tree of what the run would commit, computed in a throwaway index so the real one
     is untouched. Equal snapshots mean equal content, whatever HEAD is."""
-    return tree.write(state.worktree, scan(Path(state.worktree)).dirty())
+    return tree.write(state.worktree, scan(Path(state.worktree)).dirty(source=True))
 
 
 def unverified(state: RunState) -> bool:
@@ -1055,6 +1062,14 @@ def unverified(state: RunState) -> bool:
     left running (one that escaped its process group) could otherwise change the code between
     the verdict and the commit, or between the commit and `take`."""
     return state.verified_tree is not None and snapshot(state) != state.verified_tree
+
+
+def _left_behind(state: RunState) -> list[str]:
+    """What the agent changed and `_stage` does not take, installed packages aside."""
+    here = scan(Path(state.worktree))
+    taken = set(here.dirty(source=True))
+    rest = (p for p in here.changed() if p not in taken)
+    return [p for p in rest if not set(Path(p).parts) & {"node_modules", ".venv", "__pycache__"}]
 
 
 def _finish(state: RunState, spec: TaskSpec) -> RunState:
@@ -1069,7 +1084,7 @@ def _finish(state: RunState, spec: TaskSpec) -> RunState:
             }
         )
     _stage(state)
-    changed = git(state.worktree, "diff", "--cached", "--name-only", state.base).splitlines()
+    changed = names(state.worktree, "diff", "--cached", "--name-only", state.base)
     commit = None
     note = state.note
     if git(state.worktree, "diff", "--cached", "--name-only"):
@@ -1087,6 +1102,10 @@ def _finish(state: RunState, spec: TaskSpec) -> RunState:
     else:
         status, undecided = _settle(state.bundle) if state.bundle else (Status.INCONCLUSIVE, None)
         note = note or undecided
+        if left := _left_behind(state):
+            shown = ", ".join(left[:5]) + (" and more" if len(left) > 5 else "")
+            behind = f"not part of the change, by name or place: {shown} in {state.worktree}"
+            note = f"{note}; {behind}" if note else behind
     return state.model_copy(
         update={"phase": Phase.DONE, "status": status, "commit": commit, "note": note}
     )
@@ -1131,8 +1150,9 @@ def _take(state: RunState) -> tuple[RunState, list[str]]:
             f"run #{state.id}'s worktree changed after it was verified; drop it instead"
         )
     _stage(state)
-    patch = git(state.worktree, "diff", "--cached", "--binary", state.base) + "\n"
-    files = git(state.worktree, "diff", "--cached", "--name-only", state.base).splitlines()
+    # As bytes: a file with Windows line ends or in another encoding comes back as it was made.
+    patch = raw(state.worktree, "diff", "--cached", "--binary", state.base)
+    files = names(state.worktree, "diff", "--cached", "--name-only", state.base)
     if files:
         # `git apply` changes nothing unless every hunk applies.
         applied = subprocess.run(
@@ -1140,11 +1160,11 @@ def _take(state: RunState) -> tuple[RunState, list[str]]:
             cwd=state.repo,
             input=patch,
             capture_output=True,
-            text=True,
             check=False,
         )
         if applied.returncode:
-            raise TakeRefused(f"the change does not apply to your tree:\n{applied.stderr.strip()}")
+            said = applied.stderr.decode(errors="replace").strip()
+            raise TakeRefused(f"the change does not apply to your tree:\n{said}")
     return _close(state, Closed.TAKEN), files
 
 

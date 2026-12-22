@@ -8,6 +8,8 @@ const tree = (t: Partial<Tree>): Tree => ({
   ref: null,
   changed: [],
   left_out: [],
+  packages: [],
+  ignored: [],
   ...t,
 });
 

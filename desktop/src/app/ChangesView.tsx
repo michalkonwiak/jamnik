@@ -232,7 +232,7 @@ function Files({
                 >
                   <span className="max-w-full shrink-0 truncate text-[13px]">{file.path.slice(cut)}</span>
                   <span className="min-w-0 truncate text-[12px] text-faint">
-                    {file.secret ? "may hold secrets, not shown" : [state, file.path.slice(0, cut - 1)].filter(Boolean).join(", ")}
+                    {file.secret ? "may hold secrets, not shown" : [state, file.path.slice(0, Math.max(0, cut - 1))].filter(Boolean).join(", ")}
                   </span>
                 </button>
                 {movable && (

@@ -50,14 +50,18 @@ SECRET = re.compile(
 # by itself; these options switch off the ones JAMNIK's read and checkpoint calls would trigger:
 # the fsmonitor daemon, hooks (post-checkout on `worktree add`, pre-commit on a run's commit),
 # and external diff and textconv drivers. See docs/SECURITY-MODEL.md.
-GIT = ("git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null")
+GIT = (
+    *("git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"),
+    *("-c", "core.quotePath=false"),  # a name with a letter outside ASCII reads as it is
+)
 DIFF_SAFE = ("--no-ext-diff", "--no-textconv")
 
 
 def git_argv(*args: str) -> list[str]:
     """`git <args>` with JAMNIK's hardening; `diff` also skips external and textconv drivers."""
-    if args and args[0] == "diff":
-        return [*GIT, "diff", *DIFF_SAFE, *args[1:]]
+    if "diff" in args[:2]:  # an option of git itself may stand before it
+        at = args.index("diff") + 1
+        return [*GIT, *args[:at], *DIFF_SAFE, *args[at:]]
     return [*GIT, *args]
 
 
@@ -660,9 +664,10 @@ class Repo:
         if not self.is_git:
             return ""
         out = subprocess.run(
-            git_argv(*args), cwd=self.root, capture_output=True, text=True, timeout=10, check=False
+            git_argv(*args), cwd=self.root, capture_output=True, timeout=10, check=False
         )
-        return out.stdout.strip() if out.returncode == 0 else ""
+        text = out.stdout.decode(errors="replace").replace("\r\n", "\n")
+        return text.strip() if out.returncode == 0 else ""
 
     def history(self, paths: list[str], n: int = 5) -> list[str]:
         if not paths:
@@ -670,26 +675,43 @@ class Repo:
         log = self.git("log", f"-n{n}", "--format=%h %as %s", "--", *paths)
         return log.splitlines()
 
-    def changed(self) -> list[str]:
-        """Paths that differ from HEAD, untracked files included, exactly as git names them. A
-        renamed file is two of them: the old path is gone, the new one is there."""
+    def status(self, *flags: str) -> list[tuple[str, str]]:
+        """What git says about each path that differs from HEAD: its two-letter state and the path
+        as git names it. Raises when git cannot answer: "no changes" would then be a guess, and
+        work would be left out on the strength of it."""
         if not self.is_git:
             return []
         out = subprocess.run(
-            git_argv("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"),
+            git_argv("status", "--porcelain=v1", "-z", "--no-renames", *flags),
             cwd=self.root,
             capture_output=True,
-            text=True,
-            timeout=10,
+            timeout=60,
             check=False,
         )
         if out.returncode != 0:
-            return []
-        return sorted(entry[3:] for entry in out.stdout.split("\0") if len(entry) > 3)
+            said = out.stderr.decode(errors="replace").strip()
+            raise ValueError(f"`git status` failed in {self.root}: {said}")
+        entries = out.stdout.decode(errors="replace").split("\0")
+        return sorted(((e[:2], e[3:]) for e in entries if len(e) > 3), key=lambda e: e[1])
 
-    def dirty(self) -> list[str]:
+    def changed(self) -> list[str]:
+        """Paths that differ from HEAD, untracked files included. A renamed file is two of them:
+        the old path is gone, the new one is there."""
+        return [path for _, path in self.status("--untracked-files=all")]
+
+    def dirty(self, source: bool = False) -> list[str]:
+        """The changed paths JAMNIK copies. Not: new files in dependency and build directories
+        (one git already tracks there is source), repositories inside this one, and files named
+        like secrets. With `source`, a source file git tracks is copied whatever its name:
+        `credentials.py` is code, and a change without it would be broken."""
         return [
-            p for p in self.changed() if not SECRET.search(p) and not set(Path(p).parts) & SKIP_DIRS
+            path
+            for state, path in self.status("--untracked-files=all")
+            if not path.endswith("/")
+            and (state != "??" or not set(Path(path).parts) & SKIP_DIRS)
+            and (
+                not SECRET.search(path) or (source and state != "??" and Path(path).suffix in LANG)
+            )
         ]
 
     def facts(self) -> list[Fact]:

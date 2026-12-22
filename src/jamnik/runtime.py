@@ -57,7 +57,7 @@ from jamnik.tree import Tree
 from jamnik.trust import TrustLevel
 from jamnik.verify import VerifyLevel
 
-PROTOCOL = "2.0"
+PROTOCOL = "2.1"
 PARSE_ERROR, INVALID_REQUEST, NO_METHOD, INVALID_PARAMS, INTERNAL = (
     -32700,
     -32600,

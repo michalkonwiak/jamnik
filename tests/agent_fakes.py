@@ -42,6 +42,8 @@ if step.get("fail"):
 for path, text in step.get("write", {{}}).items():
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text(text)
+for path, data in step.get("bytes", {{}}).items():
+    Path(path).write_bytes(bytes(data))
 if "-o" in args:
     Path(args[args.index("-o") + 1]).write_text(json.dumps(step["output"]))
 for event in step.get("stream", []):

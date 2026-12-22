@@ -299,6 +299,8 @@ export function RunDetails({
           {!run.closed && <Field label={run.worktree !== run.repo ? "Worktree" : "Read in place"} value={tildify(run.worktree)} mono />}
           {run.tree && <Field label="Code it worked on" value={codeText(run.tree, run.status !== "running")} />}
           {!!run.tree?.left_out.length && <Field label="Left out of the copy" value={named(run.tree.left_out)} />}
+          {!!run.tree?.ignored.length && <Field label="Ignored by git, so not in the copy" value={named(run.tree.ignored)} />}
+          {!!run.tree?.packages.length && <Field label="Installed packages copied along" value={named(run.tree.packages)} />}
           {run.basis && (
             <Field
               label={`Builds on run #${run.basis.run_id}`}

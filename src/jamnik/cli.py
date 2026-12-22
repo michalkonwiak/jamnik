@@ -467,6 +467,9 @@ def _print_start(state: loop.RunState) -> None:
         if left := state.tree.left_out:
             names = ", ".join(left[:5]) + (" ..." if len(left) > 5 else "")
             err.print(f"[yellow]not in it: {names}[/yellow]", highlight=False)
+        if ignored := state.tree.ignored:
+            names = ", ".join(ignored[:5]) + (" ..." if len(ignored) > 5 else "")
+            err.print(f"[dim]not in it, ignored by git: {names}[/dim]", highlight=False)
     if not state.agent:
         return
     if state.basis:

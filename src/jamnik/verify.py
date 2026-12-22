@@ -31,6 +31,7 @@ from jamnik.providers import check_env, redact
 from jamnik.repo import LANG, SECRET, Repo, git_argv, is_test
 from jamnik.runners import Outcome, narrow
 from jamnik.selection import is_test_module, select, untested
+from jamnik.tree import copy_packages, raw
 
 TAIL_CHARS = 1500
 TIMEOUT_S = 600
@@ -107,10 +108,14 @@ class Bundle(Model):
         return any(f.verdict is Verdict.REFUTED for f in (*self.criteria, *self.checks))
 
 
+def _since_head(repo: Repo) -> bytes:
+    return raw(repo.root, "diff", "HEAD", "--binary") if repo.git("rev-parse", "HEAD") else b""
+
+
 def diff_sha256(repo: Repo, changed: tuple[str, ...]) -> str:
     """Hash of the tracked diff against HEAD plus untracked file contents. Secret-looking
     files contribute their path only, so their contents are never read."""
-    h = hashlib.sha256(repo.git("diff", "HEAD", "--no-ext-diff", "--binary").encode())
+    h = hashlib.sha256(_since_head(repo))
     tracked = set(repo.git("ls-files").splitlines())
     for path in changed:
         if path in tracked:
@@ -343,6 +348,8 @@ def checkout(repo: Repo, commit: str) -> Generator[Repo | None]:
             ).returncode
         except subprocess.TimeoutExpired:
             added = None
+        if added == 0:
+            copy_packages(repo.root, tree)
         yield replace(repo, root=tree) if added == 0 else None
     finally:
         repo.git("worktree", "remove", "--force", str(tree))

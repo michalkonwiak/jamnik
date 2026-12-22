@@ -173,3 +173,186 @@ def test_a_front_end_can_show_the_code_before_a_run(
     shown = client.call("tree.preview", repo=str(repo), mode=mode, ref=ref)
     assert shown["kind"] == kind
     assert shown["changed"] == ([] if ref else ["src/shop/cart.py"])
+
+
+def commit(repo: Path, message: str = "More") -> None:
+    git(repo, "add", "-A", "-f")
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", message)
+
+
+def test_a_change_to_any_kind_of_file_comes_back_byte_for_byte(repo: Path, fake: Fake) -> None:
+    """Windows line ends, a file that is not UTF-8, a binary, trailing blanks, an odd name."""
+    kinds = {
+        "crlf.txt": (b"one\r\ntwo\r\nthree\r\n", b"one\r\n2\r\nthree\r\n"),
+        "latin2.txt": ("zażółć\njaźń\n".encode("iso-8859-2"), "żółw\njaźń\n".encode("iso-8859-2")),
+        "logo.bin": (bytes(range(256)), bytes(reversed(range(256)))),
+        "blank.txt": (b"a\nb\n \n", b"A\nb\n \n"),
+        "src/żółw [1].py": (b"A = 1\n", b"A = 2\n"),
+        "build/make.py": (b"A = 1\n", b"A = 2\n"),
+        "mode.sh": (b"true\n", b"true\n# \n"),
+    }
+    for name, (before, _) in kinds.items():
+        (repo / name).parent.mkdir(exist_ok=True)
+        (repo / name).write_bytes(before)
+    commit(repo)
+    wt = Path(worktree_of(repo))
+    fake.steps(
+        {
+            "write": {cart(str(wt)): FIXED},
+            "bytes": {str(wt / n): list(a) for n, (_, a) in kinds.items()},
+        }
+    )
+
+    result = cli(repo, "run", "--headless", "napraw rabat w apply_discount", "-a", "codex")
+    assert result.exit_code == 0, result.output
+    shown, _ = loop.peek(last_run(repo))
+    taken = cli(repo, "runs", "take", "1")
+
+    assert taken.exit_code == 0, taken.output
+    for name, (_, after) in kinds.items():
+        assert (repo / name).read_bytes() == after, name
+        assert name in shown, name
+
+
+def test_what_the_agent_made_and_the_change_does_not_hold_is_named(repo: Path, fake: Fake) -> None:
+    (repo / "src/shop/credentials.py").write_text("A = 1\n")
+    commit(repo)
+    wt = Path(worktree_of(repo))
+    fake.steps(
+        {
+            "write": {
+                cart(str(wt)): FIXED,
+                str(wt / "src/shop/credentials.py"): "A = 2\n",
+                str(wt / "local.pem"): "KEY",
+                str(wt / "build/out.js"): "x",
+            }
+        }
+    )
+    cli(repo, "run", "--headless", "napraw rabat w apply_discount", "-a", "codex")
+    run = last_run(repo)
+    assert run.note
+    assert "build/out.js, local.pem" in run.note
+    assert "credentials.py" not in loop.peek(run)[0], "a name like a secret's: never shown"
+
+    cli(repo, "runs", "take", "1")
+    assert (repo / "src/shop/credentials.py").read_text() == "A = 2\n", "tracked source is taken"
+    assert not (repo / "local.pem").exists()
+
+
+def test_a_file_edited_during_the_run_is_never_overwritten(repo: Path, fake: Fake) -> None:
+    wt = Path(worktree_of(repo))
+    fake.steps({"write": {cart(str(wt)): FIXED}})
+    cli(repo, "run", "--headless", "napraw rabat w apply_discount", "-a", "codex")
+    mine = "# written while the agent worked\n"
+    (repo / "src/shop/cart.py").write_text(mine)
+
+    taken = cli(repo, "runs", "take", "1")
+
+    assert taken.exit_code != 0
+    assert "does not apply" in taken.output
+    assert (repo / "src/shop/cart.py").read_text() == mine
+    assert (wt / "src/shop/cart.py").read_text() == FIXED, "the run is still there to try again"
+
+
+def test_staged_and_unstaged_edits_of_one_file_are_both_in_the_copy(repo: Path) -> None:
+    (repo / "Makefile").write_text("test:\n\ttrue\n")
+    git(repo, "add", "Makefile")
+    (repo / "Makefile").write_text("test:\n\ttrue\nlast:\n\ttrue\n")
+    before = state_of(repo)
+    here = scan(repo)
+
+    copy = tree.held_by(here, tree.preview(here, None, edits=True))
+
+    assert git(repo, "show", f"{copy}:Makefile") == "test:\n\ttrue\nlast:\n\ttrue"
+    assert state_of(repo) == before
+
+
+def test_links_and_the_executable_bit_are_copied(repo: Path) -> None:
+    (repo / "run.sh").write_text("true\n")
+    (repo / "run.sh").chmod(0o755)
+    (repo / "link").symlink_to("run.sh")
+    here = scan(repo)
+
+    copy = tree.held_by(here, tree.preview(here, None, edits=True))
+
+    listed = git(repo, "ls-tree", copy, "run.sh", "link").splitlines()
+    assert [row.split()[0] for row in listed] == ["120000", "100755"]
+
+
+def test_a_repository_inside_the_repository_is_named_as_left_out(repo: Path) -> None:
+    inner = repo / "inner"
+    inner.mkdir()
+    git(inner, "init", "-q")
+    (inner / "a.py").write_text("A = 1\n")
+    git(inner, "add", ".")
+    git(inner, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
+    here = scan(repo)
+    assert tree.preview(here, None, edits=True).left_out == ["inner/"]
+
+
+def test_ignored_files_are_named_and_installed_packages_are_not_listed(repo: Path) -> None:
+    (repo / ".gitignore").write_text("node_modules\nlocal.json\n")
+    (repo / "local.json").write_text("{}")
+    (repo / "node_modules").mkdir()
+    (repo / "node_modules/x.js").write_text("")
+    assert tree.preview(scan(repo), None, edits=True).ignored == ["local.json"]
+
+
+def test_a_change_does_not_start_in_the_middle_of_a_conflict(repo: Path, fake: Fake) -> None:
+    git(repo, "switch", "-qc", "other")
+    (repo / "src/shop/auth.py").write_text("A = 1\n")
+    commit(repo)
+    git(repo, "switch", "-q", "main")
+    (repo / "src/shop/auth.py").write_text("A = 2\n")
+    commit(repo)
+    subprocess.run(["git", "merge", "other"], cwd=repo, check=False, capture_output=True)
+    fake.steps({"message": "should not run"})
+
+    result = cli(repo, "run", "--headless", "napraw rabat", "-a", "codex")
+
+    assert result.exit_code != 0
+    assert "src/shop/auth.py" in result.output
+    assert "conflict" in result.output
+    assert not fake.calls
+
+
+def test_a_git_that_cannot_answer_stops_the_run_and_is_not_read_as_no_changes(
+    repo: Path, fake: Fake
+) -> None:
+    (repo / "mine.py").write_text("A = 1\n")
+    (repo / ".git/index").write_bytes(b"broken")
+    result = cli(repo, "run", "--headless", "napraw rabat", "-a", "codex")
+    assert result.exit_code != 0
+    assert not fake.calls
+
+
+def test_a_copy_gets_the_installed_packages_and_cannot_change_yours(repo: Path) -> None:
+    (repo / ".gitignore").write_text("node_modules\n")
+    (repo / "web").mkdir()
+    (repo / "web/package.json").write_text("{}")
+    (repo / "package-lock.json").write_text("1")
+    commit(repo)
+    mine = repo / "web/node_modules/left/index.js"
+    mine.parent.mkdir(parents=True)
+    mine.write_text("1\n")
+    copy = repo.parent / "copy"
+    git(repo, "worktree", "add", "-q", "--detach", str(copy))
+
+    brought = tree.copy_packages(repo, copy)
+
+    if not brought:
+        pytest.skip("this file system cannot copy without taking space")
+    assert brought == ["web/node_modules"]
+    (copy / "web/node_modules/left/index.js").write_text("2\n")
+    assert mine.read_text() == "1\n"
+
+
+def test_packages_of_another_lockfile_are_not_copied(repo: Path) -> None:
+    (repo / "package.json").write_text("{}")
+    (repo / "package-lock.json").write_text("1")
+    commit(repo)
+    copy = repo.parent / "copy"
+    git(repo, "worktree", "add", "-q", "--detach", str(copy))
+    (repo / "node_modules").mkdir()
+    (repo / "package-lock.json").write_text("2")
+    assert tree.copy_packages(repo, copy) == []
