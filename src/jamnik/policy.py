@@ -365,7 +365,7 @@ def definition_of_done(kind: Kind, repo: Repo) -> tuple[str, ...]:
     commands = [c.command for role in CHECK_ROLES if (c := repo.command(role))]
     checks = (f"This passes, run as one command: `{' && '.join(commands)}`.",) if commands else ()
     return (
-        "Each acceptance criterion is met.",
+        "The request and its acceptance criteria are met.",
         *checks,
         "The diff touches only what the request needs. No unrelated edits.",
         "Report in a few lines what changed and whether the checks passed. "

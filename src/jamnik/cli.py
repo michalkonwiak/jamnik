@@ -26,7 +26,11 @@ from jamnik.trace import trace_path
 from jamnik.verify import TIMEOUT_S, Basis, Evidence, Verdict, VerifyLevel, verify
 
 app = typer.Typer(
-    help="JAMNIK compiles rough requests into grounded, verifiable task specs for coding agents.",
+    help=(
+        "JAMNIK runs a coding agent on your request and shows what it changed in your "
+        "software and what the evidence supports.\n\n"
+        'Start: `jamnik doctor`, `jamnik trust`, then `jamnik run --headless "your request"`.'
+    ),
     no_args_is_help=True,
     add_completion=False,
 )
@@ -499,6 +503,8 @@ def _print_report(r: report.Report) -> None:
         if item.status is report.Standing.CONFIRMED:
             continue
         err.print(f"[dim]{'':27}{item.source}: {item.reason[:400]}[/dim]")
+        for line in item.output.splitlines():
+            err.print(f"{'':27}│ {line[:200]}", style="dim", markup=False, highlight=False)
         if item.action:
             err.print(f"{'':27}→ {item.action}")
     for skipped in r.not_run:
