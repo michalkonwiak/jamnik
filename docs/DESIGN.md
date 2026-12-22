@@ -91,6 +91,8 @@ What a run is for decides what its page shows first (ADR 0029):
 
 A question starts in one step. A change shows its plan first. The mode is a menu next to the request: it says which one the words suggest, and choosing another is one click.
 
+Before a run starts, the page says which code it works on and names what stays out of it. The run settings hold the limits with JAMNIK's proposal and its reasons, and what the agent can read. While an agent works, the page shows its messages and a list of what it did, as its CLI reports them, never invented progress. "Make these changes" opens the request with a line about the answer it builds on; nothing starts until the plan is accepted.
+
 The usage panel keeps five figures apart: tokens processed and the parts they add up to, model calls, the largest context, the CLI's cost estimate, and the run's budget. The budget is always called JAMNIK's own stop.
 
 ## Layout

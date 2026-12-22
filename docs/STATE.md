@@ -115,6 +115,12 @@ Start a session here. Update this file after each finished stage. Rules for mode
   - Checked with scripted agents: `tests/test_intent.py`, `tests/test_modes.py`, `desktop/qa/workspace.mjs`. Checked on real data: replaying the recorded session through `ClaudeStream` gives the CLI's own totals.
   - **Not checked in a real session:** any read-only run on either CLI, follow-ups, the stop in the middle of a turn, the deny rules for secret files, how `--max-budget-usd` counts in a resumed session, and whether a question now costs less.
 
+- **Agents that work better, not only measured (2026-12-22): built.** Core protocol 2.0. One approved real question through Codex, used ([record](../evals/results/ask-real-codex-20261222.json), [TOKEN-AUDIT.md](TOKEN-AUDIT.md)); that budget is spent.
+  - Agent guard (ADR 0031), checked with Codex CLI 0.179.0 and a scripted model (`tests/test_codex_contract.py`, skipped in CI). Claude Code's rules rest on its documentation.
+  - Which code a run works on (ADR 0032, `tree.py`), starting points by function (ADR 0033, `locate.py`), budgets with reasons (ADR 0034, `budget.py`), one conversation from question to change (ADR 0035), usage observations (ADR 0036, `insights.py`).
+  - Forking, resuming a cut turn, and the conversation limit: real Codex CLI with a scripted model. Everything else, the app included: fakes.
+  - Decided against: a stored index, embeddings, and the Codex App Server for agent turns (its sign-in terms, P-09).
+
 ## What the measurements say
 
 - Every arm passes every completed task on Sonnet and on `gpt-6.2-sol`. The fixture tasks do not separate the arms on correctness.
@@ -131,7 +137,7 @@ Start a session here. Update this file after each finished stage. Rules for mode
 
 ## Next tasks
 
-0. **One real question per CLI** (2 calls, needs approval): the audited kind of question through `jamnik ask`, to compare tokens with the audit and to check the read-only rules.
+0. **The path from an answer to a change, in a real session** (about 2 Codex calls, needs approval): one question, then `jamnik run --from-run`, to see whether going on from the conversation saves exploration. Claude Code's read rules also still need one real check.
 0. **Real sessions of the workspace:** GitHub after `gh auth login` (free), then one headless run from the app with a chosen model and effort and one pull request review (about 3 Codex calls, needs approval).
 1. **Validation:** the 7-call review measurement is done (ADR 0022). The real-task harness is done: `evals.bench run --source real` (docs/VALIDATION.md). Free next: mine babel. Stage 3 (up to 28 calls) needs an approval and does not need babel.
 2. **Dogfooding:** keep using offline compile and `verify` on JAMNIK changes and log what happens in [DOGFOODING.md](DOGFOODING.md). Open items there: the trust prompt lists `ruff format`; sandboxed `verify` is about 50% slower than an unsandboxed run.

@@ -1,0 +1,139 @@
+{
+  "what": "One approved question through Codex, on JAMNIK's own repository, no retry",
+  "date": "2026-12-22",
+  "command": "jamnik ask -a codex \"<question>\"",
+  "question": "co się dzieje z moimi niezacommitowanymi plikami, kiedy uruchamiam zmianę? czy coś może zostać pominięte albo zginąć?",
+  "code": {
+    "kind": "live",
+    "commit": "d42010a06d861a4c3d95d2562a54e065540e3def",
+    "ref": null,
+    "changed": [],
+    "left_out": []
+  },
+  "mode": "ask",
+  "model": {
+    "requested": null,
+    "reported_by_cli": [],
+    "codex_session_log": "gpt-6.3-astra"
+  },
+  "reasoning_effort": {
+    "requested": null,
+    "codex_session_log": "low"
+  },
+  "context_available": {
+    "protection": "enforced",
+    "working_directory": "the checkout, read only",
+    "prompt_estimated_tokens": 76,
+    "starting_points_in_prompt": 0,
+    "codex_session_log_context_window": 258400
+  },
+  "actions": [
+    {
+      "label": "rg -in 'dirty|untracked|snapshot|worktree' docs/STATE.md |cut -c1-240 |head; rg -il 'untracked|dirty",
+      "chars": 1698,
+      "images": 0,
+      "digest": "b75658296178",
+      "failed": false
+    },
+    {
+      "label": "rg -n 'dirty|untracked|def |ignored|HEAD|apply' src/jamnik/{tree,vcs}.py; rg -n 'dirty|untracked|tre",
+      "chars": 5973,
+      "images": 0,
+      "digest": "3a3b82f44e47",
+      "failed": false
+    },
+    {
+      "label": "sed -n '81,130p' src/jamnik/tree.py; rg -A14 'def dirty' src/jamnik/repo.py; sed -n '1096,1128p' src",
+      "chars": 4742,
+      "images": 0,
+      "digest": "816c6ef78bf4",
+      "failed": false
+    },
+    {
+      "label": "rg -n 'UNTRACKED_LIMIT|SKIP_DIRS =|def changed' src/jamnik/{tree,repo}.py -A10 |head -32; rg -n 'lef",
+      "chars": 2083,
+      "images": 0,
+      "digest": "9c8ea099d96a",
+      "failed": false
+    }
+  ],
+  "tokens": {
+    "processed": 84159,
+    "new_input": 10299,
+    "cached_input": 73074,
+    "output": 786,
+    "reasoning": 0,
+    "jamnik_own_calls": 0
+  },
+  "model_calls_from_codex_session_log": [
+    {
+      "input": 14318,
+      "cached": 8704,
+      "output": 126
+    },
+    {
+      "input": 14924,
+      "cached": 14315,
+      "output": 66
+    },
+    {
+      "input": 16913,
+      "cached": 14921,
+      "output": 88
+    },
+    {
+      "input": 18227,
+      "cached": 16910,
+      "output": 63
+    },
+    {
+      "input": 18991,
+      "cached": 18224,
+      "output": 443
+    }
+  ],
+  "cost_usd": null,
+  "cost_note": "Codex reports none",
+  "seconds_in_agent": 28.7,
+  "budget": {
+    "max_rounds": 2,
+    "max_tokens": 600000,
+    "max_usd": null,
+    "max_context": null,
+    "basis": [
+      "600k: JAMNIK's starting figure for this mode"
+    ],
+    "level": null
+  },
+  "repository": {
+    "before_equals_after": true,
+    "compared": [
+      "HEAD",
+      "branches",
+      "stash",
+      "status with untracked files",
+      "index",
+      "content of tracked files",
+      "worktrees"
+    ]
+  },
+  "completeness": {
+    "rubric": "written before the run, by the author of the code and the test, not an independent judge",
+    "points": {
+      "copy includes uncommitted files": true,
+      "checkout and index untouched": true,
+      "what is left out": true,
+      "left-out files are shown": true,
+      "take is all or nothing": true,
+      "names an uncertain or missing case": true
+    }
+  },
+  "answer": "**Twoje niezacommitowane zmiany zostają na miejscu.** JAMNIK uruchamia agenta w osobnym katalogu roboczym Git (`worktree`), do którego kopiuje bieżący stan projektu.\n\n**Nie wszystko jednak trafia do kopii.**\n\n| Rodzaj zmian | Trafia do kopii? |\n|---|---|\n| Zmiany staged i unstaged | Tak, według aktualnej zawartości na dysku |\n| Nowe pliki nieśledzone do 5 MB | Tak |\n| Nowe pliki nieśledzone powyżej 5 MB | Nie |\n| Nieśledzone pliki ignorowane przez Git | Nie |\n| Pliki rozpoznane jako sekrety | Nie |\n| Pliki w wykluczonych katalogach, np. `node_modules`, `.venv`, `dist` | Nie |\n\nJeżeli wybierzesz konkretny commit jako punkt startowy, agent nie dostanie żadnych niezacommitowanych zmian.\n\n**Czy coś może zginąć?**\n\n- Uruchomienie zmiany nie modyfikuje Twoich plików ani indeksu Git.\n- Odrzucenie wyniku usuwa kopię roboczą agenta.\n- Przyjęcie wyniku (`take`) nakłada wyłącznie różnicę względem stanu początkowego agenta. Jeśli łatka nie daje się zastosować w całości, Git nie wprowadza żadnej jej części.\n- Agent może jednak celowo zmienić lub usunąć fragment Twojej wcześniejszej pracy. Dlatego warto przejrzeć diff przed przyjęciem wyniku.\n\nW aplikacji przed uruchomieniem zobaczysz wykryte pominięcia pod **„Not in it, by name or size”**.\n\nSprawdziłem to w [tree.py](src/jamnik/tree.py#L81), [repo.py](src/jamnik/repo.py) i [loop.py](src/jamnik/loop.py#L1096). Nie zmieniłem żadnych plików.",
+  "found_by_it": "Codex reported a script item without content next to each command; JAMNIK listed it as an empty 'tool call'. Fixed after the run and tested on a fake.",
+  "not_shown_by_it": [
+    "whether starting points in a prompt save exploration: this question got none",
+    "a change, a follow-up, or a fork in a real session",
+    "that a secret stays unread in a real session: nothing tried to read one",
+    "any saving against another model or provider"
+  ]
+}

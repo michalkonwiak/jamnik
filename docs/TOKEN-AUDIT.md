@@ -59,8 +59,26 @@ These are JAMNIK's estimates, and they are small next to what an agent reads. Fi
 
 The recorded session was replayed through the new stream reader. It gave the same 685,699 tokens, 8 calls, and a largest context of 142,152, and it named the stylesheet and the screenshots as the causes. A budget of 100,000 would have stopped that turn after 4 calls at 129,973 tokens; one of 300,000 after 6 calls at 401,332. The overshoot is the size of the call in progress.
 
+## One real question after the changes
+
+On 2026-12-22 one approved question went through `jamnik ask -a codex`, on this repository, with no retry ([record](../evals/results/ask-real-codex-20261222.json)).
+
+| | |
+| --- | --- |
+| Question | What happens to my uncommitted files when I start a change, and can anything be left out or lost? (asked in Polish) |
+| Mode, model, effort | `ask`; none requested. Codex reported no model to JAMNIK. Its own session log says `gpt-6.3-astra`, effort `low` |
+| Tokens | 84,159: 10,299 new input, 73,074 from the cache, 786 output. JAMNIK's own calls: none |
+| Conversation | 14.3k to 19.0k tokens over 5 model calls, by Codex's session log |
+| Time, cost | 28.7 s; Codex reports no cost |
+| What it did | 4 searches and partial reads, about 3.6k tokens of output. No whole file |
+| Repository | `HEAD`, branches, index, status, and file contents the same before and after |
+| Answer | Covered all six points written down before the run, by the author of the code, not an independent judge |
+
+This cannot be compared with the 686k above: another model, another provider, another project, another question. It shows that the path works, not that it saves anything. The question also matched too few words of the code to get starting points, so it says nothing about those.
+
 ## What is not known
 
 - What the same question costs now. The agent still decides what to read. The new prompt asks it to search first and read parts of large files; whether that helps needs a real run.
 - Whether the budget defaults are right.
-- The new modes, follow-ups, and stops ran only against scripted agent CLIs.
+- Whether starting points, or going on from an answer's conversation, save tokens in real work.
+- Follow-ups, changes from an answer, and stops ran only against scripted agent CLIs, or against the real Codex CLI with a scripted model.

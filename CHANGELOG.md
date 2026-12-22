@@ -89,6 +89,7 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 ### Fixed
 
+- With newer Codex models, the list of what an agent did held an empty entry after each command.
 - A Codex program in `~/bin` or `~/.local/bin` made the folder above it readable to the agent. Only the program itself is allowed now.
 - The last thing an agent said or did before a quiet stretch was not shown until it did something else.
 - A question without a question mark at its end was run as a feature.

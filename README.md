@@ -14,12 +14,12 @@
 
 **Your coding agent says it is done. JAMNIK checks, with your repository's own tests.**
 
-Hand a task to Claude Code or Codex through JAMNIK. The agent works in a separate git worktree. JAMNIK runs your repository's tests, linters, and type checks before and after, sends failures back to the agent, and gives you the diff with a verdict per check: **confirmed**, **refuted**, or **inconclusive**, with the command and output that decided it. Nothing reaches your branch until you take it.
+Hand a task to Claude Code or Codex through JAMNIK. The agent works in a separate copy of your code, uncommitted work included. JAMNIK runs your repository's tests, linters, and type checks on the result, sends failures back to the agent, and gives you the diff with a verdict per check: **confirmed**, **refuted**, or **inconclusive**, with the command and output that decided it. Nothing reaches your branch until you take it.
 
-Ask a question instead and you get the answer: one agent turn that reads your project and changes nothing. No worktree, no checks, no ceremony.
+Ask a question instead and you get the answer: one agent turn that reads your project and changes nothing. No worktree, no checks, no ceremony. When you want what the answer recommends, one click hands it to a change, and with Codex the agent goes on from the same conversation.
 
 <p align="center">
-  <img alt="The JAMNIK desktop app: a compiled Python task with its agent prompt and repository permissions" src="assets/screenshots/new-task-dark.png?v=4" width="900">
+  <img alt="The JAMNIK desktop app: a compiled Python task with its agent prompt and repository permissions" src="assets/screenshots/new-task-dark.png?v=5" width="900">
 </p>
 
 ## Why
@@ -28,11 +28,12 @@ An agent's "done" is a claim made by the same process that did the work. A skill
 
 - **The repository decides.** A run is `verified` only when every check your repository defines passed. Checks that already failed before the agent started are reported as such, not blamed on it.
 - **Green by weakening the tests does not count.** When a change deletes, skips, or edits an existing test, JAMNIK runs the old test against the new code; if it fails, the change is refuted or held for you. Rules you declare in `jamnik.toml` (protected paths, import boundaries, size limits, paths that need your approval) are checked by code on every change, and the agent cannot edit them for its own run.
-- **Your tree stays yours.** The agent works on its own branch in its own worktree. You read the verdict and the diff, then take the change as uncommitted edits or drop it.
+- **Your tree stays yours.** Every run says which version of the code it works on. A change is made on its own branch in its own worktree, starting from your files as they are. You read the verdict and the diff, then take the change as uncommitted edits or drop it.
 - **Repository commands run under your control.** Nothing runs until you trust the repository. On macOS, checks run in a sandbox with no network and no access to your credentials; where no sandbox exists, JAMNIK says so.
+- **The agent is kept away from your secrets, as far as its CLI allows.** Codex runs under an operating system sandbox that JAMNIK tests first: no `.env`, no keys, nothing else in your home directory. Claude Code has only its own permission rules for this, and JAMNIK says so. A secret in an ordinary file stays readable to both ([details](docs/SECURITY-MODEL.md)).
 - **Runs survive interruptions.** Every phase is checkpointed; an interrupted run resumes where it stopped.
 - **Same task, either agent.** The spec, project memory, and evidence are agent-neutral. Facts that stop matching the repository are kept from the agent.
-- **You see the cost, and why.** Each run splits its tokens into new input, input read again from the cache, and output, names what made it large, and stops at its own budget. `jamnik runs stats` shows what the checks caught and what you kept. No account, no server, no telemetry.
+- **You see the cost, and why.** Each run splits its tokens into new input, input read again from the cache, and output, names what made it large, and stops at its own budget, which JAMNIK proposes with its reasons and you can change. Usage says which runs stood out and why. `jamnik runs stats` shows what the checks caught and what you kept. No account, no server, no telemetry.
 
 What is not proven yet: that agents finish more tasks correctly with JAMNIK. On the benchmark tasks so far, every setup passed, so there was nothing to catch. The [validation plan](docs/VALIDATION.md) tests this on harder tasks and publishes the result either way.
 
@@ -78,10 +79,10 @@ Open **Settings** with **⌘,** to choose System, Light, or Dark, adjust text an
 After a run, stay in the app: **⌘2** reviews and commits the change and pushes it when you confirm, **⌘3** works on pull requests through your `gh` sign-in, **⌘4** shows what the runs cost, and **⌘5** holds the project's memory, permissions, and setup.
 
 <p align="center">
-  <a href="assets/screenshots/working.png?v=4"><img alt="A run in progress: the dachshund digs at the Agent phase while the agent works in its own copy" src="assets/screenshots/working.png?v=4" width="48%"></a>
-  <a href="assets/screenshots/run.png?v=4"><img alt="A finished run: its phases, the verdict, and what each check confirmed" src="assets/screenshots/run.png?v=4" width="48%"></a>
-  <a href="assets/screenshots/answer.png?v=4"><img alt="An answered question: the answer first, a follow-up field below it, and the run's tokens split into parts beside it" src="assets/screenshots/answer.png?v=4" width="97%"></a>
-  <a href="assets/screenshots/pull.png?v=4"><img alt="Pull request view: what blocks the merge, and a review conversation with a button to prepare a fix" src="assets/screenshots/pull.png?v=4" width="97%"></a>
+  <a href="assets/screenshots/working.png?v=5"><img alt="A run in progress: the dachshund digs at the Agent phase while the agent works in its own copy" src="assets/screenshots/working.png?v=5" width="48%"></a>
+  <a href="assets/screenshots/run.png?v=5"><img alt="A finished run: its phases, the verdict, and what each check confirmed" src="assets/screenshots/run.png?v=5" width="48%"></a>
+  <a href="assets/screenshots/answer.png?v=5"><img alt="An answered question: the answer first, a follow-up field below it, and the run's tokens split into parts beside it" src="assets/screenshots/answer.png?v=5" width="97%"></a>
+  <a href="assets/screenshots/pull.png?v=5"><img alt="Pull request view: what blocks the merge, and a review conversation with a button to prepare a fix" src="assets/screenshots/pull.png?v=5" width="97%"></a>
 </p>
 
 ## Quick start from the terminal
@@ -106,7 +107,8 @@ JAMNIK reports evidence, so this README does too. Details and dates are in [docs
 | --- | --- |
 | Offline compile | Tested; measured on 12 labeled requests and 25 benchmark tasks (in-sample, see [TESTING](docs/TESTING.md)) |
 | Headless runs | Tested against fake agent CLIs; one real session each on Codex and Claude Code passed, including resume and review |
-| Questions, plans, reviews, and run budgets | Tested against fake agent CLIs; the token accounting also on one recorded real session ([token audit](docs/TOKEN-AUDIT.md)) |
+| Questions, plans, reviews, and run budgets | Tested against fake agent CLIs; one real question through Codex ([record](evals/results/ask-real-codex-20261222.json)); the token accounting also on one recorded Claude Code session ([token audit](docs/TOKEN-AUDIT.md)) |
+| Keeping Codex away from secrets, and changes that go on from an answer | Tested with the real Codex CLI and a scripted model in place of the provider's; not yet in a real change |
 | Value against the agent alone | Not shown yet: every benchmark arm passed the fixture tasks ([outcome benchmark](docs/OUTCOME-BENCHMARK.md), [validation plan](docs/VALIDATION.md)) |
 | Verification | Tested; runs only commands the repository defines, without a shell |
 | Desktop app | Pre-release. Core protocol tested end to end with a fake agent; the app's screens have been checked in the running app, the full flow with a real agent not yet. Pull requests are tested against a fake `gh`, pushes against a remote on disk |

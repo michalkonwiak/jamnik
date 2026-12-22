@@ -65,6 +65,11 @@ Each capability judged by evidence, value, cost, and risk. "Core" means the prod
 
 | Finishing the task: commit, push, pull request, CI and review state in the app (ADR 0026, 0027) | Tested on real git with a remote on disk and on a fake `gh`; no real GitHub session | Keep it to the path from a taken run to a merge. Not a git client, and JAMNIK does not merge |
 | Modes by intent: an answer for a question, a worktree only for a change (ADR 0029) | Router checked on labeled requests; runs on fakes; one real misrouted run behind it | **Core.** A tool that adds a workflow to a question costs more than it gives |
+| Keeping agents away from secrets (ADR 0031) | Codex: checked with the real CLI and a scripted model. Claude Code: rests on its documentation | **Core.** Say plainly which of the two applies |
+| Working from the user's own code state (ADR 0032) | Tested on real git with fake agents | **Core.** |
+| Starting points by function (ADR 0033) | Names more of the right code in fewer tokens on 20 real pull requests, without a model | Keep. That agents then explore less is a **hypothesis** |
+| A change that goes on from its answer (ADR 0035) | Works in the real Codex CLI with a scripted model | Keep. That it saves tokens or gives better changes is a **hypothesis**; it also makes conversations longer |
+| Proposed budgets (ADR 0034) and usage observations (ADR 0036) | Tested; the figures are judgment until there is a record | Keep. That they lower cost is a **hypothesis** |
 | Model choice per role and the usage ledger (ADR 0025) | Tested on fakes and with the real CLIs' read-only answers | Keep. The ledger is what makes "worth its cost" answerable per user |
 
 ## Promises
