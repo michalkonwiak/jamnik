@@ -17,6 +17,7 @@ Neither knows a secret in a file with an ordinary name, or one that is in the gi
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shlex
@@ -168,8 +169,9 @@ def _toml(table: dict[str, Any]) -> str:
 def _links(path: Path) -> set[str]:
     """`path`, and what it or an entry in it links to: a sandbox checks the target of a link."""
     found = {str(path), os.path.realpath(path)}
-    if path.is_dir() and path.name in ("git", "skills"):  # often linked by dotfile managers
-        found |= {os.path.realpath(p) for p in path.iterdir() if p.is_symlink()}
+    if os.path.isdir(path) and path.name in ("git", "skills"):  # often linked by dotfile managers
+        with contextlib.suppress(OSError):  # JAMNIK itself may run where it cannot look
+            found |= {os.path.realpath(p) for p in path.iterdir() if p.is_symlink()}
     return found
 
 
@@ -220,7 +222,7 @@ def codex_profile(cwd: Path | None, writes: bool) -> str:
         if path.exists():
             paths |= dict.fromkeys(sorted(_links(path)), "read")
     paths |= dict.fromkeys(sorted(_codex_itself(home)), "read")
-    skills = {p for folder in skill_folders(home) if folder.is_dir() for p in _links(folder)}
+    skills = {p for folder in skill_folders(home) if os.path.isdir(folder) for p in _links(folder)}
     # A link to a whole home directory, or to one above it, is not a skill.
     skills = {p for p in skills if not home.is_relative_to(p)}
     paths |= dict.fromkeys(sorted(skills), "read")

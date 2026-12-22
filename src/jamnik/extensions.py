@@ -7,6 +7,7 @@ themselves, so the app can offer a skill by name and say what an agent will not 
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 from collections.abc import Iterator
@@ -72,7 +73,7 @@ def _head(path: Path) -> dict[str, str]:
 def _in(
     folder: Path, scope: Literal["project", "user"], agents: list[ProviderName]
 ) -> Iterator[Skill]:
-    if not folder.is_dir():
+    if not os.access(folder, os.R_OK | os.X_OK):
         return
     for at in sorted(folder.glob("*/SKILL.md")):
         head = _head(at)

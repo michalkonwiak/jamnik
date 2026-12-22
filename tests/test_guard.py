@@ -103,3 +103,18 @@ def test_doctor_asks_for_nothing_in_a_healthy_repository_with_one_agent(
     assert found["claude CLI"].level is doctor.Level.OK
     assert "Claude Code hook" not in found
     assert "jamnik command" not in found
+
+
+def test_a_skill_folder_jamnik_cannot_look_into_stops_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """JAMNIK's own checks run in a sandbox that keeps the home directory closed."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    closed = tmp_path / ".codex"
+    (closed / "skills").mkdir(parents=True)
+    closed.chmod(0)
+    try:
+        assert "skills" not in guard.codex_profile(None, writes=False)
+    finally:
+        closed.chmod(0o700)
