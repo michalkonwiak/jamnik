@@ -238,6 +238,7 @@ export interface ReportItem {
   about: string[];
   limits: string;
   action: string;
+  output: string;
 }
 
 export interface Requirement {

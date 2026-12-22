@@ -52,6 +52,11 @@ class ReportItem(Model):
     about: tuple[str, ...] = ()
     limits: str = ""
     action: str = ""
+    # The end of the command's output, for an item that needs the person.
+    output: str = ""
+
+
+OUTPUT_LINES = 12
 
 
 class Advice(StrEnum):
@@ -107,10 +112,14 @@ def _source(f: Finding) -> str:
     return "the person" if f.basis is Basis.OBSERVATION else "verification"
 
 
-def _from_finding(f: Finding) -> ReportItem:
+def _from_finding(f: Finding, tails: dict[str, str]) -> ReportItem:
+    status = _status(f)
+    output = ""
+    if status is not Standing.CONFIRMED and f.command in tails:
+        output = "\n".join(tails[f.command].strip().splitlines()[-OUTPUT_LINES:])
     return ReportItem(
         id=f.id,
-        status=_status(f),
+        status=status,
         kind=_kind(f),
         basis=f.basis,
         title=f.statement,
@@ -118,6 +127,7 @@ def _from_finding(f: Finding) -> ReportItem:
         reason=f.reason,
         limits=f.limits,
         action=f.action,
+        output=output,
     )
 
 
@@ -208,7 +218,14 @@ def build(
     reviewer: str = "a model",
     not_run: Sequence[str] = (),
 ) -> Report:
-    items = [_from_finding(f) for f in (*bundle.checks, *bundle.criteria)]
+    # The run a check's verdict came from: the full run, otherwise the first narrowed one (old
+    # tests and the behavior runs come later and are not the check's evidence).
+    tails: dict[str, str] = {}
+    for e in bundle.runs:
+        if e.selected:
+            tails.setdefault(e.command, e.tail)
+    tails |= {e.command: e.tail for e in bundle.runs if not e.selected}
+    items = [_from_finding(f, tails) for f in (*bundle.checks, *bundle.criteria)]
     if bundle.behavior:
         items += _from_behavior(bundle.behavior)
     items += _from_review(review, reviewer)

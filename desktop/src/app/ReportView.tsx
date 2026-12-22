@@ -1,6 +1,7 @@
 import type { Advice, Behavior, Report, ReportItem, Standing } from "../core/protocol";
 import type { Tone } from "../core/runs";
 import { Callout, Clause, Empty, Mono, Stamp } from "../ui/kit";
+import { OutputText } from "../ui/Output";
 import { Ledger, Line } from "./SpecView";
 
 // The change report from the Core (ADR 0023): advice first, then what changed in behavior, then
@@ -76,11 +77,17 @@ function ItemLine({ item, preexisting }: { item: ReportItem; preexisting: boolea
           {preexisting && " · already failing before the run"}
           {detail && item.action && <span className="mt-1 block text-ink/80">→ {item.action}</span>}
           {detail && item.limits && <span className="block">{item.limits}</span>}
+
         </>
       }
       trailing={<Stamp tone={standing.tone}>{standing.label}</Stamp>}
     >
       <span className="selectable">{item.title}</span>
+      {detail && item.output && (
+        <div className="order-last mt-1.5">
+          <OutputText label={`Output of ${item.source}`} text={item.output} />
+        </div>
+      )}
     </Line>
   );
 }

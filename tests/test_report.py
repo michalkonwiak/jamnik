@@ -2,7 +2,7 @@
 
 from jamnik.behavior import Behavior
 from jamnik.report import Advice, ReviewNote, Standing, build
-from jamnik.verify import Basis, Bundle, Finding, Verdict
+from jamnik.verify import Basis, Bundle, Evidence, Finding, Verdict
 
 
 def finding(id: str, verdict: Verdict, decision: bool = False) -> Finding:
@@ -89,3 +89,20 @@ def test_nothing_checked_is_never_advice_to_take() -> None:
 
     assert report.advice is Advice.READ
     assert report.summary == "Nothing was checked: read the diff before taking."
+
+
+def test_a_failing_check_shows_the_end_of_its_output_and_a_passing_one_does_not() -> None:
+    failing = finding("DoD-test", Verdict.REFUTED).model_copy(update={"command": "pytest"})
+    passing = finding("DoD-lint", Verdict.CONFIRMED).model_copy(update={"command": "ruff"})
+    tail = "\n".join(f"line {i}" for i in range(30))
+    runs = (
+        Evidence(command="pytest", exit_code=1, seconds=1.0, tail=tail),
+        Evidence(command="pytest", exit_code=0, seconds=1.0, tail="old tests", selected=("t",)),
+        Evidence(command="ruff", exit_code=0, seconds=0.1, tail="All checks passed!"),
+    )
+
+    report = build(bundle(failing, passing).model_copy(update={"runs": runs}))
+
+    items = {i.id: i for i in report.items}
+    assert items["DoD-test"].output == "\n".join(f"line {i}" for i in range(18, 30))
+    assert items["DoD-lint"].output == ""
