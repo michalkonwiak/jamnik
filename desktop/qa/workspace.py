@@ -1,4 +1,5 @@
-"""Run Core against a disposable checkout with a scripted Codex executable."""
+"""Run Core against a disposable checkout with a scripted Codex executable. With `--build`, only
+make the checkout and list it as a project, for `native.py`, where the app starts its own Core."""
 
 import os
 import shutil
@@ -8,6 +9,7 @@ import time
 from pathlib import Path
 
 from jamnik.capabilities import flags_used
+from jamnik.store import add_project
 from tests.agent_fakes import BROKEN, FAKE, FIXED, MAKEFILE, Fake, cart, worktree_of
 from tests.gh_fake import FakeGh, pull
 
@@ -98,7 +100,9 @@ if "--help" in sys.argv or "--version" in sys.argv or "login" in sys.argv:
     print({flags!r} if "--help" in sys.argv else "Logged in using Fixture")
     sys.exit(0)
 """
-agent.write_text(FAKE.format(python=sys.executable).replace("log = Path", probe + "log = Path"))
+agent.write_text(
+    FAKE.format(python=sys.executable).replace("if sys.argv[1:2]", probe + "if sys.argv[1:2]", 1)
+)
 agent.chmod(0o700)
 fake = Fake(root)
 retry_tree = Path(worktree_of(repo)).with_name("shop-2")
@@ -141,5 +145,8 @@ FakeGh(root).save(
     signed_in=False,
     pulls=[pull(headRefName="discount-limit"), pull(number=5, title="Old", state="MERGED")],
 )
+if "--build" in sys.argv:
+    add_project(repo)
+    sys.exit()
 os.environ.update(FAKE_LOG=str(fake.log), FAKE_SCRIPT=str(fake.script))
 os.execv(sys.executable, [sys.executable, "-m", "jamnik", "serve"])
