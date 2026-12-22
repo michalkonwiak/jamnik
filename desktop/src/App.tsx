@@ -15,10 +15,12 @@ import { RunPanel } from "./app/RunPanel";
 import { Sidebar } from "./app/Sidebar";
 import { ChangesView } from "./app/ChangesView";
 import { PullsView } from "./app/PullsView";
+import { ProjectView } from "./app/ProjectView";
 import { UsageView } from "./app/UsageView";
 import { useTheme } from "./app/theme";
 import { Welcome } from "./app/Welcome";
-import { call } from "./core/client";
+import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
+import { call, inDesktop } from "./core/client";
 import { setHome } from "./core/paths";
 import { PROTOCOL, type Project } from "./core/protocol";
 import { Button, ErrorNote, Kbd } from "./ui/kit";
@@ -26,9 +28,9 @@ import { Button, ErrorNote, Kbd } from "./ui/kit";
 const Palette = lazy(() => import("./app/Palette"));
 const LAST_PROJECT = "jamnik.project";
 
-export type View = { kind: "new" } | { kind: "run"; id: number } | { kind: "changes" } | { kind: "pulls" } | { kind: "usage" };
+export type View = { kind: "new" } | { kind: "run"; id: number } | { kind: "changes" } | { kind: "pulls" } | { kind: "usage" } | { kind: "project" };
 
-const TITLES = { new: "New task", changes: "Changes", pulls: "Pull requests", usage: "Usage" };
+const TITLES = { new: "New task", changes: "Changes", pulls: "Pull requests", usage: "Usage", project: "Project" };
 
 export function App() {
   const client = useQueryClient();
@@ -36,9 +38,14 @@ export function App() {
   const ready = status?.state === "ready";
   const init = useInitialize(ready);
   if (init.data) setHome(init.data.home);
-  useRunEvents(ready);
   const [theme, setTheme, themeError] = useTheme();
   const preferences = usePreferences();
+  useRunEvents(ready, () => {
+    if (preferences.values.attention && inDesktop && !document.hasFocus())
+      void getCurrentWindow()
+        .requestUserAttention(UserAttentionType.Informational)
+        .catch(() => console.warn("Dock attention unavailable"));
+  });
   const [dialog, setDialog] = useState<"settings" | "commands" | "guide" | null>(null);
   const [drafts] = useState(() => new Map<string, string>());
   const [messages] = useState(() => new Map<string, string>());
@@ -132,9 +139,9 @@ export function App() {
       } else if (key === "o") {
         e.preventDefault();
         openRepository();
-      } else if ((key === "1" || key === "2" || key === "3") && project) {
+      } else if ((key === "1" || key === "2" || key === "3" || key === "4") && project) {
         e.preventDefault();
-        setView({ kind: ({ 1: "changes", 2: "pulls", 3: "usage" } as const)[key] });
+        setView({ kind: ({ 1: "changes", 2: "pulls", 3: "usage", 4: "project" } as const)[key] });
       } else if (key === "\\" && project) {
         e.preventDefault();
         setInspector(!inspectorOpen);
@@ -296,6 +303,17 @@ export function App() {
                 setView({ kind: "new" });
               }}
             />
+          ) : view.kind === "project" ? (
+            <ProjectView
+              key={project.root}
+              project={project}
+              onRemoved={() => {
+                void client.invalidateQueries({ queryKey: keys.projects });
+                const next = projects.data?.findLast((p) => p.root !== project.root);
+                if (next) openProject(next);
+                else setView({ kind: "new" });
+              }}
+            />
           ) : view.kind === "usage" ? (
             <UsageView
               project={project}
@@ -342,11 +360,15 @@ export function App() {
                 changes: () => setView({ kind: "changes" }),
                 pulls: () => setView({ kind: "pulls" }),
                 usage: () => setView({ kind: "usage" }),
+                project: () => setView({ kind: "project" }),
                 openRepository: () => add.mutate(),
                 toggleInspector: () => setInspector(!inspectorOpen),
                 setTheme,
                 openProject,
-                openRun: (id) => setView({ kind: "run", id }),
+                openRun: (id, owner) => {
+                  if (owner && owner.root !== project?.root) openProject(owner);
+                  setView({ kind: "run", id });
+                },
               }}
             />
           </Suspense>

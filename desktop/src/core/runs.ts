@@ -40,7 +40,9 @@ export function timeline(run: RunView): Step[] {
 
 export type Tone = "confirmed" | "refuted" | "inconclusive" | "running" | "neutral";
 
-export function statusTone(run: RunView): Tone {
+type Standing = Pick<RunView, "status" | "closed" | "interrupted">;
+
+export function statusTone(run: Standing): Tone {
   if (run.interrupted) return "inconclusive";
   const tones: Record<Status, Tone> = {
     running: "running",
@@ -53,7 +55,7 @@ export function statusTone(run: RunView): Tone {
   return tones[run.status];
 }
 
-export function statusLabel(run: RunView): string {
+export function statusLabel(run: Standing): string {
   if (run.closed) return run.closed === "taken" ? "Taken" : "Dropped";
   if (run.interrupted) return "Interrupted";
   const labels: Record<Status, string> = {

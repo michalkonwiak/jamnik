@@ -6,18 +6,16 @@ import {
   Monitor,
   Moon,
   Palette,
-  RefreshCw,
   SlidersHorizontal,
   Sun,
   Activity,
 } from "lucide-react";
-import { Button, Dot, Empty, ErrorNote, Kbd, Segmented, Switch } from "../ui/kit";
+import { Button, Empty, Kbd, Segmented, Switch } from "../ui/kit";
 import { ModelSettings } from "./ModelSettings";
 import { Modal } from "../ui/Modal";
 import type { ThemePref } from "./theme";
 import { defaults, type usePreferences } from "./preferences";
 import type { Project, Initialized } from "../core/protocol";
-import { useDoctor } from "./core";
 import { tildify } from "../core/paths";
 
 const tabs = [
@@ -36,6 +34,7 @@ const shortcuts = [
   ["Changes", "⌘1"],
   ["Pull requests", "⌘2"],
   ["Usage", "⌘3"],
+  ["Project", "⌘4"],
   ["Toggle navigation", "⌘B"],
   ["Toggle inspector", "⌘\\"],
   ["Compile in editor", "⌘↵"],
@@ -167,11 +166,19 @@ export function Settings({
                   Choose 0 to skip automatic fixes after verification. Active runs keep their current limits.
                 </p>
               </div>
+              <div className="setting-row">
+                <Switch
+                  label="Bounce the Dock icon when a run ends"
+                  checked={values.attention}
+                  onChange={(attention) => update({ attention })}
+                />
+                <p>Once, and only while another app is in front.</p>
+              </div>
               <Button
                 variant="ghost"
                 className="mt-5"
                 onClick={() =>
-                  update({ review: defaults.review, rounds: defaults.rounds })
+                  update({ review: defaults.review, rounds: defaults.rounds, attention: defaults.attention })
                 }
               >
                 Reset run defaults
@@ -196,7 +203,7 @@ export function Settings({
               </dl>
             </>
           )}
-          {tab === "System" && <System project={project} core={core} />}
+          {tab === "System" && <System core={core} />}
           {error && (
             <div role="alert" className="mt-3 text-refuted">
               Could not save preferences. Changes apply to this window only.
@@ -208,36 +215,17 @@ export function Settings({
   );
 }
 
-function System({ core, project }: { core?: Initialized; project: Project | null }) {
-  const doctor = useDoctor(project?.root ?? null);
+function System({ core }: { core?: Initialized }) {
   return (
     <>
       <h3>JAMNIK Core</h3>
       <div className="font-mono text-xs">
         {core ? `v${core.core_version} · Protocol ${core.protocol}` : "Disconnected"}
       </div>
-      {project && (
+      {core && (
         <div className="setting-row">
-          <div className="flex items-center justify-between">
-            <h3>Project checks</h3>
-            <Button onClick={() => void doctor.refetch()} disabled={doctor.isFetching}>
-              <RefreshCw size={13} />
-              {doctor.isFetching ? "Checking…" : "Check again"}
-            </Button>
-          </div>
-          <p className="selectable break-all">{tildify(project.root)}</p>
-          <ErrorNote error={doctor.error} />
-          {doctor.data?.map((f) => (
-            <div key={f.name} className="mt-4">
-              <div className="flex items-center gap-2 font-medium">
-                <Dot tone={f.level === "ok" ? "confirmed" : f.level === "fail" ? "refuted" : "running"} />
-                {f.name}
-                <span className="ml-auto text-xs text-faint">{f.level}</span>
-              </div>
-              <p className="selectable wrap-anywhere">{f.detail}</p>
-              {f.fix && <code className="selectable block wrap-anywhere text-xs">{f.fix}</code>}
-            </div>
-          ))}
+          <h3>Your data</h3>
+          <p className="selectable break-all font-mono">{tildify(core.data_dir)}</p>
         </div>
       )}
     </>

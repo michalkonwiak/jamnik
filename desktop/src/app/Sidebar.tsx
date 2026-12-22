@@ -1,11 +1,12 @@
-import { ChartColumn, FileDiff, FolderGit2, GitPullRequest, FolderPlus } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { BookMarked, ChartColumn, FileDiff, FolderGit2, GitPullRequest, FolderPlus } from "lucide-react";
+import { useDeferredValue, useState, type ReactNode } from "react";
 import type { View } from "../App";
 import type { CoreStatus } from "../core/client";
 import { tildify } from "../core/paths";
-import type { Initialized, Project, RunView } from "../core/protocol";
+import type { Initialized, Project, RunBrief, RunView } from "../core/protocol";
 import { statusLabel, statusTone } from "../core/runs";
 import { Button, ErrorNote, Dot, Kbd, Sygnet } from "../ui/kit";
+import { useOpenRuns, useRunSearch } from "./core";
 
 export function Sidebar({
   connected,
@@ -43,6 +44,11 @@ export function Sidebar({
         [`#${r.id}`, r.intent, r.agent, r.model, ...r.models, statusLabel(r)].join(" ").toLowerCase().includes(term),
       )
     : runs;
+  // The list holds the latest runs; older ones are found by Core.
+  const older = useRunSearch(useDeferredValue(term), project?.root ?? null, !!project && (runs?.length ?? 0) >= LISTED);
+  const listed = new Set(runs?.map((r) => r.id));
+  const history = term ? (older.data?.filter((r) => !listed.has(r.id)) ?? []) : [];
+  const open = useOpenRuns(connected);
   return (
     <aside className="flex h-full min-h-0 shrink-0 flex-col border-r border-line bg-canvas">
       <div data-tauri-drag-region className="h-12 shrink-0" />
@@ -122,6 +128,13 @@ export function Sidebar({
                 <Kbd>⌘3</Kbd>
               </span>
             </Row>
+            <Row active={view.kind === "project"} onClick={() => onView({ kind: "project" })}>
+              <BookMarked size={16} className="shrink-0 text-muted" />
+              <span>Project</span>
+              <span className="ml-auto">
+                <Kbd>⌘4</Kbd>
+              </span>
+            </Row>
           </div>
         )}
 
@@ -155,7 +168,7 @@ export function Sidebar({
                   onChange={(e) => setFilter(e.target.value)}
                 />
               )}
-              {term && !matches?.length && <span className="px-2 text-xs text-faint">No matching runs</span>}
+              {term && !matches?.length && !history.length && !older.isFetching && <span className="px-2 text-xs text-faint">No matching runs</span>}
               {matches?.map((r) => (
                 <Row
                   key={r.id}
@@ -178,6 +191,17 @@ export function Sidebar({
                       <span className="truncate">{r.models[0] ?? r.model ?? r.agent}</span>
                     </span>
                   </span>
+                </Row>
+              ))}
+              {history.map((r) => (
+                <Row
+                  key={r.id}
+                  active={view.kind === "run" && view.id === r.id}
+                  onClick={() => onView({ kind: "run", id: r.id })}
+                >
+                  <Dot tone={r.closed ? "neutral" : statusTone(r)} />
+                  <span className="truncate">{r.intent ?? `Run ${r.id}`}</span>
+                  <span className="ml-auto shrink-0 font-mono text-[10.5px] text-faint">#{r.id}</span>
                 </Row>
               ))}
               {runs?.length === 0 && (
@@ -207,6 +231,7 @@ export function Sidebar({
                 <span className="truncate" title={tildify(p.root)}>
                   {p.name}
                 </span>
+                <Activity runs={open.data?.filter((r) => r.repo === p.root) ?? []} />
               </Row>
             ))}
             {connected && projects?.length === 0 && <p className="px-2 text-[12px] text-faint">None yet.</p>}
@@ -229,6 +254,24 @@ export function Sidebar({
         </span>
       </footer>
     </aside>
+  );
+}
+
+/** Core lists this many of a project's latest runs. */
+const LISTED = 50;
+
+/** What a project's runs are doing: one still works, or some wait for a decision. */
+function Activity({ runs }: { runs: RunBrief[] }) {
+  const working = runs.some((r) => r.status === "running" && !r.interrupted);
+  if (!runs.length) return null;
+  const text = working
+    ? "A run is working"
+    : `${runs.length === 1 ? "1 run waits" : `${runs.length} runs wait`} for you to take or drop ${runs.length === 1 ? "it" : "them"}`;
+  return (
+    <span className="ml-auto flex shrink-0 items-center font-mono text-[10.5px] text-faint" title={text}>
+      <span className="sr-only">{text}</span>
+      <span aria-hidden>{working ? <Dot tone="running" /> : runs.length}</span>
+    </span>
   );
 }
 

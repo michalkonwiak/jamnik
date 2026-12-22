@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window may call JAMNIK Core through the bridge, open a folder picker and a save dialog, drag the window by its title area, and set its light or dark theme. Nothing else.",
+  "description": "The main window may call JAMNIK Core through the bridge, open a folder picker and a save dialog, drag the window by its title area, set its light or dark theme, and bounce the Dock icon. Nothing else.",
   "windows": [
     "main"
   ],
@@ -9,6 +9,7 @@
     "core:default",
     "core:window:allow-start-dragging",
     "core:window:allow-set-theme",
+    "core:window:allow-request-user-attention",
     "dialog:allow-open",
     "dialog:allow-save"
   ]

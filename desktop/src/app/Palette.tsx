@@ -1,4 +1,5 @@
 import {
+  BookMarked,
   BookOpen,
   ChartColumn,
   FileDiff,
@@ -13,11 +14,12 @@ import {
   Monitor,
 } from "lucide-react";
 import { Command } from "cmdk";
-import type { ReactNode } from "react";
+import { useDeferredValue, useState, type ReactNode } from "react";
 import { tildify } from "../core/paths";
 import type { Project, RunView } from "../core/protocol";
 import { statusLabel, statusTone } from "../core/runs";
 import { Dot, Kbd } from "../ui/kit";
+import { useRunSearch } from "./core";
 import type { ThemePref } from "./theme";
 
 export interface PaletteActions {
@@ -27,11 +29,12 @@ export interface PaletteActions {
   changes: () => void;
   pulls: () => void;
   usage: () => void;
+  project: () => void;
   openRepository: () => void;
   toggleInspector: () => void;
   setTheme: (t: ThemePref) => void;
   openProject: (p: Project) => void;
-  openRun: (id: number) => void;
+  openRun: (id: number, owner?: Project) => void;
 }
 
 /** ⌘K: every action and destination in the app, by keyboard. */
@@ -58,6 +61,17 @@ export default function Palette({
     onOpenChange(false);
     f();
   };
+  const [search, setSearch] = useState("");
+  const text = useDeferredValue(search.trim());
+  const found = useRunSearch(text, null, connected);
+  const listed = new Set(runs.map((r) => r.id));
+  const history =
+    text.length > 1
+      ? (found.data ?? []).flatMap((r) => {
+          const owner = projects.find((p) => p.root === r.repo);
+          return owner && !listed.has(r.id) ? [{ r, owner }] : [];
+        })
+      : [];
   return (
     <Command.Dialog
       open={open}
@@ -70,6 +84,8 @@ export default function Palette({
         <Search size={17} className="text-faint" />
         <Command.Input
           autoFocus
+          value={search}
+          onValueChange={setSearch}
           placeholder="Search actions, projects, runs…"
           className="h-12 flex-1 bg-transparent text-[14px] outline-none placeholder:text-faint"
         />
@@ -105,6 +121,15 @@ export default function Palette({
               </Item>
             )}
             {project && (
+              <Item
+                onSelect={run(actions.project)}
+                shortcut="⌘4"
+                keywords={["memory", "facts", "permissions", "trust", "setup", "checks"]}
+              >
+                <BookMarked size={16} /> Project memory, permissions, setup
+              </Item>
+            )}
+            {project && (
               <Item onSelect={run(actions.toggleInspector)} shortcut="⌘\">
                 <PanelRight size={16} /> Toggle the inspector
               </Item>
@@ -123,6 +148,24 @@ export default function Palette({
                 <span className="font-mono text-[11px] text-faint">#{r.id}</span>
                 <span className="truncate">{r.intent ?? "Run"}</span>
                 <span className="ml-auto shrink-0 text-[11px] text-faint">{statusLabel(r)}</span>
+              </Item>
+            ))}
+          </Command.Group>
+        )}
+        {history.length > 0 && (
+          <Command.Group heading="Earlier runs and other projects">
+            {history.map(({ r, owner }) => (
+              // Core matched these on the full request, which the row does not show.
+              <Item
+                key={r.id}
+                value={`history ${r.id}`}
+                keywords={[search]}
+                onSelect={run(() => actions.openRun(r.id, owner))}
+              >
+                <Dot tone={r.closed ? "neutral" : statusTone(r)} />
+                <span className="font-mono text-[11px] text-faint">#{r.id}</span>
+                <span className="truncate">{r.intent ?? "Run"}</span>
+                <span className="ml-auto shrink-0 text-[11px] text-faint">{owner.name}</span>
               </Item>
             ))}
           </Command.Group>
@@ -168,15 +211,18 @@ function Item({
   onSelect,
   shortcut,
   value,
+  keywords,
 }: {
   children: ReactNode;
   onSelect: () => void;
   shortcut?: string;
   value?: string;
+  keywords?: string[];
 }) {
   return (
     <Command.Item
       value={value}
+      keywords={keywords}
       onSelect={onSelect}
       className="flex h-9 items-center gap-2.5 rounded-[8px] px-2.5 text-[13px] text-muted data-[selected=true]:bg-sunken data-[selected=true]:text-ink"
     >

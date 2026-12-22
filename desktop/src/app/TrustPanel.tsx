@@ -5,7 +5,7 @@ import { ShieldCheck } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { call } from "../core/client";
 import type { Surface, SurfaceKind, Trust } from "../core/protocol";
-import { Button, Clause, ErrorNote, Mono } from "../ui/kit";
+import { Button, Clause, Empty, ErrorNote, Mono } from "../ui/kit";
 import { keys } from "./core";
 
 const KIND: Record<SurfaceKind, string> = {
@@ -115,6 +115,32 @@ function Surfaces({ title, items }: { title: string; items: Surface[] }) {
         ))}
       </ul>
     </div>
+  );
+}
+
+/** Everything that can run or steer an agent here, with the decision to allow it. */
+export function Permissions({ root }: { root: string }) {
+  const trust = useTrust(root);
+  const act = useTrustAction(root);
+  const t = trust.data;
+  if (!t) return trust.error ? <ErrorNote error={trust.error} /> : <Empty>Reading permissions…</Empty>;
+  if (t.level !== "trusted") return <TrustReview root={root} />;
+  return (
+    <>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <p className="max-w-[56ch] text-[13px] leading-relaxed text-muted">
+          You trust this repository
+          {t.granted_at !== null && ` since ${new Date(t.granted_at * 1000).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })}`}
+          . JAMNIK may run what is listed here and start agents. Any change to it asks you again.
+        </p>
+        <Button disabled={act.isPending} onClick={() => act.mutate("revoke")}>
+          Revoke trust
+        </Button>
+      </div>
+      <ErrorNote error={act.error} />
+      <Surfaces title="Runs with your permissions" items={t.surfaces.filter((s) => s.runs)} />
+      <Surfaces title="Present, not loaded by JAMNIK runs" items={t.surfaces.filter((s) => !s.runs)} />
+    </>
   );
 }
 

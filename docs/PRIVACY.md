@@ -42,7 +42,7 @@ Everything is in `$JAMNIK_HOME`, which defaults to `~/.local/state/jamnik`.
 | Workspace trust | `jamnik.db`, table `trust` | For each repository you trusted: its check commands, a hash of its agent configuration, and when you trusted it |
 | Worktrees | `worktrees/` | A git worktree per run, until you take or drop it |
 
-The desktop app also keeps two preferences in its web storage: the selected project and the theme.
+The desktop app also keeps the selected project, the theme, panel widths, and your run and reading preferences in its web storage.
 
 The directory is readable only by your user (mode `0700`), and the database file is mode `0600`. JAMNIK resets these permissions every time it opens the store. The database is not encrypted, so it relies on your macOS account and FileVault.
 

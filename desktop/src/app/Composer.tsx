@@ -9,14 +9,15 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { PreferencesContext } from "./preferences";
 import { useRef, useContext, useState } from "react";
 import { call } from "../core/client";
-import type { Choice, CompileResult, DoctorFinding, Project } from "../core/protocol";
+import type { Choice, CompileResult, Project } from "../core/protocol";
 import { blocked, choiceLabel } from "../core/models";
-import { Button, Clause, Dot, Empty, ErrorNote, Inline, Switch } from "../ui/kit";
+import { Button, Clause, ErrorNote, Inline, Switch } from "../ui/kit";
 import { keys, useDoctor, useModelSettings, useProviders } from "./core";
 import { ModelPicker } from "./ModelPicker";
 import { useSaveChoice } from "./ModelSettings";
 import { Workspace } from "./layout";
 import { SpecView } from "./SpecView";
+import { Findings, findingsSummary } from "./Findings";
 import { TrustReview, TrustStatus, useTrust } from "./TrustPanel";
 
 export function Composer({
@@ -41,8 +42,6 @@ export function Composer({
   const editor = useRef<HTMLTextAreaElement>(null);
   const client = useQueryClient();
   const doctor = useDoctor(project.root);
-  const passed = doctor.data?.filter((f) => f.level === "ok") ?? [];
-  const attention = doctor.data?.filter((f) => f.level !== "ok") ?? [];
   const providers = useProviders();
   const settings = useModelSettings(project.root);
   const save = useSaveChoice(project.root);
@@ -89,6 +88,7 @@ export function Composer({
     onSuccess: ({ run_id }) => {
       if (drafts.get(project.root) === request) drafts.delete(project.root);
       void client.invalidateQueries({ queryKey: keys.runs(project.root) });
+      void client.invalidateQueries({ queryKey: keys.openRuns });
       onStarted(run_id);
     },
   });
@@ -296,31 +296,8 @@ export function Composer({
 
       <TrustStatus root={project.root} />
 
-      <Clause title="Readiness" aside={doctor.data ? summary(doctor.data) : undefined}>
-        {doctor.isPending && <Empty>Checking this repository…</Empty>}
-        <ErrorNote error={doctor.error} />
-        {doctor.isError && <Button onClick={() => void doctor.refetch()}>Check again</Button>}
-        {doctor.data && (
-          <>
-            <ul className="flex flex-col gap-3">
-              {attention.map((f) => (
-                <Finding key={f.name} finding={f} />
-              ))}
-            </ul>
-            {passed.length > 0 && (
-              <details>
-                <summary className="cursor-pointer text-xs font-medium text-muted">
-                  Passed checks ({passed.length})
-                </summary>
-                <ul className="mt-3 flex flex-col gap-3">
-                  {passed.map((f) => (
-                    <Finding key={f.name} finding={f} />
-                  ))}
-                </ul>
-              </details>
-            )}
-          </>
-        )}
+      <Clause title="Readiness" aside={doctor.data ? findingsSummary(doctor.data) : undefined}>
+        <Findings doctor={doctor} />
       </Clause>
     </div>
   );
@@ -366,33 +343,6 @@ function Hints({ onUse }: { onUse?: (example: string) => void }) {
       )}
     </details>
   );
-}
-
-function Finding({ finding: f }: { finding: DoctorFinding }) {
-  const tone = f.level === "ok" ? "confirmed" : f.level === "warn" ? "inconclusive" : "refuted";
-  return (
-    <li className="flex gap-2.5">
-      <span className="pt-[6px]">
-        <Dot tone={tone} />
-      </span>
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-[12.5px] font-medium">{f.name}</span>
-        <span className="selectable text-[11.5px] leading-snug break-words text-faint">
-          <Inline text={f.detail} />
-        </span>
-        {f.fix && f.level !== "ok" && (
-          <code className="selectable mt-1 rounded-[5px] bg-sunken px-1.5 py-1 font-mono text-[10.5px] break-words text-muted">
-            {f.fix}
-          </code>
-        )}
-      </div>
-    </li>
-  );
-}
-
-function summary(findings: DoctorFinding[]): string {
-  const bad = findings.filter((f) => f.level !== "ok").length;
-  return bad === 0 ? "all clear" : `${bad} to look at`;
 }
 
 function startHint(

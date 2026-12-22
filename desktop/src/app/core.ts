@@ -1,7 +1,7 @@
 // Core state for React: the shell's Core status, and queries keyed by repository. Run events
 // from Core update the cached runs directly, so a run view never polls.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import {
   type CoreStatus,
   call,
@@ -16,6 +16,9 @@ export const keys = {
   initialize: ["initialize"] as const,
   projects: ["projects"] as const,
   doctor: (repo: string) => ["doctor", repo] as const,
+  openRuns: ["open-runs"] as const,
+  runSearch: ["run-search"] as const,
+  memory: (repo: string) => ["memory", repo] as const,
   runs: (repo: string) => ["runs", repo] as const,
   providers: ["providers"] as const,
   settings: ["settings"] as const,
@@ -51,18 +54,28 @@ export function useInitialize(ready: boolean) {
   });
 }
 
-/** Apply every `run.event` to the cached run list of its repository. */
-export function useRunEvents(ready: boolean) {
+/** Apply every `run.event` to the cached run list of its repository. `onEnd` hears about a run
+ * that stopped working, in any project. */
+export function useRunEvents(ready: boolean, onEnd: () => void) {
   const client = useQueryClient();
+  const ended = useRef(onEnd);
+  useEffect(() => {
+    ended.current = onEnd;
+  });
   useEffect(() => {
     if (!ready) return;
     const unlisten = onNotification("run.event", ({ run }) => {
       client.setQueryData<RunView[]>(keys.runs(run.repo), (runs) => {
-        if (!runs) return [run];
+        // A list not read yet stays unread: one run is not the project's history.
+        if (!runs) return undefined;
         const at = runs.findIndex((r) => r.id === run.id);
         return at === -1 ? [run, ...runs] : runs.map((r) => (r.id === run.id ? run : r));
       });
-      if (run.status !== "running") void client.invalidateQueries({ queryKey: keys.usage });
+      if (run.status !== "running" || run.interrupted) {
+        void client.invalidateQueries({ queryKey: keys.usage });
+        void client.invalidateQueries({ queryKey: keys.openRuns });
+        ended.current();
+      }
     });
     return () => void unlisten.then((f) => f());
   }, [ready, client]);
@@ -73,6 +86,26 @@ export function useRuns(repo: string | null) {
     queryKey: keys.runs(repo ?? ""),
     queryFn: () => call("runs.list", { repo: repo! }),
     enabled: repo !== null,
+  });
+}
+
+/** Runs in any project that still work or wait for the user to take or drop them. */
+export function useOpenRuns(ready: boolean) {
+  return useQuery({
+    queryKey: keys.openRuns,
+    queryFn: () => call("runs.open", {}),
+    enabled: ready,
+  });
+}
+
+/** Search the whole history, in one project or in all of them. */
+export function useRunSearch(query: string, repo: string | null, enabled = true) {
+  const text = query.trim().slice(0, 200);
+  return useQuery({
+    queryKey: [...keys.runSearch, repo, text],
+    queryFn: () => call("runs.search", { query: text, repo }),
+    enabled: enabled && text.length > 1,
+    placeholderData: keepPreviousData,
   });
 }
 

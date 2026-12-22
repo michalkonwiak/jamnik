@@ -36,8 +36,15 @@ interface Props {
 
 export function RunPanel(props: Props) {
   const runs = useRuns(props.project.root);
-  const run = runs.data?.find((r) => r.id === props.runId);
-  if (runs.isPending)
+  const listed = runs.data?.find((r) => r.id === props.runId);
+  // The list holds the latest runs; search also opens older ones.
+  const older = useQuery({
+    queryKey: [...keys.runs(props.project.root), props.runId],
+    queryFn: () => call("runs.show", { repo: props.project.root, run_id: props.runId }),
+    enabled: runs.isSuccess && !listed,
+  });
+  const run = listed ?? older.data;
+  if (runs.isPending || (!run && older.isLoading))
     return (
       <div role="status" className="m-auto text-muted">
         Loading run…
@@ -46,7 +53,7 @@ export function RunPanel(props: Props) {
   if (!run)
     return (
       <div className="mx-auto w-full max-w-[860px] px-10 pt-10">
-        <ErrorNote error={runs.error ?? new Error(`Run #${props.runId} is not in this project.`)} />
+        <ErrorNote error={runs.error ?? older.error} />
       </div>
     );
   return <Run {...props} run={run} />;
@@ -63,7 +70,10 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, o
   const can = actions(run);
   const ran = runModel(run);
   const params = { repo: project.root, run_id: run.id };
-  const refresh = () => client.invalidateQueries({ queryKey: keys.runs(project.root) });
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: keys.openRuns });
+    return client.invalidateQueries({ queryKey: keys.runs(project.root) });
+  };
 
   const act = useMutation({
     mutationFn: async (action: "cancel" | "resume" | "take" | "drop" | "retry") => {

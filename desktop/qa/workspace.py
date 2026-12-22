@@ -24,6 +24,9 @@ subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
 for args in (["remote", "add", "origin", str(remote)], ["push", "-q", "-u", "origin", "main"]):
     subprocess.run(["git", *args], cwd=repo, check=True)
 
+subprocess.run(["git", "init", "-q", "-b", "main", str(root / "notes")], check=True)
+(root / "notes" / "README.md").write_text("# Notes\n")
+
 agent = root / "codex"
 flags = " ".join(f for group in flags_used("codex").values() for f in group)
 effort = [{"reasoningEffort": e, "description": d} for e, d in (("low", "Quick"), ("high", "Slow"))]

@@ -44,7 +44,7 @@ The minimum window is 540 × 420 px. The 48 px toolbar reserves space for the ma
 
 Drag a separator or focus it and use the left and right arrows. Double-click to reset. Navigation starts at 246 px and the inspector at 312 px. Each panel remembers its preferred width. The window limits it to keep the document usable. Each column scrolls independently.
 
-The command menu opens with ⌘K. ⌘1 opens Changes, ⌘2 Pull requests, and ⌘3 Usage. Use ⌘O to open a project, ⌘N for a task, and ⌘\\ for the inspector. In the editor, ⌘Enter compiles and ⌘Shift Enter starts an eligible run. Escape dismisses a drawer. Arrow keys move between enabled options in a segmented control.
+The command menu opens with ⌘K. ⌘1 opens Changes, ⌘2 Pull requests, ⌘3 Usage, and ⌘4 Project. Use ⌘O to open a project, ⌘N for a task, and ⌘\\ for the inspector. In the editor, ⌘Enter compiles and ⌘Shift Enter starts an eligible run. Escape dismisses a drawer. Arrow keys move between enabled options in a segmented control.
 
 ## Model choice and usage
 
@@ -59,6 +59,12 @@ Changes reads as the path to a commit: agent work not taken yet, files not stage
 ## Pull requests
 
 A pull request opens with one answer: ready to merge, or what stands in the way. Conversation, Changes, CI, and Evidence follow as tabs. Evidence keeps two things apart: what JAMNIK verified on this Mac, and what a model thinks. Every button that publishes names where the text goes. When GitHub cannot be reached, the page shows the reason and the command that fixes it, not an empty list.
+
+## Project
+
+Project answers three questions about a repository, one tab each: what JAMNIK remembers, what may run, and whether it is set up. Memory lists what waits for the user first, then facts that went out of date with the reason, then the ones in use. Every change to a fact can be undone.
+
+The project list shows a pulsing dot while a run works and otherwise the number of runs that wait to be taken or dropped. When a run ends while another app is in front, the Dock icon bounces once; Settings, Runs turns it off.
 
 ## Motion and long output
 

@@ -8,6 +8,7 @@ export const defaults = {
   text: "standard" as "standard" | "large",
   reducedMotion: false,
   wrap: true,
+  attention: true,
 };
 export type Preferences = typeof defaults;
 const key = "jamnik.preferences.v1";
@@ -26,6 +27,7 @@ export function parsePreferences(raw: string | null): Preferences {
       text: value.text === "large" ? "large" : "standard",
       reducedMotion: value.reducedMotion === true,
       wrap: value.wrap !== false,
+      attention: value.attention !== false,
     };
   } catch {
     return defaults;
