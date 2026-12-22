@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from jamnik import agents, backends, providers, store, trust, verify
+from jamnik import agents, backends, guard, providers, store, trust, verify
 from jamnik.repo import scan
 
 ROOT = Path(__file__).parent.parent
@@ -88,10 +88,13 @@ def spy(monkeypatch: pytest.MonkeyPatch) -> Spy:
     return s
 
 
-def test_agent_clis_get_the_users_environment_unchanged(spy: Spy, tmp_path: Path) -> None:
+def test_agent_clis_get_the_users_environment_unchanged(
+    spy: Spy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     trust.grant(scan(tmp_path))
     agents.ClaudeAgent().start("task", str(tmp_path), ("make test",))
     agents.ClaudeAgent().resume("s", "fix", str(tmp_path), ("make test",))
+    monkeypatch.setattr(guard, "codex_gap", lambda: None)
     agents.CodexAgent().start("task", str(tmp_path), ())
     agents.CodexAgent().resume("s", "fix", str(tmp_path), ())
     backends.ClaudeCli().complete("system", "prompt", {})

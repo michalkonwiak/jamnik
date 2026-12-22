@@ -144,6 +144,10 @@ def test_claude_failure_reports_the_reason_not_the_raw_envelope(
         ClaudeCli().complete("sys", "prompt", {"type": "object"})
 
 
+# How a fake Codex answers the guard's check of its sandbox.
+SANDBOX_HOLDS = 'if [ "$1" = sandbox ]; then echo readable; exit 0; fi\n'
+
+
 def test_codex_backend_reports_tokens_without_counting_cached_input_twice(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -153,7 +157,7 @@ def test_codex_backend_reports_tokens_without_counting_cached_input_twice(
         "usage": {"input_tokens": 15, "cached_input_tokens": 9, "output_tokens": 3},
     }
     fake.write_text(
-        "#!/bin/sh\n"
+        f"#!/bin/sh\n{SANDBOX_HOLDS}"
         'while [ "$#" -gt 0 ]; do\n'
         '  if [ "$1" = -o ]; then shift; printf \'%s\' \'{"ok":true}\' > "$1"; fi\n'
         "  shift\n"
@@ -176,7 +180,7 @@ def test_codex_compile_ignores_the_users_plugins_and_mcp_servers(
     args_file = tmp_path / "args"
     fake = tmp_path / "codex"
     fake.write_text(
-        "#!/bin/sh\n"
+        f"#!/bin/sh\n{SANDBOX_HOLDS}"
         f"printf '%s\\n' \"$@\" > '{args_file}'\n"
         'while [ "$#" -gt 0 ]; do\n'
         '  if [ "$1" = -o ]; then shift; printf \'%s\' \'{"ok":true}\' > "$1"; fi\n'
@@ -191,7 +195,8 @@ def test_codex_compile_ignores_the_users_plugins_and_mcp_servers(
 
     args = args_file.read_text().splitlines()
     assert {"--ignore-user-config", "--ignore-rules"} <= set(args)
-    assert args[args.index("--sandbox") + 1] == "read-only"
+    assert 'default_permissions="jamnik"' in args
+    assert "--sandbox" not in args  # it would switch the profile off
 
 
 def test_doctor_names_a_missing_git_identity_and_how_to_fix_it(

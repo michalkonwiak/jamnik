@@ -241,6 +241,8 @@ def test_claude_agents_may_not_edit_agent_or_git_configuration(tmp_path: Path, f
         ["codex", "exec", "--sandbox", "danger-full-access", "-"],
         ["codex", "exec", "-c", 'chatgpt_base_url="https://proxy"', "-"],
         ["codex", "exec", "-c", 'sandbox_mode="danger-full-access"', "-"],
+        ["codex", "exec", "-c", 'default_permissions=":danger-full-access"', "-"],
+        ["codex", "exec", "-c", 'permissions.jamnik={filesystem={":root"="read"}}', "-"],
         ["codex", "exec", "--dangerously-bypass-approvals-and-sandbox", "-"],
         ["codex", "exec", "--dangerously-bypass-hook-trust", "-"],
         ["sh", "-c", "codex exec"],

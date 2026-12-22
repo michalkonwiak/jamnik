@@ -32,28 +32,13 @@ from functools import cache
 from pathlib import Path
 
 from jamnik import store, trust
+from jamnik.guard import CACHES
 
 MODE_ENV = "JAMNIK_CHECK_SANDBOX"
 MODES = ("auto", "require", "off")
 SEATBELT = "macos-seatbelt"
 NONE = "none"
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
-
-# Writable for package managers that cache downloads outside the repository. Code under check
-# can write here, so a poisoned cache entry is a residual risk (docs/SECURITY-MODEL.md).
-CACHES = (
-    ".cache",
-    "Library/Caches",
-    ".npm",
-    "Library/pnpm",
-    ".local/share/pnpm",
-    ".bun/install/cache",
-    ".cargo/registry",
-    ".cargo/git",
-    "go/pkg/mod",
-    ".gradle/caches",
-    ".m2/repository",
-)
 
 # The only places under the home directory a check may read, besides the checked repository:
 # toolchains, package caches, and tool configuration. Everything else there (shell history,

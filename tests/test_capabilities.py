@@ -89,10 +89,10 @@ def test_a_missing_cli_is_not_installed(bin_dir: Path) -> None:
 
 def test_flags_used_follow_the_adapters() -> None:
     assert "--strict-mcp-config" in capabilities.flags_used("claude")[("claude", "--help")]
-    assert "--sandbox" in capabilities.flags_used("codex")[("codex", "exec", "--help")]
-    assert (
-        "--sandbox" not in capabilities.flags_used("codex")[("codex", "exec", "resume", "--help")]
-    )
+    codex = capabilities.flags_used("codex")
+    assert "--no-subagents" in codex[("codex", "exec", "--help")]
+    assert "--no-subagents" not in codex[("codex", "exec", "resume", "--help")]
+    assert codex[("codex", "sandbox", "--help")] == ["--permission-profile"]
 
 
 def test_doctor_names_the_missing_flag_and_the_sign_in_command(

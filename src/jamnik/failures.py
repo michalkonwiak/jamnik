@@ -19,6 +19,7 @@ class FailureKind(StrEnum):
     MISSING = "missing"
     TIMEOUT = "timeout"
     UNTRUSTED = "untrusted"
+    UNPROTECTED = "unprotected"
     UNSUPPORTED = "unsupported"
     OTHER = "other"
 
@@ -73,6 +74,14 @@ _RULES: list[tuple[Callable[[str], bool], FailureKind, Callable[[str], str]]] = 
         lambda _: (
             "JAMNIK runs nothing in a repository you have not trusted, or whose checks "
             "or agent configuration changed. Review it and trust it, then retry."
+        ),
+    ),
+    (
+        lambda e: e.startswith("agent guard:"),
+        FailureKind.UNPROTECTED,
+        lambda _: (
+            "JAMNIK did not start the agent, because nothing would keep it out of your .env files "
+            "and keys. `jamnik doctor` shows what failed."
         ),
     ),
     (

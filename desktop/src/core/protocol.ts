@@ -254,7 +254,7 @@ export interface Failure {
   advice: string;
 }
 
-export type FailureKind = "limit" | "auth" | "missing" | "timeout" | "untrusted" | "unsupported" | "other";
+export type FailureKind = "limit" | "auth" | "missing" | "timeout" | "untrusted" | "unprotected" | "unsupported" | "other";
 
 export interface FileDiff {
   text: string;

@@ -115,7 +115,16 @@ SAFE_SANDBOXES = frozenset({"read-only", "workspace-write"})
 SAFE_PERMISSION_MODES = frozenset({"default", "acceptEdits", "plan"})
 # Codex `-c key=value` overrides JAMNIK may pass. Everything else, including login, auth,
 # credential storage, base URLs, and model providers, is refused.
-SAFE_CONFIG_KEYS = frozenset({"approval_policy", "sandbox_mode", "model_reasoning_effort"})
+SAFE_CONFIG_KEYS = frozenset(
+    {
+        "approval_policy",
+        "sandbox_mode",
+        "model_reasoning_effort",
+        "default_permissions",
+        "permissions.jamnik",
+        "shell_environment_policy.ignore_default_excludes",
+    }
+)
 
 
 class PolicyViolation(RuntimeError):
@@ -142,6 +151,12 @@ def check_argv(cmd: list[str]) -> None:
                 raise PolicyViolation(f"codex sandbox {setting!r} is not allowed")
             if key == "approval_policy" and setting.strip('"') not in {"never", "on-request"}:
                 raise PolicyViolation(f"codex approval policy {setting!r} is not allowed")
+            if key == "default_permissions" and setting != '"jamnik"':
+                raise PolicyViolation(f"codex permission profile {setting} is not allowed")
+            if key == "permissions.jamnik":
+                from jamnik.guard import check_profile  # guard starts the CLI through this module
+
+                check_profile(setting)
 
 
 def launch(

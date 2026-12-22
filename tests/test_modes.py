@@ -99,7 +99,9 @@ def test_a_read_only_agent_gets_no_tool_to_edit_with_and_no_way_to_read_secrets(
     assert claude[claude.index("--permission-mode") + 1] == "default"
     denied = claude[claude.index("--disallowedTools") :]
     assert {"Edit", "Write", "Read(**/.env)", "Read(**/*.pem)"} <= set(denied)
-    assert codex[codex.index("--sandbox") + 1] == "read-only"
+    profile = next(a for a in codex if a.startswith("permissions.jamnik="))
+    assert '":workspace_roots"={"."="read"' in profile
+    assert "write" not in profile
 
 
 def test_a_question_needs_trust_but_not_git(shop: Path, fake: Fake) -> None:
@@ -123,7 +125,7 @@ def test_a_follow_up_goes_to_the_same_session_and_keeps_both_answers(
     second = fake.calls[1]
     assert second["argv"][:2] == ["exec", "resume"]
     assert second["stdin"] == "why though"
-    assert 'sandbox_mode="read-only"' in second["argv"]
+    assert 'default_permissions="jamnik"' in second["argv"]
     assert [(e.question, e.answer) for e in last_run(repo).exchanges] == [
         ("is the cart ok?", "Yes."),
         ("why though", "Because of rounding."),
@@ -306,3 +308,16 @@ def test_a_front_end_learns_the_mode_and_starts_an_answer(
     assert done["spend"]["processed"] == 110
     assert client.call("runs.open") == []
     assert run_id == done["id"]
+
+
+def test_a_codex_follow_up_counts_its_own_tokens_not_the_session_again(
+    repo: Path, fake: Fake
+) -> None:
+    fake.steps({"tokens": 5000}, {"tokens": 700}, {"tokens": 60})
+    cli(repo, "ask", "is the cart ok?", "-a", "codex")
+    cli(repo, "runs", "reply", "1", "why")
+    cli(repo, "runs", "reply", "1", "and now")
+
+    found = usage.task_calls(1, None)
+
+    assert [c.input_tokens for c in found] == [5000, 700, 60]

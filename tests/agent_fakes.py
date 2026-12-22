@@ -22,6 +22,9 @@ FAKE = r'''#!{python}
 import json, os, sys
 from pathlib import Path
 
+if sys.argv[1:2] == ["sandbox"]:  # the guard's check of the permission profile; not a session
+    print(os.environ.get("FAKE_SANDBOX", "readable"))
+    sys.exit(0)
 log = Path(os.environ["FAKE_LOG"])
 steps = json.loads(Path(os.environ["FAKE_SCRIPT"]).read_text())
 calls = log.read_text().splitlines() if log.exists() else []
@@ -48,6 +51,8 @@ if step.get("hang"):
     time.sleep(step["hang"])
 name = Path(sys.argv[0]).name
 tokens = step.get("tokens", 100)
+if name == "codex" and args[:2] == ["exec", "resume"]:  # like the real one: the whole session
+    tokens = sum(s.get("tokens", 100) for s in steps[: len(calls) + 1])
 if name == "claude":
     print(json.dumps({{"result": step.get("message", "done"), "session_id": "sess-1",
                       "is_error": False, "total_cost_usd": step.get("cost", 0.01),

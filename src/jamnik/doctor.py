@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
-from jamnik import capabilities, failures, loop, memory, refs, rules, sandbox, store, trust
+from jamnik import capabilities, failures, guard, loop, memory, refs, rules, sandbox, store, trust
 from jamnik.repo import Repo
 
 
@@ -125,6 +125,21 @@ def _rules_finding(repo: Repo) -> Finding:
         else f"defaults (no {rules.FILE})"
     )
     return Finding(name, Level.OK, f"{source}: " + ", ".join(p for p in parts if p))
+
+
+def _reach_finding(agent: str) -> Finding:
+    """What a session of this agent can read here, from a real test where the CLI allows one."""
+    found = guard.reach(agent)
+    return Finding(
+        f"{agent} reach",
+        Level.OK if found.protection is not guard.Protection.NONE else Level.WARN,
+        found.says,
+        ""
+        if found.protection is not guard.Protection.NONE
+        else f"unset {guard.MODE_ENV}"
+        if not guard.required()
+        else f"update the {agent} CLI",
+    )
 
 
 def _sandbox_finding() -> Finding:
@@ -247,6 +262,7 @@ def checks(repo: Repo) -> list[Finding]:
         )
     else:
         found += [_agent_finding(a) for a in agents.values()]
+        found += [_reach_finding(a.name) for a in agents.values() if a.installed]
 
     workspace = trust.status(repo)
     found.append(

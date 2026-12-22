@@ -18,6 +18,7 @@ from typing import Any, Protocol, cast
 
 from pydantic import Field
 
+from jamnik import guard
 from jamnik.ir import Model
 from jamnik.providers import launch, redact
 
@@ -446,6 +447,10 @@ class CodexCli:
         self, system: str, prompt: str, schema: dict[str, Any]
     ) -> tuple[dict[str, Any], Usage]:
         start = time.monotonic()
+        try:
+            guard.ensure("codex")
+        except guard.Unprotected as e:
+            raise BackendError(str(e)) from e
         with tempfile.TemporaryDirectory() as cwd:
             schema_path = Path(cwd, "schema.json")
             out_path = Path(cwd, "out.json")
@@ -458,8 +463,8 @@ class CodexCli:
                 # plugins, skills, and MCP servers into every compile, and its default model.
                 "--ignore-user-config",
                 "--ignore-rules",
-                "--sandbox",
-                "read-only",
+                *guard.codex_confined(None, writes=False),
+                "--no-subagents",
                 "--ephemeral",
                 "--json",
                 "--output-schema",

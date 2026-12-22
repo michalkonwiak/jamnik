@@ -38,8 +38,8 @@ def test_a_refuted_check_goes_back_to_the_same_session_until_it_passes(
     assert result.exit_code == 0, result.output
     first, second = fake.calls
     assert Path(first["cwd"]).resolve() == Path(wt).resolve()
-    assert "--sandbox" in first["argv"]
-    assert "workspace-write" in first["argv"]
+    assert 'default_permissions="jamnik"' in first["argv"]
+    assert any('"."="write"' in a for a in first["argv"])
     assert second["argv"][:2] == ["exec", "resume"]
     assert "th-1" in second["argv"]
     assert "DoD-test" in second["stdin"]
@@ -162,7 +162,7 @@ def test_review_findings_go_to_the_user_not_back_to_the_agent(repo: Path, fake: 
     execute, reviewer = fake.calls
     assert "stop for approval" not in execute["stdin"]
     assert "No one approves it mid-run" in execute["stdin"]
-    assert "read-only" in reviewer["argv"]
+    assert any('"."="read"' in a for a in reviewer["argv"])
     assert "+# fixed" in reviewer["stdin"]
     output = " ".join(result.output.split())
     assert "Read before taking: 1 possible problem, 1 item not verified." in output

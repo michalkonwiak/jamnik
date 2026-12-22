@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-from jamnik import trust
+from jamnik import guard, trust
 from jamnik.backends import LABEL_CHARS, ClaudeStream, Live, Step, Usage, read_codex_turn
 from jamnik.providers import launch, redact
 
@@ -31,29 +31,6 @@ PROTECTED_EDITS = tuple(
 )
 
 
-# A read-only turn works in the user's own checkout, which holds what a worktree does not: the
-# ignored files. Claude Code applies Read rules to its search tools and to file commands it
-# recognises in Bash; Codex has no such rule (docs/SECURITY-MODEL.md).
-SECRET_READS = tuple(
-    f"Read(**/{name})"
-    for name in (
-        ".env",
-        ".env.*",
-        ".envrc",
-        ".npmrc",
-        ".netrc",
-        ".pypirc",
-        "*.pem",
-        "*.key",
-        "*.p12",
-        "*.tfvars",
-        "*.tfstate",
-        "id_rsa*",
-        "id_ed25519*",
-        "*credentials*",
-        "secrets.*",
-    )
-)
 READ_TOOLS = ("Read", "Glob", "Grep")
 EDIT_TOOLS = ("Edit", "Write")
 
@@ -110,13 +87,18 @@ class Agent(Protocol):
 
 
 def _call(
-    cmd: list[str], stdin: str, cwd: str, watch: Callable[[str], bool] | None = None
+    cmd: list[str],
+    stdin: str,
+    cwd: str,
+    watch: Callable[[str], bool] | None = None,
+    user_tools: bool = False,
 ) -> tuple[subprocess.CompletedProcess[str], float]:
     """One agent turn in a workspace. The repository it came from must be trusted, and the
     workspace must not carry agent configuration the trusted repository lacks."""
     try:
         trust.require(Path(cwd))
-    except trust.Untrusted as e:
+        guard.ensure(cmd[0], user_tools)
+    except (trust.Untrusted, guard.Unprotected) as e:
         return subprocess.CompletedProcess(cmd, 126, "", str(e)), 0.0
     start = time.monotonic()
     out = launch(cmd, stdin, cwd, AGENT_TIMEOUT_S, watch)
@@ -134,9 +116,8 @@ class CodexAgent:
     read_only: bool = False
     name: str = "codex"
 
-    @property
-    def _sandbox(self) -> str:
-        return "read-only" if self.read_only else "workspace-write"
+    def _confined(self, cwd: str, resumed: bool = False) -> list[str]:
+        return guard.codex_confined(Path(cwd), not self.read_only, resumed)
 
     def _flags(self) -> list[str]:
         isolation = [] if self.user_tools else ["--ignore-user-config"]
@@ -147,11 +128,18 @@ class CodexAgent:
             flags += ["-c", f"model_reasoning_effort={json.dumps(self.effort)}"]
         return flags + (["--model", self.model] if self.model else [])
 
+    def _exec(self, cwd: str) -> list[str]:
+        cmd = ["codex", "exec", *self._flags(), *self._confined(cwd)]
+        if not self.user_tools:
+            # Agents an agent starts spend tokens nobody approved, and their tool definitions are
+            # part of every model call. A resumed or forked session keeps the choice.
+            cmd.append("--no-subagents")
+        return [*cmd, "-"]
+
     def start(
         self, prompt: str, cwd: str, allowed: tuple[str, ...], limit: Limit = NO_LIMIT
     ) -> Turn:
-        cmd = ["codex", "exec", *self._flags(), "--sandbox", self._sandbox, "-"]
-        return self._turn(*_call(cmd, prompt, cwd, _codex_progress(limit)))
+        return self._run(self._exec(cwd), prompt, cwd, limit)
 
     def resume(
         self,
@@ -161,15 +149,13 @@ class CodexAgent:
         allowed: tuple[str, ...],
         limit: Limit = NO_LIMIT,
     ) -> Turn:
-        # `exec resume` has no --sandbox flag; the config key sets the same mode.
-        mode = f"sandbox_mode={json.dumps(self._sandbox)}"
-        cmd = ["codex", "exec", "resume", *self._flags(), "-c", mode, session, "-"]
-        return self._turn(*_call(cmd, prompt, cwd, _codex_progress(limit)), session)
+        cmd = ["codex", "exec", "resume", *self._flags(), *self._confined(cwd, True), session, "-"]
+        return self._run(cmd, prompt, cwd, limit, session)
 
-    @staticmethod
-    def _turn(
-        out: subprocess.CompletedProcess[str], seconds: float, session: str | None = None
+    def _run(
+        self, cmd: list[str], prompt: str, cwd: str, limit: Limit, session: str | None = None
     ) -> Turn:
+        out, seconds = _call(cmd, prompt, cwd, _codex_progress(limit), self.user_tools)
         turn = read_codex_turn(out.stdout, seconds)
         error = turn.error
         if out.returncode and not error:
@@ -179,6 +165,8 @@ class CodexAgent:
             session=turn.thread_id or session,
             usage=turn.usage or Usage(seconds=seconds),
             error=error,
+            # Codex counts a thread from its start, forked and resumed turns included.
+            session_usage=turn.usage is not None,
         )
 
 
@@ -209,6 +197,12 @@ class ClaudeAgent:
     read_only: bool = False
     name: str = "claude"
 
+    def _open(self) -> tuple[str, ...]:
+        """What needs no permission. Glob and Grep follow the Read rules, Write the Edit rules."""
+        if not guard.required():
+            return READ_TOOLS if self.read_only else (*READ_TOOLS, *EDIT_TOOLS)
+        return guard.CLAUDE_READS if self.read_only else (*guard.CLAUDE_READS, *guard.CLAUDE_EDITS)
+
     def _cmd(self, allowed: tuple[str, ...], limit: Limit = NO_LIMIT) -> list[str]:
         mode = "default" if self.read_only else "acceptEdits"
         tools = READ_TOOLS if self.read_only else (*READ_TOOLS, *EDIT_TOOLS)
@@ -220,9 +214,10 @@ class ClaudeAgent:
             # subagents, whose tokens nobody approved. The project's CLAUDE.md still loads.
             cmd += ["--strict-mcp-config", "--disable-slash-commands"]
             cmd += ["--tools", ",".join((*tools, "Bash"))]
-        cmd += ["--allowedTools", *tools, *(f"Bash({c}:*)" for c in allowed)]
+        cmd += ["--allowedTools", *self._open(), *(f"Bash({c}:*)" for c in allowed)]
         cmd += ["--disallowedTools"]
-        cmd += [*EDIT_TOOLS, "NotebookEdit", *SECRET_READS] if self.read_only else PROTECTED_EDITS
+        cmd += [*EDIT_TOOLS, "NotebookEdit"] if self.read_only else PROTECTED_EDITS
+        cmd += guard.CLAUDE_DENIED if guard.required() else ()
         cmd += ["--effort", self.effort] if self.effort else []
         cmd += ["--max-budget-usd", f"{limit.usd:.4f}"] if limit.usd is not None else []
         return cmd + (["--model", self.model] if self.model else [])

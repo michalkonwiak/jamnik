@@ -100,6 +100,8 @@ Each term has one meaning in code and docs.
 
 **Model role.** What a model is chosen for: `compile` (spec), `implement` (the agent's turns), or `review` (the deep review). Each role resolves its choice from the task, the project, the global settings, then the default (ADR 0025).
 
+**Agent guard.** What keeps an agent away from files named like secrets and from the home directory: enforced by the operating system (Codex), rules of the CLI (Claude Code), or none (ADR 0031).
+
 **Requested and reported model.** Requested is what JAMNIK passed to the CLI; reported is what the CLI said it used. Interfaces show a model as used only when it was reported (ADR 0025).
 
 **Tokens processed.** Every token a run's model calls read or wrote. Each call reads the conversation again, so it is not a context size (ADR 0030).

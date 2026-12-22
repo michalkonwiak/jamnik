@@ -46,10 +46,12 @@ def flags_used(name: str) -> dict[tuple[str, ...], list[str]]:
         agent = ClaudeAgent(model="m", effort="low")
         cmd = agent._cmd(("make test",), Limit(usd=1))  # pyright: ignore[reportPrivateUsage]
         return {("claude", "--help"): sorted({*_flags(cmd), "--resume"})}
-    codex = CodexAgent(model="m", effort="low", read_only=True)._flags()  # pyright: ignore[reportPrivateUsage]
+    agent = CodexAgent(model="m", effort="low", read_only=True)
+    start = agent._exec(".")  # pyright: ignore[reportPrivateUsage]
     return {
-        ("codex", "exec", "--help"): sorted({*_flags(codex), "--sandbox"}),
-        ("codex", "exec", "resume", "--help"): sorted(_flags(codex)),
+        ("codex", "exec", "--help"): sorted(_flags(start)),
+        ("codex", "exec", "resume", "--help"): sorted(_flags(agent._flags())),  # pyright: ignore[reportPrivateUsage]
+        ("codex", "sandbox", "--help"): ["--permission-profile"],
     }
 
 

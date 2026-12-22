@@ -6,6 +6,7 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 ### Added
 
+- Agent guard (ADR 0031): Codex runs under a permission profile in the operating system's sandbox, which keeps files named like secrets, the rest of your home directory, and the network away from its commands. JAMNIK tests it before the first session and starts nothing when it does not hold. Claude Code gets its own permission rules for the same files. `jamnik doctor` and the app say which of the two applies. `JAMNIK_AGENT_GUARD=off` switches it off.
 - Modes (ADR 0029): JAMNIK reads from a request whether you want an answer, an investigation, a plan, a review, a change, or only the checks, and does no more than that. You can choose another. Questions run in your checkout, change nothing, and end as `answered`; follow up with `jamnik runs reply` or in the app. New: `jamnik ask`, `--mode`, `autopilot`. Protocol 1.7 adds `route` and `runs.reply`.
 - Usage of a run (ADR 0030): new input, input read again from the cache, and output that add up to the total; the largest context; the number of model calls; what made the run large; and JAMNIK's own budget, kept apart from plan limits. Claude Code turns stop at the budget in the middle, and a stopped run can go on.
 - [Token audit](docs/TOKEN-AUDIT.md) of a real question that cost 686k tokens.
@@ -57,6 +58,7 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
+- Codex runs without subagents, as Claude Code already did. `--user-tools` brings them back.
 - A change run in which the agent changes nothing ends as `no_change`, without checks, and leaves no worktree. It was `inconclusive`. Its exit code stays 1.
 - Take changes appears, and works, only when a run has a change.
 - A run's page opens with its result: the answer to a question, or what the agent says it did, then the evidence and the changes. Agent replies are rendered from Markdown.

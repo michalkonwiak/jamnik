@@ -180,19 +180,31 @@ What remains:
 
 Review the trust prompt, and use JAMNIK on repositories you would build by hand.
 
-### Read-only runs in the checkout
+### What an agent can read
 
-A question, a review, or a plan runs in the user's checkout, not in a worktree (ADR 0029). The answer then covers uncommitted work. The checkout also holds what a worktree does not: ignored files, among them `.env`. JAMNIK's limits differ by CLI:
+What an agent reads goes to the model provider. A question, a review, or a plan runs in the user's checkout (ADR 0029), which also holds ignored files, among them `.env`. JAMNIK's limits differ by CLI (ADR 0031, `guard.py`):
 
-| | Claude Code | Codex |
+| | Codex | Claude Code |
 | --- | --- | --- |
-| Edits | No Edit or Write tool, both denied, permission mode `default`, so a shell command that is not recognized as reading is refused in print mode | `--sandbox read-only`; resumed turns set `sandbox_mode` |
-| Secret-looking files | Deny rules for `Read` on `.env*`, keys, and similar names (`agents.SECRET_READS`). The CLI applies them to its search tools and to file commands it recognizes in Bash. A program that opens the file itself is not covered | **No rule exists.** The agent can read them, and what it reads goes to the provider |
+| Level shown to the user | Enforced by the operating system, tested before the first session | Rules of the CLI, not verified by JAMNIK |
+| Files named like secrets (`guard.SECRET_FILES`) | Denied to every command and file tool, by copy, hard link, or program too | `Read` deny rules. The CLI applies them to its search tools and to file commands it recognizes in Bash. A program that opens the file itself is not covered |
+| Home directory, other projects, sign-ins, JAMNIK's store | Not readable, except developer tools and package caches | Reading is allowed in the workspace only; credential folders are denied. Same gap |
+| Edits in a read-only run | Denied by the sandbox | No Edit or Write tool, both denied, permission mode `default` |
+| Agent configuration and `.git` in a run that edits | Not writable | Edit deny rules (`agents.PROTECTED_EDITS`) |
+| Network for the agent's commands | Denied by the sandbox | Not limited by JAMNIK |
+| Variables named like secrets | Not passed to commands (`shell_environment_policy`) | Passed |
 | Project's agent configuration | Needs trust, as in every run | Same |
 
-JAMNIK compares the uncommitted files before and after the turn and names any that changed. That is a notice, not a barrier. Not verified against the real CLIs: these runs were tested with scripted ones, and the deny rules rest on the providers' documentation.
+When Codex's test fails, no session starts. `JAMNIK_AGENT_GUARD=off` switches the guard off, and `--user-tools` removes the promise: the user's MCP servers run outside any sandbox. In both cases JAMNIK says the agent is not protected.
 
-Recommendation: do not ask Codex questions in a checkout whose ignored files hold production secrets.
+What remains readable at every level:
+
+- a secret in a file with an ordinary name, or in the git history;
+- `/private/tmp` on macOS, which Codex's own minimal set includes.
+
+JAMNIK compares the uncommitted files before and after a read-only turn and names any that changed. That is a notice, not a barrier.
+
+How this was checked: the Codex column with Codex CLI 0.179.0 on macOS and a scripted server in place of the model (`tests/test_codex_contract.py`; the test is skipped where Codex is not installed, CI included). The Claude Code column rests on the provider's documentation.
 
 ### Stopping an agent in the middle of a turn
 
@@ -211,4 +223,4 @@ The static scans in `tests/test_provider_compliance.py` (forbidden strings in sh
 - the provider launcher refusing arguments, with the process never started;
 - the Core protocol refusing `runs.start` until `trust.grant`.
 
-Tests run against fake agent CLIs. They prove what JAMNIK does with its own processes. They do not prove how a given version of Claude Code or Codex behaves; those statements rest on the providers' documentation, cited above.
+Except for `tests/test_codex_contract.py`, tests run against fake agent CLIs. They prove what JAMNIK does with its own processes. They do not prove how a given version of Claude Code or Codex behaves; those statements rest on the providers' documentation, cited above.
