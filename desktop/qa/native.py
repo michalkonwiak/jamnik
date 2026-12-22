@@ -266,7 +266,7 @@ FIXTURE = {
 class Case:
     """A disposable home with the repository and the scripted Codex of `workspace.py`."""
 
-    def __init__(self, shots: Path | None, build: bool = True) -> None:
+    def __init__(self, shots: Path | None, build: bool = True, talk: bool = False) -> None:
         self.home = Path(tempfile.mkdtemp(prefix="jamnik-native-")).resolve()
         self.shots = shots
         self.repo = self.home / "shop"
@@ -282,6 +282,7 @@ class Case:
                 "desktop/qa/workspace.py",
                 str(self.home),
                 "--build",
+                *(["talk"] if talk else []),
             ]
             subprocess.run(command, cwd=ROOT, env=env, check=True)
 
@@ -366,6 +367,8 @@ REQUEST = "Reject discounts above 100% in cart.py. Preserve the public API."
 def change(shots: Path | None) -> None:
     case = Case(shots)
     app = case.open()
+    app.click("How much JAMNIK does")
+    app.pick("^Spec")
     app.fill("Task request", REQUEST)
     app.shot("n-composer")
     app.key("cmd+enter")
@@ -423,7 +426,6 @@ def ask(shots: Path | None) -> None:
     steps = json.loads((case.home / "script.json").read_text())
     (case.home / "script.json").write_text(json.dumps(steps[4:7]))
     app = case.open()
-    app.click("Review repository permissions")
     app.click("Trust repository")
     app.fill("Task request", "is the cart total right? if not what can i do")
     app.text("Mode: Ask, picked from the text")
@@ -445,10 +447,10 @@ def ask(shots: Path | None) -> None:
     app.shot("n-answering")
     app.text("never checks the sign")
     app.click("Make these changes")
-    app.text("Builds on the answer of run #1")
+    app.text("Goes on from run #1")
     app.shot("n-builds-on")
+    app.find("Task request", "AXTextArea").focus()
     app.key("cmd+enter")
-    app.click("^Start run")
     app.text("so I changed nothing")
     app.text("Went on from its conversation")
     app.shot("n-no-change")
@@ -457,6 +459,53 @@ def ask(shots: Path | None) -> None:
     app.shot("n-usage")
     app.click("^Export")
     app.click("^Cancel$", timeout=5)
+    app.quit()
+    shutil.rmtree(case.home)
+
+
+@part
+def talk(shots: Path | None) -> None:
+    """A change without a plan, and everything that is said about it afterwards."""
+    case = Case(shots, talk=True)
+    app = case.open()
+    app.click("How much JAMNIK does")
+    app.shot("n-levels")
+    app.pick("^Direct")
+    field = app.find("Task request", "AXTextArea")
+    field.focus()
+    app.type("cap the discount in @cart")
+    app.text("src/shop/cart.py|cart.py")
+    app.shot("n-files")
+    app.key("tab")
+    app.type("with $rel")
+    app.text("Writes release notes")
+    app.key("tab")
+    app.wait(
+        lambda: field.value.strip() == "cap the discount in src/shop/cart.py with $release-notes",
+        f"the completed request, not {field.value!r}",
+    )
+    app.key("cmd+enter")
+    app.text("Changed, not checked")
+    app.shot("n-direct")
+    app.click("Run checks")
+    app.text("^Inconclusive$", timeout=40)
+    assert case.calls() == 1, "checks call no model"
+    app.fill("Follow-up", "why?")
+    app.key("cmd+enter")
+    app.text("The percent was never checked.")
+    app.click("Have it fixed")
+    app.text("Now the limit holds.")
+    app.click("Run checks")
+    app.text("^Verified$", timeout=40)
+    app.shot("n-conversation")
+    app.click("Take changes")
+    app.click("Apply to checkout")
+    app.text("Applied 1 file")
+    app.fill("Follow-up", "where is it now?")
+    app.click("^Send")
+    app.text("It is in")
+    app.text("Goes on from run #1")
+    app.shot("n-goes-on")
     app.quit()
     shutil.rmtree(case.home)
 
