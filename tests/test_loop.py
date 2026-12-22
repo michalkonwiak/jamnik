@@ -488,3 +488,24 @@ def test_stats_say_what_the_checks_caught_and_what_you_kept(repo: Path, fake: Fa
     assert "You took 1 and dropped 1." in out
     assert "1 verified runs were dropped" in out
 
+
+def test_a_headless_agent_settles_open_questions_instead_of_waiting_for_an_answer(
+    repo: Path, fake: Fake
+) -> None:
+    from jamnik.agents import make_agent
+    from jamnik.ir import Question
+
+    question = Question(id="Q1", text="Round the discount half up or down?", options=("up", "down"))
+    spec = compile_task("napraw rabat", scan(repo), None).spec
+    spec = spec.model_copy(update={"questions": (question,)})
+    compile_id = store.record(scan(repo).root, "offline", None, spec, None)
+    fake.steps({"write": {cart(worktree_of(repo)): FIXED}})
+
+    state = loop.start(spec, compile_id, scan(repo), "codex", None, loop.Limits())
+    state = loop.drive(state, spec, make_agent("codex"))
+
+    prompt = fake.calls[0]["stdin"]
+    assert "ask the user before acting" not in prompt
+    assert "Round the discount half up or down? Nobody can answer during this run" in prompt
+    assert "options: up | down" in prompt
+    assert state.status is loop.Status.VERIFIED

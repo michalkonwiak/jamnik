@@ -26,7 +26,7 @@ from jamnik import policy, store, trust
 from jamnik.agents import Agent, Turn, command_prefixes
 from jamnik.backends import Backend, BackendError
 from jamnik.compiler import strict_schema
-from jamnik.ir import Kind, Model, Risk, TaskSpec
+from jamnik.ir import Assumption, Kind, Model, Risk, TaskSpec
 from jamnik.render import Target, render
 from jamnik.repo import SECRET, SKIP_DIRS, Repo, git_argv, scan
 from jamnik.trace import Tracer
@@ -258,12 +258,35 @@ def _prompt(state: RunState, spec: TaskSpec) -> str:
     """The spec for a first turn, only the feedback for a resumed one. Without a session to
     resume, a fix turn starts fresh and needs both."""
     unattended = policy.workflow(spec.kind, spec.risk, unattended=True)
-    task = render(spec.model_copy(update={"workflow": unattended}), TARGETS[state.agent])
+    task = render(
+        spec.model_copy(
+            update={"workflow": unattended, "questions": (), "assumptions": _decide(spec)}
+        ),
+        TARGETS[state.agent],
+    )
     if state.phase is Phase.EXECUTE:
         return task
     if state.session:
         return state.feedback or ""
     return f"{task}\n\n{state.feedback or ''}"
+
+
+def _decide(spec: TaskSpec) -> tuple[Assumption, ...]:
+    """Nobody can answer a question during a headless run. An agent told to ask first asks,
+    changes nothing, and the run ends with no result (in the benchmark pilots, questions cost
+    first passes). So each open question becomes an assumption the agent settles, conservatively,
+    and names in its reply, where the user reviews it before taking the change."""
+    decided = tuple(
+        Assumption(
+            text=f"{q.text} Nobody can answer during this run: choose the reading that changes the "
+            "least"
+            + (f" (options: {' | '.join(q.options)})" if q.options else "")
+            + " and state your choice in your final message.",
+            reason="open question in a headless run",
+        )
+        for q in spec.questions
+    )
+    return (*spec.assumptions, *decided)
 
 
 def _over_budget(state: RunState) -> bool:
