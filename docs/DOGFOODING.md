@@ -29,4 +29,18 @@ Walked through `--help`, `doctor`, `trust`, `compile`, and `verify` on a simulat
 
 Backlog by impact on the user: only 10 is open, and it is low.
 
-Not yet dogfooded: headless runs (each costs agent calls), the desktop app, MCP.
+## 2026-12-22: a question and a change through the built app, on JAMNIK itself
+
+The task was real: CI had shown "Node.js v24.24.0" as the reason why Codex's sandbox did not start. A rehearsal with a scripted agent came first, then two calls to Codex ([record](../evals/results/ask-implement-real-codex-20261222.json)).
+
+| # | What happened | Effect on the user | Action |
+| --- | --- | --- | --- |
+| 12 | With both CLIs installed and only Codex signed in, the app proposed Claude Code | Blocking on the first task | Fixed: the default is the CLI that is signed in |
+| 13 | JAMNIK's own suite failed 123 tests in its check sandbox, before and after the change | Every run on JAMNIK would have ended inconclusive | Fixed: a skill folder that cannot be read no longer stops an agent from starting |
+| 14 | "Only checks that failed before the run still fail" would hide a new failure in a suite that was red | A wrong sense of safety | Open, in the [backlog](ROADMAP.md): compare test by test |
+| 15 | The guard refused to start because the store lay in `/private/tmp` | Right: Codex can always read that folder. The message did not say so | Open, low |
+| 16 | The phases showed Fix and Review for a run that has neither | Confusing | Fixed |
+| 17 | The suite took 234 s in the sandbox, while the agent took 87 s | Most of the wait is the check | Open: the project's own test command decides |
+| 18 | The agent could not run tests whose fixture is named `.env`, and said so | The guard's price. JAMNIK's check ran them | None |
+
+Not yet dogfooded: a week of ordinary work, MCP.

@@ -82,3 +82,9 @@ This cannot be compared with the 686k above: another model, another provider, an
 - Whether the budget defaults are right.
 - Whether starting points, or going on from an answer's conversation, save tokens in real work.
 - Follow-ups, changes from an answer, and stops ran only against scripted agent CLIs, or against the real Codex CLI with a scripted model.
+
+## A change that goes on from an answer
+
+Measured on 2026-12-22 with Codex, one run ([record](../evals/results/ask-implement-real-codex-20261222.json)). The change took 14 model calls and 445,202 tokens. Of these, 25,440 were new input and 1,724 output. The rest was the same conversation read again: about 32,000 tokens on every call, 14 times.
+
+The tool output of the whole change was about 15,000 characters, and nothing was read twice. So the size of what the agent read did not make this run large. The number of calls did, multiplied by what every call carries. The first call after the fork also read about 19,000 tokens without the cache. Fewer, larger steps would be the next thing to try. That is a hypothesis from one run.

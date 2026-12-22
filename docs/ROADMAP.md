@@ -1,6 +1,6 @@
 # Roadmap
 
-What comes next and what has to be true before it starts. A feature is added when evidence shows the need and kept when evidence shows the benefit ([ADR 0020](adr/0020-verified-delegation.md)). Current status in detail: [STATE.md](STATE.md).
+JAMNIK is first a place to work with coding agents all day, and then a place that adds specification, verification, and workflow where the user wants them ([ADR 0037](adr/0037-how-much-jamnik-does-is-the-users-choice.md)). Work goes in small slices that are each usable when they land. A basic function is added when its absence makes someone leave the app. Everything that claims to make agents better needs a measurement first ([ADR 0020](adr/0020-verified-delegation.md)). Current status in detail: [STATE.md](STATE.md).
 
 ## Built (M0 to M6)
 
@@ -16,9 +16,38 @@ What comes next and what has to be true before it starts. A feature is added whe
 | Workspace | Models per role, usage, changes and push, pull requests, project memory and permissions, search over all runs (ADR 0025 to 0027) | Core tests; the app's regression suite on a scripted agent, a remote on disk, and a fake `gh`. Not checked in a real agent or GitHub session |
 | Security | Workspace trust, macOS check sandbox, provider boundary, license gate | Tests with mutation checks; reviewed 2026-12-22 |
 
-## Next: V. Prove the value (needs budget)
+## Order of work
 
-The gate for everything below. Plan: [VALIDATION.md](VALIDATION.md).
+| # | Area | State |
+| --- | --- | --- |
+| 1 | Working with an agent: conversation, files, pictures, diffs, editor | Built in part, see the backlog |
+| 2 | Reliability in real sessions | One question and one change by Codex went through the app; Claude Code has not been tried in the app |
+| 3 | Skills, MCP servers, instructions | The agent CLIs' own are used and listed. JAMNIK adds no format of its own |
+| 4 | Context | Starting points by function, carried conversations, repeated reads reported. Whether they save tokens in real work is not measured |
+| 5 | Stages of a workflow the user can set, skip, or approve | Four levels; no stages of one's own yet |
+| 6 | Verification that finds more | Behavior delta, affected checks; benefit not measured (V below) |
+| 7 | Public beta | [BETA.md](BETA.md), waits for the maintainer |
+
+## Backlog
+
+Each row is one reason to leave the app today. The order is by how often a day meets it.
+
+| Slice | Why it makes someone leave | Done when |
+| --- | --- | --- |
+| Terminal in the app, in the checkout or in a run's copy | Starting a server, a migration, one test | A shell with colors, resize, and copy; closing it warns about a running program. Needs an ADR: it runs with the user's rights and never with the agent's |
+| More than one task at a time | `runs.start` refuses a second agent (P-07), so the user waits | A second task can wait in line and starts by itself. Running at the same time is the user's choice per task, with the shared plan limit said first |
+| Colored code in diffs and answers | Reading a long diff | Colors from the file's language, within the size budget of the app |
+| Comments on lines of a diff, sent as one message | "Here, and here" is hard to say in words | Picked lines become quotes with paths in the next message |
+| Failures compared test by test | A suite that was already red hides a new failure in it | A test that failed before and one that fails now are told apart |
+| Dependencies in a run's copy | A fresh worktree has no `node_modules` | A setup command per project, trusted like a check |
+| Requests saved for later use | The same review request typed every week | The CLI's own skills first; a prompt is saved as a skill in the project |
+| Stages per project | Different projects need a review, an approval, or a pull request at the end | Named stages with skip, approve, and budget, kept in `jamnik.toml` |
+| Merge a pull request | The last step still happens in the browser | With confirmation, only when the forge says it can be merged |
+| Pictures for Claude Code | Only Codex gets them | Sent by a documented option and seen in a real session |
+
+## V. Prove the value (needs budget)
+
+The gate for areas 4 and 6, and for any claim that JAMNIK makes agents better. Plan: [VALIDATION.md](VALIDATION.md).
 
 1. Build tasks with headroom (free): diagnostic tasks and decoys in the `warehouse` fixture are built; bug-fix tasks from real repositories, selected by a rule fixed in advance, are next. The `raw-retry` control arm is built.
 2. Staged pilot, each stage approved separately ([VALIDATION.md](VALIDATION.md) "Budget"). Stage 1 done: no headroom on the diagnostic fixture. Next: the rule-grounded review measurement (7 calls), then stage 3 on 20 real tasks from werkzeug and click once the harness runs them.
@@ -27,7 +56,7 @@ The gate for everything below. Plan: [VALIDATION.md](VALIDATION.md).
 
 Exit: a holdout result for silent failures, first pass, regressions, tokens, and interventions, against `raw` and `raw-retry`.
 
-## Next: R. Release v0.1.0 (in parallel with V)
+## R. Release v0.1.0
 
 1. Run the release workflow by hand and install its `.dmg` on a clean account.
 2. Closed beta ([BETA.md](BETA.md)), two weeks.
@@ -40,7 +69,6 @@ Exit: a holdout result for silent failures, first pass, regressions, tokens, and
 | --- | --- |
 | Retry a run with the other agent | The beta or the benchmark shows runs that one agent fails and the other might pass |
 | Learning from refuted checks: recurring failures become memory candidates | Testers repeat the same fix turn across tasks |
-| Live agent output inside a turn | Testers report waiting without knowing what is happening |
 | Signed, notarized build and an update channel | The maintainer has a Developer ID; before a public download |
 | GitLab pull requests: a second `Forge` | A user with a GitLab repository asks |
 | Linux check sandbox | Linux users ask for headless runs |

@@ -1,0 +1,258 @@
+{
+  "what": "Two approved Codex calls: a question, then a change that goes on from it, started from the built desktop app on a disposable clone of JAMNIK. No retry.",
+  "date": "2026-12-22",
+  "base": "9688166e90ade7ef61a67a56d56e1e32e901ff68",
+  "question": "When Codex's sandbox does not start, JAMNIK shows a reason. On our Linux CI, where the codex launcher could not find a module, that reason was only \"Node.js v24.24.0\". How is the reason picked, and what should it show instead?",
+  "request": "The app's button: Make these changes",
+  "help": "enhance",
+  "model": {
+    "requested": null,
+    "reported_by_cli": [],
+    "codex_session_log": "gpt-6.3-astra"
+  },
+  "protection": "enforced",
+  "ask": {
+    "status": "answered",
+    "session_calls_from_codex_log": [
+      {
+        "input": 18119,
+        "cached": 8704,
+        "output": 99
+      },
+      {
+        "input": 18509,
+        "cached": 18116,
+        "output": 69
+      },
+      {
+        "input": 19408,
+        "cached": 18506,
+        "output": 162
+      }
+    ],
+    "operations": 2,
+    "repeated_content": 0,
+    "tool_output_chars": 4047,
+    "agent_seconds": 13.7,
+    "tokens_processed": 56366,
+    "actions": [
+      {
+        "label": "rg -n 'Node.js v24|Cannot find module|_try_codex|codex_gap|MODULE_NOT_FOUND' docs/STATE.md src/jamni",
+        "chars": 916,
+        "failed": false
+      },
+      {
+        "label": "head -4 docs/STATE.md; sed -n '299,341p;361,378p' src/jamnik/guard.py; rg -n 'splitlines|stderr' src",
+        "chars": 3131,
+        "failed": false
+      }
+    ],
+    "new_input": 10710,
+    "cached_input": 45326,
+    "output": 330
+  },
+  "change": {
+    "status": "verified",
+    "session_calls_from_codex_log": [
+      {
+        "input": 27859,
+        "cached": 8704,
+        "output": 189
+      },
+      {
+        "input": 28869,
+        "cached": 27856,
+        "output": 57
+      },
+      {
+        "input": 30115,
+        "cached": 28866,
+        "output": 332
+      },
+      {
+        "input": 30799,
+        "cached": 30112,
+        "output": 64
+      },
+      {
+        "input": 31041,
+        "cached": 30796,
+        "output": 72
+      },
+      {
+        "input": 31444,
+        "cached": 31038,
+        "output": 101
+      },
+      {
+        "input": 31876,
+        "cached": 31441,
+        "output": 61
+      },
+      {
+        "input": 32091,
+        "cached": 31873,
+        "output": 106
+      },
+      {
+        "input": 32365,
+        "cached": 32088,
+        "output": 281
+      },
+      {
+        "input": 32804,
+        "cached": 32362,
+        "output": 69
+      },
+      {
+        "input": 33166,
+        "cached": 32785,
+        "output": 58
+      },
+      {
+        "input": 33377,
+        "cached": 33138,
+        "output": 188
+      },
+      {
+        "input": 33624,
+        "cached": 33358,
+        "output": 63
+      },
+      {
+        "input": 34048,
+        "cached": 33621,
+        "output": 83
+      }
+    ],
+    "operations": 13,
+    "repeated_content": 0,
+    "tool_output_chars": 14940,
+    "agent_seconds": 87.2,
+    "tokens_processed": 445202,
+    "actions": [
+      {
+        "label": "rg -n '^#' docs/{STATE,RESOURCE-POLICY}.md CHANGELOG.md ~/.agents/skills/playbook-bug-fix/SKILL.md |",
+        "chars": 2995,
+        "failed": false
+      },
+      {
+        "label": "cat docs/RESOURCE-POLICY.md; head -42 tests/test_guard.py; rg -n '^(import|from)' src/jamnik/guard.p",
+        "chars": 4587,
+        "failed": false
+      },
+      {
+        "label": "python3 - <<'PY' from pathlib import Path p=Path('tests/test_guard.py') s=p.read_text() i=s.index('d",
+        "chars": 1075,
+        "failed": false
+      },
+      {
+        "label": "rg startup_reason tests/test_guard.py; uv sync --offline --no-install-project 2>&1 | head; PYTHONPAT",
+        "chars": 477,
+        "failed": false
+      },
+      {
+        "label": "export UV_PROJECT_ENVIRONMENT=\"$TMPDIR/checks\" PYTHONPATH=src; uv sync --offline --no-install-projec",
+        "chars": 974,
+        "failed": false
+      },
+      {
+        "label": "export UV_PROJECT_ENVIRONMENT=\"$TMPDIR/checks\" PYTHONPATH=\"$PWD/src\" PYTEST_ADDOPTS=\"-p no:cacheprov",
+        "chars": 1139,
+        "failed": false
+      },
+      {
+        "label": "export UV_PROJECT_ENVIRONMENT=\"$TMPDIR/checks\" PYTHONPATH=\"$PWD/src\" PYTEST_ADDOPTS=\"-p no:cacheprov",
+        "chars": 419,
+        "failed": false
+      },
+      {
+        "label": "export UV_PROJECT_ENVIRONMENT=\"$TMPDIR/checks\" PYTHONPATH=\"$PWD/src\" PYTEST_ADDOPTS=\"-p no:cacheprov",
+        "chars": 566,
+        "failed": false
+      },
+      {
+        "label": "export UV_PROJECT_ENVIRONMENT=\"$TMPDIR/checks\" PYTHONPATH=\"$PWD/src\" PYTEST_ADDOPTS=\"-p no:cacheprov",
+        "chars": 511,
+        "failed": false
+      },
+      {
+        "label": "sed -n '99,102p' CHANGELOG.md; git diff --stat 2>/dev/null",
+        "chars": 379,
+        "failed": false
+      },
+      {
+        "label": "Edit CHANGELOG.md, docs/STATE.md",
+        "chars": 0,
+        "failed": false
+      },
+      {
+        "label": "git diff --check; git diff --stat 2>/dev/null",
+        "chars": 525,
+        "failed": false
+      },
+      {
+        "label": "export UV_PROJECT_ENVIRONMENT=\"$TMPDIR/checks\" PYTHONPATH=\"$PWD/src\" PYTEST_ADDOPTS=\"-p no:cacheprov",
+        "chars": 1293,
+        "failed": false
+      }
+    ],
+    "new_input": 25440,
+    "cached_input": 418038,
+    "output": 1724,
+    "verification": [
+      {
+        "command": "uv run pytest",
+        "exit_code": 0,
+        "seconds": 233.6,
+        "sandbox": "macos-seatbelt"
+      },
+      {
+        "command": "uv run ruff check .",
+        "exit_code": 0,
+        "seconds": 0.1,
+        "sandbox": "macos-seatbelt"
+      },
+      {
+        "command": "uv run pyright",
+        "exit_code": 0,
+        "seconds": 2.7,
+        "sandbox": "macos-seatbelt"
+      },
+      {
+        "command": "uv run pytest",
+        "exit_code": 1,
+        "seconds": 4.6,
+        "sandbox": "macos-seatbelt"
+      }
+    ],
+    "behavior": {
+      "added": [
+        "tests/test_guard.py::test_codex_startup_reason"
+      ],
+      "added_files": [],
+      "changed": [],
+      "removed": [],
+      "untested": [],
+      "notes": []
+    },
+    "files": [
+      "CHANGELOG.md",
+      "docs/STATE.md",
+      "src/jamnik/guard.py",
+      "tests/test_guard.py"
+    ]
+  },
+  "hidden_test": {
+    "written": "before the first call, not shown to the agent",
+    "cases": 3,
+    "passed_before": 2,
+    "passed_after": 3
+  },
+  "in_the_app": {
+    "done": "question, answer, Make these changes, live progress; the window was closed during the run and the run went on",
+    "not_done": "reading the diff and taking the change in the window: the Mac's screen was locked"
+  },
+  "not_a_call": "A first start was refused by the agent guard, because JAMNIK_HOME lay in /private/tmp, which Codex can always read. No session began.",
+  "limits": "One run of one small task. It shows that the path works, and says nothing about saving tokens."
+}
