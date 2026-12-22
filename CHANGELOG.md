@@ -46,6 +46,7 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 - `AGENTS.md`, the instructions for agents working on JAMNIK, had been replaced by a self-reference; it is restored and current.
 - A run no longer ends `verified` when one of the repository's checks could not decide (timed out or blocked by the sandbox); it ends `inconclusive` and says which check.
+- On a Mac without xcrun's cache, a failing `make` check was read as a sandbox denial, because Apple's shims print `Operation not permitted` when they cannot write that cache. The message is now ignored and the check is refuted. The cache write stays denied.
 - `jamnik doctor` no longer reports agent docs for naming a file by its basename or relative to a subpackage, a script defined in a subpackage's `package.json`, or an npm built-in command, and reports a symlinked `CLAUDE.md` once.
 
 ## 0.1.0 (unreleased)

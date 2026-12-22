@@ -358,3 +358,14 @@ def test_without_a_sandbox_every_surface_says_checks_are_unconfined(
     verified = runner.invoke(app, ["verify", "-C", str(shop_git)])
     assert "WITHOUT a sandbox" in " ".join(verified.output.split())
     assert "in the macOS sandbox" not in verified.output
+
+
+def test_a_harmless_xcrun_cache_denial_does_not_hide_a_failing_check() -> None:
+    tail = (
+        "make: error: couldn't create cache file '/var/folders/sf/x/T/xcrun_db-ycNo' "
+        "(errno=Operation not permitted)\nmake: *** [lint] Error 1\n"
+    )
+
+    assert sandbox.blocked(tail) is None
+    assert sandbox.blocked(tail + "curl: (6) Could not resolve host: example.com\n")
+    assert sandbox.blocked("open /Users/me/.ssh/id_ed25519: Operation not permitted\n")

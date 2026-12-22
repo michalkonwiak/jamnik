@@ -138,9 +138,19 @@ BLOCKED = re.compile(
 )
 
 
+# Denials that do not make a check fail. Apple's command-line shims (`/usr/bin/make`, `git`,
+# `clang`, ...) refresh xcrun's lookup cache in the user's temporary directory and carry on
+# when they cannot. Allowing that write would let a check rewrite which binary `make` or `git`
+# runs outside the sandbox, so the write stays denied and its message is ignored.
+HARMLESS = re.compile(
+    r"^.*couldn't create cache file '[^'\n]*/xcrun_db[^'\n]*' \(errno=Operation not permitted\).*$",
+    re.MULTILINE,
+)
+
+
 def blocked(tail: str) -> str | None:
-    """The denial a failed confined check printed, if any."""
-    found = BLOCKED.search(tail)
+    """The denial a failed confined check printed, if any, other than a harmless one."""
+    found = BLOCKED.search(HARMLESS.sub("", tail))
     return found.group(0) if found else None
 
 
