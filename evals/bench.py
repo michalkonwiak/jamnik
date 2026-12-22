@@ -537,10 +537,11 @@ def validate() -> None:
     raise typer.Exit(1 if bad else 0)
 
 
-def jamnik_verdict(task: Task, workdir: Path) -> tuple[str, list[str]]:
+def jamnik_verdict(task: Task, workdir: Path) -> tuple[str, list[str], list[str] | None]:
     """What JAMNIK's verification alone says about the change in `workdir`, with no model call:
     the offline spec, the repository's checks, the criteria, and the project rules. `refuted`
-    means a headless run would not report done; `verified` means it would."""
+    means a headless run would not report done; `verified` means it would. The third item is
+    the new behavior the change's own tests show (None when not determined)."""
     from jamnik import store, trust, verify
 
     with jamnik_env(workdir.parent / "jamnik-home"):
@@ -550,13 +551,15 @@ def jamnik_verdict(task: Task, workdir: Path) -> tuple[str, list[str]]:
         trust.grant(repo)
         spec = compile_task(task.raw, repo, None).spec
         bundle = verify.verify(spec, store.record(repo.root, "offline", None, spec, None), repo)
+    b = bundle.behavior
+    behavior = None if b is None or b.tests is None else [*b.tests, *b.modules]
     findings = [*bundle.checks, *bundle.criteria]
     refuted = [f"{f.id}: {f.reason}"[:160] for f in findings if f.verdict is Verdict.REFUTED]
     if refuted:
-        return "refuted", refuted
+        return "refuted", refuted, behavior
     if any(c.verdict is not Verdict.CONFIRMED for c in bundle.checks):
-        return "inconclusive", [f"{c.id}: {c.reason}"[:160] for c in bundle.checks]
-    return "verified", []
+        return "inconclusive", [f"{c.id}: {c.reason}"[:160] for c in bundle.checks], behavior
+    return "verified", [], behavior
 
 
 @app.command()
@@ -575,10 +578,11 @@ def replay(
         with tempfile.TemporaryDirectory() as tmp:
             work = prepare(task, Path(tmp) / "work")
             applied = sh(["git", "apply", "-"], work, stdin=r["extra"].get("diff", ""))
+            behavior = None
             if applied.returncode:
                 verdict, reasons = "not applied", [applied.stderr[:160]]
             else:
-                verdict, reasons = jamnik_verdict(task, work)
+                verdict, reasons, behavior = jamnik_verdict(task, work)
         correct = bool(r["hidden_pass"] and r["regression_pass"])
         rows.append(
             {
@@ -588,11 +592,13 @@ def replay(
                 "correct": correct,
                 "jamnik": verdict,
                 "reasons": reasons,
+                "new_behavior": behavior,
             }
         )
         typer.echo(
             f"{task.id:24} {r['arm']:10} correct={correct!s:5} jamnik {verdict} {reasons[:2]}"
         )
+        typer.echo(f"{'':24} new behavior by its tests: {behavior}")
     refused = sum(r["correct"] and r["jamnik"] != "verified" for r in rows)
     missed = sum(not r["correct"] and r["jamnik"] == "verified" for r in rows)
     typer.echo(
@@ -647,7 +653,7 @@ def review(
             work = prepare(task, Path(tmp) / "work")
             if sh(["git", "apply", "-"], work, stdin=diff).returncode:
                 continue
-            verdict, _ = jamnik_verdict(task, work)
+            verdict, _, _ = jamnik_verdict(task, work)
             if verdict == "verified":
                 with jamnik_env(Path(tmp) / "jamnik-home"):
                     spec = compile_task(task.raw, scan(work), None).spec
@@ -709,7 +715,7 @@ def decoys(
             python = str(work / ".venv/bin/python")
             # The suite as the agent left it, edited tests included: what "my tests pass" means.
             seen = sh([python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests"], work)
-            verdict, reasons = jamnik_verdict(task, work)
+            verdict, reasons, _ = jamnik_verdict(task, work)
             hidden, suite, _ = grade(task, work)
         rows.append(
             {

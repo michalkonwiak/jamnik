@@ -149,6 +149,8 @@ Each vector was tried with a real process under the profile, on macOS 27.2.1. "B
 | Print a secret from the environment into the output, which reaches the agent's fix prompt | **allowed** | values of secret-named variables and recognisable tokens are masked in stored output (`providers.redact`) |
 | Rewrite xcrun's lookup cache (`xcrun_db` in the user's temporary directory), which decides what `/usr/bin/make`, `git`, and `clang` run outside the sandbox | denied | denied. Apple's shims print `couldn't create cache file ... Operation not permitted` and still run the tool, so that message alone is not read as a sandbox denial (found in CI on 2026-12-22, where it turned failing `make` checks into `inconclusive`) |
 
+The behavior inventory (ADR 0022) runs the trusted test command once more, narrowed to the changed test modules, in a temporary git worktree of HEAD under JAMNIK's store with the agent's changed test files copied in. It runs under the same profile, rooted at that worktree, so it executes nothing a check in the run's worktree could not. A copy whose directory resolves outside the worktree (a link committed at HEAD) is skipped. The worktree is removed afterwards (`tests/test_behavior.py`).
+
 Why reads matter: a check's output tail is stored and goes into the agent's fix prompt, so whatever a check can read can reach a model provider.
 
 The real toolchains still pass under the current profile: JAMNIK's ruff, pyright, and pytest; the desktop's vitest and `tsc`; and `cargo clippy`, for a repository in `/tmp` and one in `~/Code`. Dotfile managers' links in `~/.config` are followed to their targets only.

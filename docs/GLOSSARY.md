@@ -74,6 +74,8 @@ Each term has one meaning in code and docs.
 
 **Old tests on new code.** The check behind `Tests-intact` and `Tests-edited`: the HEAD version of a changed test file, run against the agent's code with the trusted test command.
 
+**Behavior inventory.** What a change adds, by its own tests: the changed test files run against the code at HEAD, in a temporary worktree. A test that fails there checks something the change made true. Shown to the user to hold against the request; never a verdict (ADR 0022).
+
 **Rule-grounded review.** The model review that reads the full text of the business rules the spec cites, from the trusted repository, along with the spec and the diff, and must quote the rule a change breaks. Selective: it runs only for high-risk specs today (ADR 0022).
 
 **Decoy.** A hand-written plausible wrong solution to a benchmark task (`evals/outcome/decoys/`). It must fail the grading; it shows what verification can and cannot catch.

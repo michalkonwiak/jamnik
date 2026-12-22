@@ -11,12 +11,15 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
+import re
 import shlex
+import shutil
 import signal
 import subprocess
 import tempfile
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from enum import StrEnum
 from pathlib import Path
 
@@ -24,7 +27,7 @@ from jamnik import policy, rules, sandbox, store, trust
 from jamnik.compiler import is_known_command
 from jamnik.ir import AddTest, Model, Observe, RunCommand, StayIn, TaskSpec
 from jamnik.providers import check_env, redact
-from jamnik.repo import SECRET, Repo, is_test
+from jamnik.repo import LANG, SECRET, Repo, git_argv, is_test
 from jamnik.selection import is_test_module, narrow, select
 
 TAIL_CHARS = 1500
@@ -60,6 +63,20 @@ class Finding(Model):
     command: str | None = None
 
 
+class Behavior(Model):
+    """What the change's own tests say it adds: the tests that fail on the code before it.
+    Evidence for a person, never a verdict: a requested behavior and one nobody asked for look
+    alike here, and only the request tells them apart."""
+
+    # Test functions (parameters dropped) that fail on the code before the change. None when
+    # this could not be determined; `note` says why.
+    tests: tuple[str, ...] | None
+    # Test files that could not even load on that code (they import what the change adds), so
+    # each of their tests counts as new.
+    modules: tuple[str, ...] = ()
+    note: str = ""
+
+
 class Bundle(Model):
     compile_id: int
     at: float
@@ -69,6 +86,7 @@ class Bundle(Model):
     criteria: tuple[Finding, ...]
     checks: tuple[Finding, ...]
     runs: tuple[Evidence, ...]
+    behavior: Behavior | None = None
 
     @property
     def refuted(self) -> bool:
@@ -197,6 +215,114 @@ def _old_tests(repo: Repo, timeout: int, runs: dict[str, Evidence]) -> rules.Old
         return {Verdict.CONFIRMED: True, Verdict.REFUTED: False}.get(verdict)
 
     return passes
+
+
+CHECKOUT_S = 120
+_TEST_DIR = re.compile(r"(?:^|/)(?:tests?|__tests__|spec)/")
+_PYTEST_LINE = re.compile(r"^(FAILED|ERROR) (\S+?)(?:\[[^\]\s]*\])?(?: - .*)?$", re.MULTILINE)
+
+
+def _behavior(
+    repo: Repo, changed: tuple[str, ...], timeout: int, runs: dict[str, Evidence]
+) -> Behavior | None:
+    """Run the change's changed test files against the code at HEAD, in a temporary worktree
+    that gets those files and nothing else from the change. A test that fails there checks
+    something the change made true. None when no code changed. The trusted test command,
+    narrowed to those files, runs confined in the worktree as in any run's worktree."""
+    if not any(not is_test(p) and Path(p).suffix in LANG for p in changed):
+        return None
+    modules = tuple(p for p in changed if is_test_module(p) and _test_module_on_disk(repo, p))
+    command = repo.command("test")
+    head = repo.git("rev-parse", "HEAD")
+    if not modules:
+        why = "no test changed, so no test shows what the change adds"
+    elif command is None or "pytest" not in command.command:
+        why = "only pytest output is read for this so far"
+    elif narrow(command.command, modules, repo) is None:
+        why = f"`{command.command}` cannot run single test files"
+    elif not head:
+        why = "the repository has no HEAD commit to compare with"
+    else:
+        return _run_on_head(repo, head, command.command, changed, modules, timeout, runs)
+    return Behavior(tests=None, note=why)
+
+
+def _run_on_head(
+    repo: Repo,
+    head: str,
+    command: str,
+    changed: tuple[str, ...],
+    modules: tuple[str, ...],
+    timeout: int,
+    runs: dict[str, Evidence],
+) -> Behavior:
+    parent = store.db_path().parent / "before"
+    parent.mkdir(parents=True, exist_ok=True)
+    tree = Path(tempfile.mkdtemp(prefix=f"{repo.root.name}-", dir=parent))
+    try:
+        try:
+            added = subprocess.run(
+                git_argv("worktree", "add", "--detach", "-q", str(tree), head),
+                cwd=repo.root,
+                capture_output=True,
+                text=True,
+                timeout=CHECKOUT_S,
+                check=False,
+            ).returncode
+        except subprocess.TimeoutExpired:
+            added = None
+        if added != 0:
+            return Behavior(tests=None, note="could not check out HEAD in a temporary worktree")
+        for path in changed:
+            if not (is_test(path) or _TEST_DIR.search(path)):
+                continue
+            target = tree / path
+            if not target.parent.resolve().is_relative_to(tree.resolve()):
+                continue  # a link committed at HEAD would lead the copy out of the worktree
+            text = repo.text(path)
+            if text is None:
+                target.unlink(missing_ok=True)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text)
+        try:
+            evidence = run_command(command, replace(repo, root=tree), timeout, tests=modules)
+        except trust.Untrusted as e:
+            return Behavior(tests=None, note=str(e))
+        runs[f"{command} (changed tests on HEAD)"] = evidence
+        return _read_pytest(evidence)
+    finally:
+        repo.git("worktree", "remove", "--force", str(tree))
+        shutil.rmtree(tree, ignore_errors=True)
+        repo.git("worktree", "prune")
+
+
+def _read_pytest(evidence: Evidence) -> Behavior:
+    if evidence.timed_out or evidence.exit_code is None:
+        return Behavior(tests=None, note=f"the run did not finish: {_from_run(evidence)[1]}")
+    if evidence.exit_code == 0:
+        return Behavior(tests=())
+    if evidence.sandbox != sandbox.NONE and (denial := sandbox.blocked(evidence.tail)):
+        return Behavior(tests=None, note=f"the check sandbox may have blocked the run ({denial!r})")
+    note = (
+        ""
+        if "short test summary info" in evidence.tail
+        else "the output was cut short, so more tests may fail before the change"
+    )
+    tests: list[str] = []
+    modules: list[str] = []
+    for kind, name in _PYTEST_LINE.findall(evidence.tail):
+        if "::" in name:
+            tests.append(name)
+        elif kind == "ERROR":
+            modules.append(name)
+    if not tests and not modules:
+        return Behavior(
+            tests=None, note=f"exit {evidence.exit_code}, and its output names no failing test"
+        )
+    return Behavior(
+        tests=tuple(dict.fromkeys(tests)), modules=tuple(dict.fromkeys(modules)), note=note
+    )
 
 
 SLOW_S = 30.0
@@ -362,6 +488,9 @@ def verify(spec: TaskSpec, compile_id: int, repo: Repo, timeout: int | None = No
         suite_failed = any(c.id == "DoD-test" and c.verdict is Verdict.REFUTED for c in checks)
         old_tests = None if suite_failed else _old_tests(repo, timeout, runs)
         checks += _rule_findings(spec, repo, changed, old_tests)
+        behavior = None if suite_failed else _behavior(repo, changed, timeout, runs)
+    else:
+        behavior = None
 
     criteria: list[Finding] = []
     for c in spec.criteria:
@@ -416,4 +545,5 @@ def verify(spec: TaskSpec, compile_id: int, repo: Repo, timeout: int | None = No
         criteria=tuple(criteria),
         checks=tuple(checks),
         runs=tuple(runs.values()),
+        behavior=behavior,
     )

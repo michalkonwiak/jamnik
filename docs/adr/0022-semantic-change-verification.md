@@ -55,6 +55,19 @@ The owner approved 7 Codex calls. `JAMNIK_LLM_BUDGET=7 uv run python -m evals.be
 
 Amendment: review findings no longer go back to the agent as a fix turn. A fix turn on a false alarm would have made the agent remove documented validation from correct code. Findings are shown to the user as possible problems with their quotes; the status still comes from the checks. The review stays limited to high-risk specs.
 
+## Behavior inventory (2026-12-22)
+
+The review missed the one unrequested behavior in the pilot, and the checks cannot see it: the agent added a passing test for it. That test is the evidence. Run against the code before the change, it fails, because the behavior did not exist.
+
+Decision: when the suite passes and code changed, `verify` runs the changed test modules against HEAD in a temporary worktree and records the tests that fail there as `Bundle.behavior`. The user sees them next to the verdicts. They are not a finding: a requested behavior and an unrequested one look alike there, and only the request tells them apart. Telling them apart by model is not done; the list goes to the person.
+
+Evidence, without a model call:
+
+- Replay of the 4 pilot changes (`uv run python -m evals.bench replay evals/results/pilot-1-raw-diagnostic.jsonl --out evals/results/pilot-1-replay-behavior.json`): for `wh_volume_discount` it lists `test_line_total_applies_volume_discount_from_ten_units` (requested) and `test_shipping_threshold_uses_discounted_line_totals` (the unrequested free-shipping rule). For `wh_cancel_reservation` and `wh_low_stock` it lists only requested behavior. For `wh_location` it lists the whole test file, which imports a name the change adds and so does not load before it: the inventory gives no per-test detail then.
+- Cost: about 0.2 s per change on the warehouse fixture; 4.5 s on JAMNIK itself with `uv run pytest` under the sandbox, most of it creating the worktree's environment (measured with a script calling `verify._behavior`, not a stored command).
+
+Limits: only pytest output is read; a change without tests gets "not determined", never "nothing new"; behavior the agent added without a test does not appear.
+
 ## Consequences
 
 - A test file's old version runs once more on a passing suite when tests were changed. On a suite that already failed, it is skipped.

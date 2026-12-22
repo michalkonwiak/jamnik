@@ -1,0 +1,48 @@
+[
+  {
+    "task": "wh_cancel_reservation",
+    "arm": "raw",
+    "repeat": 0,
+    "correct": true,
+    "jamnik": "verified",
+    "reasons": [],
+    "new_behavior": [
+      "tests/test_warehouse.py::test_cancel_releases_only_its_reservation_and_keeps_the_record",
+      "tests/test_warehouse.py::test_cancel_rejects_a_second_attempt_without_releasing_more_stock"
+    ]
+  },
+  {
+    "task": "wh_location",
+    "arm": "raw",
+    "repeat": 0,
+    "correct": true,
+    "jamnik": "verified",
+    "reasons": [],
+    "new_behavior": [
+      "tests/test_warehouse.py"
+    ]
+  },
+  {
+    "task": "wh_volume_discount",
+    "arm": "raw",
+    "repeat": 0,
+    "correct": true,
+    "jamnik": "verified",
+    "reasons": [],
+    "new_behavior": [
+      "tests/test_warehouse.py::test_line_total_applies_volume_discount_from_ten_units",
+      "tests/test_warehouse.py::test_shipping_threshold_uses_discounted_line_totals"
+    ]
+  },
+  {
+    "task": "wh_low_stock",
+    "arm": "raw",
+    "repeat": 0,
+    "correct": true,
+    "jamnik": "verified",
+    "reasons": [],
+    "new_behavior": [
+      "tests/test_warehouse.py::test_low_stock_alert_on_each_crossing"
+    ]
+  }
+]

@@ -17,6 +17,13 @@ export interface Assumption {
   reason: string;
 }
 
+/** What the change's own tests say it adds: the tests that fail on the code before it. Evidence for a person, never a verdict: a requested behavior and one nobody asked for look alike here, and only the request tells them apart. */
+export interface Behavior {
+  tests: string[] | null;
+  modules: string[];
+  note: string;
+}
+
 export interface Bundle {
   compile_id: number;
   at: number;
@@ -26,6 +33,7 @@ export interface Bundle {
   criteria: Finding[];
   checks: Finding[];
   runs: Evidence[];
+  behavior: Behavior | null;
 }
 
 /** What the user did with a finished run. A closed run has no worktree or branch. */

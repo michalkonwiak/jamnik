@@ -22,7 +22,7 @@ from jamnik.ir import Severity, TaskSpec
 from jamnik.render import Target, estimate_tokens, render
 from jamnik.repo import Repo, scan
 from jamnik.trace import trace_path
-from jamnik.verify import TIMEOUT_S, Evidence, Verdict, verify
+from jamnik.verify import TIMEOUT_S, Behavior, Evidence, Verdict, verify
 
 app = typer.Typer(
     help="JAMNIK compiles rough requests into grounded, verifiable task specs for coding agents.",
@@ -276,6 +276,7 @@ def _report_run(state: loop.RunState) -> None:
         for f in (*state.bundle.checks, *state.bundle.criteria):
             style = VERDICT_STYLE[f.verdict]
             err.print(f"[{style}]{f.verdict:12}[/{style}] {f.id:13} {f.statement}")
+        _print_behavior(state.bundle.behavior)
     if state.review and state.review.findings:
         err.print(
             f"[yellow]possible problems from the review ({len(state.review.findings)}); "
@@ -453,12 +454,32 @@ def verify_cmd(
             err.print(
                 f"[{style}]{f.verdict:12}[/{style}] {f.id:13} {f.statement}  [dim]{f.reason}[/dim]"
             )
+        _print_behavior(bundle.behavior)
         err.print(
             f"[dim]{len(bundle.changed_files)} changed files, diff {bundle.diff_sha256[:12]}, "
             f"HEAD {bundle.head[:12] or '-'}[/dim]"
         )
         _print_confinement(bundle.runs)
     raise typer.Exit(1 if bundle.refuted else 0)
+
+
+def _print_behavior(behavior: Behavior | None) -> None:
+    """What the change's own tests say it adds, for the person to hold against the request."""
+    if behavior is None:
+        return
+    if behavior.tests is None:
+        err.print(f"[dim]new behavior: not determined; {behavior.note}[/dim]")
+        return
+    if not behavior.tests and not behavior.modules:
+        err.print("[dim]new behavior: none; the changed tests pass before the change too[/dim]")
+        return
+    err.print("new behavior (the change's own tests that fail before it):")
+    for test in behavior.tests:
+        err.print(f"  {test}")
+    for module in behavior.modules:
+        err.print(f"  {module} [dim](does not load before the change: all of it is new)[/dim]")
+    if behavior.note:
+        err.print(f"[dim]  {behavior.note}[/dim]")
 
 
 def _print_confinement(runs: Sequence[Evidence]) -> None:
