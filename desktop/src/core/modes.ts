@@ -44,9 +44,7 @@ export const answers = (mode: Mode) =>
 /** Has a plan to look over before it starts. */
 export const edits = (mode: Mode) => mode === "implement" || mode === "autopilot";
 
-/** The request that carries an answer over into a change. */
-export function followUp(mode: Mode, question: string, answer: string): string {
-  return mode === "plan"
-    ? `Carry out this plan.\n\n${answer}`
-    : `Make the changes this answer recommends.\n\nI asked: ${question}\n\nThe answer:\n\n${answer}`;
-}
+/** The request that carries an answer over into a change. The answer itself goes along as the run
+ * the change builds on, so it is not repeated here. */
+export const followUp = (mode: Mode) =>
+  mode === "plan" ? "Carry out this plan." : "Make the changes this answer recommends.";

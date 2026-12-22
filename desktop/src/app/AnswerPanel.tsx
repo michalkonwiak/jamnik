@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { followUp, modeInfo } from "../core/modes";
+import { answers, followUp, MODES, modeInfo } from "../core/modes";
 import { runModel } from "../core/models";
-import type { RunView } from "../core/protocol";
+import type { Choice, Mode, RunView } from "../core/protocol";
 import { actions, statusLabel, statusTone } from "../core/runs";
 import { CopyButton } from "../ui/CopyButton";
 import { Button, Callout, ErrorNote, Status } from "../ui/kit";
 import { Markdown } from "../ui/Markdown";
 import { Workspace } from "./layout";
 import type { RunProps } from "./RunPanel";
-import { Busy, FailureNote, OverBudget, RunDetails, useRunActions } from "./run-parts";
+import { Activity, Busy, FailureNote, OverBudget, RunDetails, SoFar, useRunActions } from "./run-parts";
 import { TrustReview } from "./TrustPanel";
 
 /** A question and its answer. The answer is the page; how it was made stays beside it. */
@@ -26,6 +26,7 @@ export function AnswerPanel({
   const ran = runModel(run);
   const working = run.status === "running" && !run.interrupted;
   const [text, setText] = useState("");
+  const [mode, setMode] = useState<Mode>(run.mode);
   const latest = useRef<HTMLElement>(null);
   const count = run.exchanges.length;
   const [first] = useState(count);
@@ -37,8 +38,16 @@ export function AnswerPanel({
   const last = run.exchanges.at(-1);
   const send = () => {
     if (!text.trim() || act.isPending) return;
-    act.mutate({ reply: text.trim() }, { onSuccess: () => setText("") });
+    act.mutate({ reply: text.trim(), mode }, { onSuccess: () => setText("") });
   };
+
+  // Nothing starts here: the composer shows the plan of the change first.
+  const carryOut = () =>
+    onTask(followUp(run.mode), "implement", {
+      run: run.id,
+      agent: { provider: run.agent, model: run.model, effort: run.effort } as Choice,
+      carry: true,
+    });
 
   const main = (
     <div className="sheet flex flex-col gap-10">
@@ -66,9 +75,15 @@ export function AnswerPanel({
             )}
           </header>
           {x.answer && <Markdown text={x.answer} />}
-          {i === count - 1 && working && <Busy run={run} />}
+          {i === count - 1 && working && (
+            <>
+              <Busy run={run} />
+              <SoFar run={run} />
+            </>
+          )}
         </article>
       ))}
+      {!working && <Activity run={run} />}
       <div className="flex flex-col gap-3 empty:hidden">
         <ErrorNote error={act.error} />
         {run.failure && (
@@ -86,9 +101,11 @@ export function AnswerPanel({
         {run.interrupted && (
           <Callout
             title="Interrupted"
-            actions={<Button onClick={() => act.mutate("resume")}>Ask again</Button>}
+            actions={<Button onClick={() => act.mutate("resume")}>{run.session ? "Continue" : "Ask again"}</Button>}
           >
-            Nothing answers this question any more. Asking again starts the turn over.
+            {run.session
+              ? "Nothing answers this question any more. Continuing goes on in the agent's session, where it stopped."
+              : "Nothing answers this question any more. Asking again starts the turn over."}
           </Callout>
         )}
       </div>
@@ -104,7 +121,9 @@ export function AnswerPanel({
       {working ? (
         <>
           <p className="min-w-40 flex-1 self-center text-[13px] text-muted">
-            The agent reads your project as it is now. It cannot edit it.
+            {run.tree?.kind === "commit"
+              ? "The agent reads a copy of another commit. It cannot edit it."
+              : "The agent reads your project as it is now. It cannot edit it."}
           </p>
           <Button variant="danger" onClick={() => act.mutate("cancel")} disabled={act.isPending}>
             Stop
@@ -126,14 +145,28 @@ export function AnswerPanel({
             className="field field-sizing-content max-h-40 min-h-9 min-w-48 flex-1 resize-none py-2 !text-[13.5px]"
           />
           {text.trim() ? (
-            <Button variant="primary" shortcut="⌘↵" disabled={act.isPending} onClick={send} className="!h-9">
-              Ask
-            </Button>
+            <>
+              <select
+                aria-label="Kind of reply"
+                value={mode}
+                onChange={(e) => setMode(e.target.value as Mode)}
+                className="field h-9 !text-[13px]"
+              >
+                {MODES.filter((m) => answers(m.mode)).map((m) => (
+                  <option key={m.mode} value={m.mode}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+              <Button variant="primary" shortcut="⌘↵" disabled={act.isPending} onClick={send} className="!h-9">
+                Send
+              </Button>
+            </>
           ) : (
             last?.answer && (
               <>
                 <CopyButton text={last.answer} label="Copy answer" />
-                <Button className="!h-9" onClick={() => onTask(followUp(run.mode, last.question, last.answer!), "implement")}>
+                <Button className="!h-9" onClick={carryOut}>
                   {run.mode === "plan" ? "Carry out this plan" : "Make these changes"}
                 </Button>
               </>
@@ -148,7 +181,13 @@ export function AnswerPanel({
     <Workspace
       main={main}
       footer={footer}
-      inspector={<RunDetails project={project} run={run} />}
+      inspector={
+        <RunDetails
+          project={project}
+          run={run}
+          onTidy={can.tidy ? () => act.mutate("drop") : undefined}
+        />
+      }
       wide={wide}
       open={inspectorOpen}
       onClose={onCloseInspector}

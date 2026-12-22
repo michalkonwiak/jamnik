@@ -59,7 +59,7 @@ export function statusTone(run: Standing): Tone {
 }
 
 export function statusLabel(run: Standing): string {
-  if (run.closed && run.closed !== "empty") return run.closed === "taken" ? "Taken" : "Dropped";
+  if (run.closed && run.closed !== "empty" && !answers(run.mode)) return run.closed === "taken" ? "Taken" : "Dropped";
   if (run.interrupted) return "Interrupted";
   const checks = run.mode === "verify";
   const labels: Record<Status, string> = {
@@ -69,7 +69,7 @@ export function statusLabel(run: Standing): string {
     verified: checks ? "Checks pass" : "Verified",
     refuted: checks ? "Checks fail" : "Refuted",
     inconclusive: "Inconclusive",
-    over_budget: "Stopped by its budget",
+    over_budget: "Stopped at a limit",
     failed: "Failed",
   };
   return labels[run.status];
@@ -86,6 +86,8 @@ export function actions(run: RunView) {
     // Only a change can be taken, so a run without one never offers it.
     take: open && isolated && run.phase === "done" && !!run.bundle?.changed_files.length,
     drop: open && isolated && (ended || run.interrupted),
+    /** The copy an answer was read from, when it was not about the user's own files. */
+    tidy: open && !isolated && ended && run.worktree !== run.repo,
     /** Another message to the same session. */
     reply: open && ended && !!run.session && answers(run.mode),
     /** More room for a run its own budget stopped. */

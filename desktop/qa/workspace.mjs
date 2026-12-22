@@ -275,9 +275,9 @@ try {
     await page.getByText("Copied", { exact: true }).waitFor();
     assert.match(await page.evaluate(() => window.copied), /Reject discounts/);
     await field.fill("Reject discounts above 100% in cart.py. Preserve the public API.");
-    await page.getByText(/The request changed since/).waitFor();
+    await page.getByText(/The request or the code/).waitFor();
     await button("Recompile").click();
-    await page.getByText(/The request changed since/).waitFor({ state: "hidden" });
+    await page.getByText(/The request or the code/).waitFor({ state: "hidden" });
     await radio("Agent prompt").click();
     await button("Commands").click();
     await page.getByRole("dialog").getByRole("combobox").waitFor();
@@ -476,7 +476,16 @@ try {
     await page.keyboard.press("Meta+n");
     await field.fill("is the cart total right? if not what can i do");
     await button("Mode: Ask, picked from the text").waitFor();
+    await page.getByText(/^Your files as they are now/).waitFor();
     await shot("ask");
+    // Another version of the code: said before anything starts, and undone the same way.
+    await button("Code: Your files").click();
+    await page.getByRole("radio", { name: /^Last commit/ }).waitFor();
+    await shot("code");
+    await page.getByRole("radio", { name: /^Last commit/ }).click();
+    await page.getByText(/^A copy of HEAD, at/).waitFor();
+    await button("Code: Last commit").click();
+    await page.getByRole("radio", { name: /^Your files/ }).click();
     await button("Mode: Ask, picked from the text").click();
     await shot("modes");
     await page.getByRole("radio", { name: /^Review/ }).click();
@@ -489,10 +498,14 @@ try {
     assert.equal(await page.getByLabel("Run phases").count(), 0);
     assert.equal(git("branch", "--list", "jamnik/*").includes("run-3"), false);
     await page.getByText("It is not your plan's limit", { exact: false }).waitFor();
+    await page.getByText("What the agent did").click();
+    await page.getByText("failed, about", { exact: false }).waitFor();
     await shot("answer");
     await page.getByLabel("Follow-up").fill("Can it go negative?");
+    await page.getByLabel("Kind of reply").selectOption("investigate");
     await page.getByLabel("Follow-up").press("Meta+Enter");
     await page.locator('main .dog[data-mood="sniffing"]').waitFor();
+    await page.getByText("Looking at how the subtotal is built.").waitFor();
     await shot("answering");
     await page.getByText("never checks the sign", { exact: false }).waitFor();
     await shot("follow-up");
@@ -502,12 +515,22 @@ try {
     await button("Make these changes").click();
     await button("Mode: Implement").waitFor();
     assert.match(await field.inputValue(), /Make the changes this answer recommends/);
+    await page.getByText(/^Builds on the answer of run #/).waitFor();
+    await shot("builds-on");
     // A change that turns out to need none: the reply, and nothing to take.
     await field.fill("Reject a negative percent.");
     await field.press("Meta+Enter");
+    await page.getByText("Why this figure").click();
+    await page.getByLabel("Run budget, in tokens processed").fill("80");
+    await page.getByLabel("Largest conversation, in tokens").fill("150k");
+    await page.keyboard.press("Enter");
+    await page.getByText("Codex summarizes its own conversation", { exact: false }).waitFor();
+    await page.getByLabel("Run budget, in tokens processed").fill("");
+    await shot("limits");
     await button("Start run").click();
     await page.getByText("so I changed nothing", { exact: false }).waitFor();
     assert.equal(await button("Take changes").count(), 0);
+    await page.getByText("Went on from its conversation.").waitFor();
     await shot("no-change");
     // The checks alone: no agent.
     await page.keyboard.press("Meta+n");
@@ -524,7 +547,10 @@ try {
     await page.getByText("Stopped at this run's budget").waitFor();
     assert.equal(await button("Take changes").count(), 0);
     await shot("over-budget");
-    await button("Continue with the same budget again").click();
+    await page.getByLabel("Tokens it may add").fill("lots");
+    await page.getByText("A number of tokens, such as 800k", { exact: false }).waitFor();
+    await page.getByLabel("Tokens it may add").fill("900k");
+    await button("Continue").click();
     await page.getByText("Capped the discount.").waitFor();
     await button("Take changes").waitFor();
     await button("Drop run").click();

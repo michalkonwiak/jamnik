@@ -202,6 +202,7 @@ export function UsageView({
                 bucket={bucket}
               />
             </section>
+            <StandsOut filter={filter} projects={projects} onOpenRun={onOpenRun} />
             <Breakdown data={data} />
             {data.workflows.length > 0 && <Workflows rows={data.workflows} />}
             {everywhere && data.by_project.length > 1 && (
@@ -229,6 +230,56 @@ export function UsageView({
         <PlanLimits />
       </div>
     </div>
+  );
+}
+
+/** Observations over the record. Each says what it rests on and opens the runs behind it. */
+function StandsOut({
+  filter,
+  projects,
+  onOpenRun,
+}: {
+  filter: UsageFilter;
+  projects: Project[];
+  onOpenRun: (project: Project, id: number) => void;
+}) {
+  const seen = useQuery({
+    queryKey: [...keys.usage, "insights", filter],
+    queryFn: () => call("usage.insights", { filter }),
+    placeholderData: keepPreviousData,
+  });
+  if (seen.error) return <ErrorNote error={seen.error} />;
+  if (!seen.data?.found.length) return null;
+  const { found, runs, itemised } = seen.data;
+  return (
+    <Clause title="What stands out">
+      <ul className="flex flex-col">
+        {found.map((i) => (
+          <li key={i.text} className="flex flex-col gap-1 border-t border-line py-3.5 first:border-t-0 first:pt-0">
+            <p className="selectable max-w-[78ch] text-[14px] leading-relaxed wrap-anywhere">{i.text}</p>
+            {i.try_this && <p className="max-w-[78ch] text-[12.5px] leading-relaxed text-muted">{i.try_this}</p>}
+            <p className="flex max-w-[78ch] flex-wrap gap-x-3 text-[12px] leading-relaxed text-faint">
+              <span>{i.rests_on}</span>
+              {i.runs.map((r) => {
+                const owner = projects.find((p) => p.root === r.repo);
+                return owner ? (
+                  <Quiet key={r.id} onClick={() => onOpenRun(owner, r.id)}>
+                    Run #{r.id}
+                  </Quiet>
+                ) : (
+                  <span key={r.id}>Run #{r.id}</span>
+                );
+              })}
+            </p>
+          </li>
+        ))}
+      </ul>
+      {itemised < runs && (
+        <p className="text-[12px] text-faint">
+          {runs - itemised} of {runs} runs have no list of what the agent read, so they count only by their totals.
+        </p>
+      )}
+    </Clause>
   );
 }
 

@@ -33,6 +33,7 @@ from jamnik import (
     core_version,
     doctor,
     forge,
+    guard,
     insights,
     intent,
     loop,
@@ -262,6 +263,7 @@ class RunView(loop.RunState):
         default=None, description="What verification found, most urgent first (ADR 0023)"
     )
     spend: usage.RunUsage | None = Field(description="null: no model was called")
+    reads: str | None = Field(description="What the agent could read; null: not recorded")
 
 
 class RunBrief(Model):
@@ -651,6 +653,7 @@ class Server:
             intent=intent,
             report=report.of_run(state),
             spend=usage.of_run(state),
+            reads=guard.describe(state.protection) if state.protection else None,
         )
 
     def _watch(self) -> None:

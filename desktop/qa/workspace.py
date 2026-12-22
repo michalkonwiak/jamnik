@@ -49,6 +49,21 @@ if not 0 <= percent <= 100:
     raise ValueError("percent must be between 0 and 100")
 ```
 """
+
+
+def ran(command: str, output: str, code: int = 0) -> dict[str, object]:
+    """One command as `codex exec --json` reports it."""
+    item = {"type": "command_execution", "command": command, "aggregated_output": output}
+    return {"type": "item.completed", "item": item | {"exit_code": code, "status": "completed"}}
+
+
+CART = (repo / "src/shop/cart.py").read_text()
+READING = [
+    ran("rg -n discount src", "src/shop/cart.py:4: def apply_discount\n"),
+    ran("cat src/shop/cart.py", CART * 20),
+    ran("cat src/shop/cart.py", CART * 20),
+    ran("cat .env", "cat: .env: Operation not permitted", 1),
+]
 agent = root / "codex"
 flags = " ".join(f for group in flags_used("codex").values() for f in group)
 effort = [{"reasoningEffort": e, "description": d} for e, d in (("low", "Quick"), ("high", "Slow"))]
@@ -100,8 +115,24 @@ fake.steps(
             ],
         }
     },
-    {"message": ANSWER, "usage": {"cached_input_tokens": 60_000}, "tokens": 80_000},
-    {"message": "Yes. `subtotal_cents` never checks the sign.", "tokens": 90_000, "sleep": 2},
+    {
+        "message": ANSWER,
+        "stream": READING,
+        "usage": {"cached_input_tokens": 60_000},
+        "tokens": 80_000,
+    },
+    {
+        "message": "Yes. `subtotal_cents` never checks the sign.",
+        "tokens": 90_000,
+        "stream": [
+            ran("cat src/shop/orders.py", "x" * 900),
+            {
+                "type": "item.completed",
+                "item": {"type": "agent_message", "text": "Looking at how the subtotal is built."},
+            },
+        ],
+        "hang": 2,
+    },
     {"message": "Both files already do that, so I changed nothing."},
     {"write": {costly: BROKEN}, "message": "Not done yet.", "tokens": 2_100_000},
     {"write": {costly: FIXED + "# capped\n"}, "message": "Capped the discount."},

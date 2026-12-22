@@ -6,6 +6,7 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 ### Added
 
+- In the app: a menu for the code a run works on, the proposed budget with its reasons and your own limits, what the agent can read, a list of what it did with sizes, its messages while it works, the kind of a follow-up, and "Make these changes" that goes on from the answer's conversation.
 - `jamnik usage` and Usage in the app say what stands out: costly runs, tokens without a result, fix turns that got nowhere, content read more than once, the largest outputs, the cache, and JAMNIK's own calls. Rules over the record, each with the runs it rests on (ADR 0036).
 - A change starts from your files as they are, uncommitted work included, and every run says which code it works on. `--at <branch or commit>` works on another version. Files that look like secrets stay out of the copy and are named (ADR 0032).
 - Budgets proposed per run, with their reasons: from the task and the project at first, then from the runs recorded there. New limits for the cost and the size of the conversation, your own ceilings with `jamnik limits`, and a plain statement of what each agent CLI can hold to (ADR 0034).
@@ -88,6 +89,8 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 ### Fixed
 
+- A Codex program in `~/bin` or `~/.local/bin` made the folder above it readable to the agent. Only the program itself is allowed now.
+- The last thing an agent said or did before a quiet stretch was not shown until it did something else.
 - A question without a question mark at its end was run as a feature.
 - The agent's reply was cut to its last 1,500 characters.
 - A run failed to start when a branch with its name was left from another JAMNIK home.

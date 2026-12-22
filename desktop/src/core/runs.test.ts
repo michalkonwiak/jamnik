@@ -22,7 +22,7 @@ function run(over: Partial<RunView>): RunView {
     worktree: "/w",
     branch: "jamnik/run-1",
     base: "abc",
-    limits: { max_rounds: 2, max_tokens: 1000, max_usd: null, level: null },
+    limits: { max_rounds: 2, max_tokens: 1000, max_usd: null, max_context: null, basis: [], level: null },
     phase: "execute",
     status: "running",
     session: null,
@@ -49,6 +49,13 @@ function run(over: Partial<RunView>): RunView {
     failure: null,
     intent: null,
     report: null,
+    protection: null,
+    reads: null,
+    tree: null,
+    basis: null,
+    stamps: {},
+    stopped_by: null,
+    actions: [],
     ...over,
   };
 }
@@ -90,6 +97,7 @@ describe("actions", () => {
       drop: true,
       reply: false,
       extend: false,
+      tidy: false,
     });
   });
 

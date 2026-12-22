@@ -12,10 +12,11 @@ import { Markdown } from "../ui/Markdown";
 import { Modal } from "../ui/Modal";
 import { OutputText } from "../ui/Output";
 import { AnswerPanel } from "./AnswerPanel";
+import type { Basis } from "./Composer";
 import { keys, useRuns } from "./core";
 import { DiffView } from "./DiffView";
 import { ReportView } from "./ReportView";
-import { AT_WORK, Busy, FailureNote, OverBudget, RunDetails, useRunActions, Working } from "./run-parts";
+import { Activity, AT_WORK, Busy, FailureNote, OverBudget, RunDetails, SoFar, useRunActions, Working } from "./run-parts";
 import { Workspace } from "./layout";
 import { Ledger, Line } from "./SpecView";
 import { TrustReview } from "./TrustPanel";
@@ -28,7 +29,7 @@ export interface RunProps {
   onCloseInspector: () => void;
   onStarted: (runId: number) => void;
   onChanges: () => void;
-  onTask: (text: string, mode: Mode | null) => void;
+  onTask: (text: string, mode: Mode | null, basis?: Basis) => void;
 }
 
 export function RunPanel(props: RunProps) {
@@ -98,6 +99,7 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, o
       {checksOnly
         ? working && <Busy run={run} />
         : run.status !== "no_change" && <Trace run={run} />}
+      {working && <SoFar run={run} />}
 
       <div className="flex flex-col gap-3 empty:hidden">
         <ErrorNote error={act.error} />
@@ -109,8 +111,10 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, o
         {run.note && !run.failure && run.status !== "over_budget" && <Callout>{run.note}</Callout>}
         {run.interrupted && !run.closed && (
           <Callout title="Interrupted">
-            No process is driving this run. Resume continues from the last checkpoint ({run.phase}); Drop deletes its
-            worktree and branch.
+            {run.session && (run.phase === "execute" || run.phase === "fix")
+              ? "No process is driving this run. Resume goes on in the agent's session, where it stopped; "
+              : `No process is driving this run. Resume continues from the last checkpoint (${run.phase}); `}
+            Drop deletes its worktree and branch.
           </Callout>
         )}
         {taken && (
@@ -132,6 +136,8 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, o
           <Markdown text={run.message} />
         </section>
       )}
+
+      {!working && <Activity run={run} />}
 
       {run.status !== "no_change" && (
       <div className="flex flex-col gap-7">

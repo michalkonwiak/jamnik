@@ -2,12 +2,13 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { call } from "../core/client";
 import { blocked } from "../core/models";
-import type { Choice, ModelSettings as Saved, Project, Resolved } from "../core/protocol";
+import type { Caps, Choice, ModelSettings as Saved, Project, Resolved } from "../core/protocol";
 import { Button, ErrorNote, Inching, Inline, Mark, Quiet, Segmented } from "../ui/kit";
 import { keys, useModelSettings, useProviders } from "./core";
+import { Amount, LEAST_CONTEXT } from "./Limits";
 import { ModelPicker } from "./ModelPicker";
 
-type Role = keyof Saved;
+type Role = Exclude<keyof Saved, "caps">;
 
 const ROLES: { role: Role; title: string; note: string }[] = [
   { role: "implement", title: "Implementation", note: "Writes the change and any fixes." },
@@ -21,6 +22,11 @@ const ROLES: { role: Role; title: string; note: string }[] = [
     title: "Planning",
     note: "Turns a request into a plan. Offline costs nothing and is the measured default.",
   },
+];
+const CAPS: { key: keyof Caps; label: string }[] = [
+  { key: "max_tokens", label: "Tokens processed" },
+  { key: "max_context", label: "Conversation, tokens" },
+  { key: "max_usd", label: "Cost, dollars" },
 ];
 const SOURCE = { task: "this task", project: "this project", global: "everywhere", default: "built-in default" };
 
@@ -37,12 +43,32 @@ export function useSaveChoice(repo: string | null) {
   });
 }
 
+/** The most any run may use, in one scope. A limit chosen for one run goes past it. */
+function useSaveCaps(repo: string | null) {
+  const client = useQueryClient();
+  const settings = useModelSettings(repo);
+  return useMutation({
+    mutationFn: ({ caps, project }: { caps: Caps; project: boolean }) => {
+      const scope = project ? settings.data!.project : settings.data!.everywhere;
+      return call("settings.set", { repo: project ? repo : null, settings: { ...scope, caps } });
+    },
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: keys.settings });
+      // Proposals stay under these.
+      void client.invalidateQueries({ queryKey: keys.usage });
+    },
+  });
+}
+
+const NO_CAPS: Caps = { max_tokens: null, max_usd: null, max_context: null };
+
 export function ModelSettings({ project }: { project: Project | null }) {
   const [scope, setScope] = useState<"everywhere" | "project">("everywhere");
   const root = project?.root ?? null;
   const settings = useModelSettings(root);
   const providers = useProviders();
   const save = useSaveChoice(root);
+  const saveCaps = useSaveCaps(root);
   const data = settings.data;
   const saved = scope === "project" ? data?.project : data?.everywhere;
 
@@ -63,7 +89,7 @@ export function ModelSettings({ project }: { project: Project | null }) {
           ]}
         />
       </div>
-      <ErrorNote error={settings.error ?? save.error} />
+      <ErrorNote error={settings.error ?? save.error ?? saveCaps.error} />
       {data &&
         ROLES.map(({ role, title, note }) => {
           const applies: Resolved = data[role];
@@ -90,6 +116,31 @@ export function ModelSettings({ project }: { project: Project | null }) {
             </div>
           );
         })}
+
+      {data && (
+        <div key={scope} className="setting-row">
+          <h3>Limits for every run</h3>
+          <p className="mb-3">
+            JAMNIK proposes a budget for each run and stays under these. They are not your plan's limits.
+          </p>
+          <div className="grid gap-4 sm:grid-cols-3">
+            {CAPS.map((c) => (
+              <Amount
+                key={c.key}
+                label={c.label}
+                cost={c.key === "max_usd"}
+                least={c.key === "max_context" ? LEAST_CONTEXT : undefined}
+                value={saved?.caps?.[c.key] ?? null}
+                placeholder="No limit"
+                onChange={(v) =>
+                  saveCaps.mutate({ caps: { ...(saved?.caps ?? NO_CAPS), [c.key]: v }, project: scope === "project" })
+                }
+              />
+            ))}
+          </div>
+          <p className="mt-3">Codex reports no cost, so it does not start while a cost limit is set.</p>
+        </div>
+      )}
 
       <div className="setting-row">
         <div className="mb-2 flex items-center justify-between">

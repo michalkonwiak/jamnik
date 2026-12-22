@@ -679,6 +679,8 @@ export interface Provider {
   login_command: string;
   /** Options JAMNIK passes that this version lacks */
   missing: string[];
+  /** A change can go on from the conversation of an answer */
+  can_fork: boolean;
   /** What an agent of this provider can read here */
   reach: Reach;
   models: ModelInfo[];
@@ -1055,6 +1057,8 @@ export interface RunView {
   report: Report | null;
   /** null: no model was called */
   spend: RunUsage | null;
+  /** What the agent could read; null: not recorded */
+  reads: string | null;
 }
 
 export type Scope = "task" | "project" | "global" | "default";

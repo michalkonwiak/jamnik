@@ -4,16 +4,19 @@ import { useEffect, useState } from "react";
 import { call } from "../core/client";
 import { choiceLabel, runModel } from "../core/models";
 import { tildify } from "../core/paths";
-import type { Failure, Phase, Project, RunView } from "../core/protocol";
+import { codeText, named, tokensText } from "../core/limits";
+import type { Failure, Mode, Phase, Project, RunView, Source } from "../core/protocol";
 import { formatSeconds, formatTokens } from "../core/runs";
 import { ROLE_LABEL } from "../core/usage";
 import { type Mood, useWidth } from "../ui/Dog";
-import { Button, Callout, Clause, Dog, ErrorNote, Mono } from "../ui/kit";
+import { Button, Callout, Clause, Dog, ErrorNote, Fold, Glyph, Mono, Quiet } from "../ui/kit";
+import { Markdown } from "../ui/Markdown";
 import { OutputText } from "../ui/Output";
 import { keys } from "./core";
+import { Amount, LEAST_CONTEXT } from "./Limits";
 import { Spend } from "./Spend";
 
-type RunAction = "cancel" | "resume" | "take" | "drop" | "retry" | { reply: string | null };
+type RunAction = "cancel" | "resume" | "take" | "drop" | "retry" | { reply: string | null; mode?: Mode; max_tokens?: number; max_context?: number };
 
 export function useRunActions(project: Project, run: RunView, onStarted: (id: number) => void) {
   const client = useQueryClient();
@@ -27,7 +30,8 @@ export function useRunActions(project: Project, run: RunView, onStarted: (id: nu
   const act = useMutation({
     mutationFn: async (action: RunAction) => {
       if (typeof action === "object") {
-        await call("runs.reply", { ...params, text: action.reply });
+        const { reply, ...rest } = action;
+        await call("runs.reply", { ...params, text: reply, ...rest });
         return;
       }
       switch (action) {
@@ -55,6 +59,10 @@ export function useRunActions(project: Project, run: RunView, onStarted: (id: nu
             max_rounds: run.limits.max_rounds,
             max_tokens: run.limits.max_tokens,
             max_usd: run.limits.max_usd,
+            max_context: run.limits.max_context,
+            ref: run.tree?.kind === "commit" ? (run.tree.ref ?? run.tree.commit) : null,
+            basis_run: run.basis?.run_id,
+            carry: !!run.basis?.session,
           });
           onStarted(run_id);
           return;
@@ -129,21 +137,84 @@ export function Busy({ run }: { run: RunView }) {
   );
 }
 
-/** JAMNIK stopped the run, not the provider, and the session can go on. */
+/** What the agent has said and done in the turn so far, as far as its CLI tells. */
+export function SoFar({ run }: { run: RunView }) {
+  const says = run.live?.says.trim();
+  if (!says && !run.live?.actions.length) return null;
+  return (
+    <div className="flex flex-col gap-5">
+      {says && (
+        <div aria-label="The agent's latest message" className="text-muted">
+          <Markdown text={says} />
+        </div>
+      )}
+      <Activity run={run} />
+    </div>
+  );
+}
+
+const size = (s: Source) => (s.images ? "image" : `about ${formatTokens(Math.max(1, Math.round(s.chars / 4)))}`);
+
+/** Every command and file the agent used, with the size of what came back. */
+export function Activity({ run }: { run: RunView }) {
+  const did = [...run.actions, ...(run.live?.actions ?? [])];
+  if (!did.length) return null;
+  return (
+    <Fold title="What the agent did" count={did.length}>
+      <ol className="flex max-h-96 flex-col gap-1 overflow-y-auto text-[12.5px]">
+        {did.map((s, i) => (
+          <li key={i} className="flex items-baseline gap-3">
+            <Glyph
+              name={s.failed ? "cross" : "dot"}
+              size={9}
+              className={`shrink-0 self-center ${s.failed ? "text-refuted" : "text-faint"}`}
+            />
+            <Mono className="selectable min-w-0 flex-1 truncate">{s.label}</Mono>
+            <span className="shrink-0 text-[12px] text-faint">{s.failed ? `failed, ${size(s)}` : size(s)}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="text-[12px] text-faint">Sizes are what came back, in tokens, worked out from the text.</p>
+    </Fold>
+  );
+}
+
+/** JAMNIK stopped the run, not the provider, and the session can go on with what the user allows. */
 export function OverBudget({ run, act, can }: { run: RunView; act: Act; can: boolean }) {
+  const byContext = run.stopped_by === "context";
+  const before = (byContext ? run.limits.max_context : run.limits.max_tokens) ?? 0;
+  const [allowed, setAllowed] = useState<number | null>(byContext ? before * 2 : before);
   return (
     <Callout
-      title="Stopped at this run's budget"
+      title={byContext ? "Stopped at this run's conversation limit" : "Stopped at this run's budget"}
       actions={
         can && (
-          <Button variant="primary" disabled={act.isPending} onClick={() => act.mutate({ reply: null })}>
-            Continue with the same budget again
-          </Button>
+          <div className="flex flex-wrap items-end gap-3">
+            <Amount
+              label={byContext ? "Largest conversation" : "Tokens it may add"}
+              value={allowed}
+              placeholder={tokensText(before)}
+              least={byContext ? Math.max(LEAST_CONTEXT, before + 1) : undefined}
+              onChange={setAllowed}
+            />
+            <Button
+              variant="primary"
+              className="!h-9"
+              disabled={act.isPending || allowed === null}
+              onClick={() =>
+                act.mutate({ reply: null, ...(byContext ? { max_context: allowed! } : { max_tokens: allowed! }) })
+              }
+            >
+              Continue
+            </Button>
+          </div>
         )
       }
     >
-      It processed {formatTokens(run.tokens - run.budgeted_tokens)} tokens; JAMNIK allows it {formatTokens(run.limits.max_tokens)}. This is
-      JAMNIK's own stop, not your plan's limit. Continuing keeps what the agent has read.
+      {byContext
+        ? `Its conversation reached ${formatTokens(before)} tokens, the largest this run may have. `
+        : `It processed ${formatTokens(run.tokens - run.budgeted_tokens)} tokens; JAMNIK allows it ${formatTokens(run.limits.max_tokens)}. `}
+      This is JAMNIK's own stop, not your plan's limit. Continuing keeps what the agent has read.
     </Callout>
   );
 }
@@ -153,6 +224,7 @@ const FAILURE_TITLE: Record<Failure["kind"], string> = {
   auth: "The agent CLI is not signed in",
   missing: "The agent CLI was not found",
   timeout: "The agent ran out of time",
+  unprotected: "JAMNIK cannot keep this agent away from your secrets",
   untrusted: "The repository is not trusted for this run",
   unsupported: "The agent CLI version does not fit this JAMNIK",
   other: "The agent stopped with an error",
@@ -193,7 +265,16 @@ export function FailureNote({
 }
 
 /** What a run used and where it is, beside its result. */
-export function RunDetails({ project, run }: { project: Project; run: RunView }) {
+export function RunDetails({
+  project,
+  run,
+  onTidy,
+}: {
+  project: Project;
+  run: RunView;
+  /** Removes the copy an answer was read from. */
+  onTidy?: () => void;
+}) {
   const ran = runModel(run);
   const isolated = run.branch !== "";
   return (
@@ -206,20 +287,37 @@ export function RunDetails({ project, run }: { project: Project; run: RunView })
             label={ran.confirmed ? "Model, as the CLI reported it" : "Model requested"}
             value={[ran.name, ran.effort].filter(Boolean).join(", ")}
           />}
-          <Field label="Agent time" value={formatSeconds(run.agent_seconds)} />
-          {isolated && <Field label="Fix rounds" value={`${run.rounds} of ${run.limits.max_rounds}`} />}
           {run.agent && !ran.confirmed && run.status !== "running" && (
             <p className="-mt-2 text-[12px] leading-relaxed text-faint">
               {ran.provider} did not report which model answered.
             </p>
           )}
+          <Field label="Agent time" value={formatSeconds(run.agent_seconds)} />
+          {isolated && <Field label="Fix rounds" value={`${run.rounds} of ${run.limits.max_rounds}`} />}
           {isolated && run.reviewer && <Field label="Reviewer" value={choiceLabel(run.reviewer)} />}
           {isolated && !run.closed && <Field label="Branch" value={run.branch} mono />}
-          {!run.closed && <Field label={isolated ? "Worktree" : "Read in place"} value={tildify(run.worktree)} mono />}
+          {!run.closed && <Field label={run.worktree !== run.repo ? "Worktree" : "Read in place"} value={tildify(run.worktree)} mono />}
+          {run.tree && <Field label="Code it worked on" value={codeText(run.tree, run.status !== "running")} />}
+          {!!run.tree?.left_out.length && <Field label="Left out of the copy" value={named(run.tree.left_out)} />}
+          {run.basis && (
+            <Field
+              label={`Builds on run #${run.basis.run_id}`}
+              value={
+                (run.basis.session ? "Went on from its conversation." : "Started from its answer's text.") +
+                (run.basis.changed.length ? ` Changed since: ${named(run.basis.changed)}.` : "")
+              }
+            />
+          )}
+          {run.reads && <Field label="What the agent could read" value={run.reads} />}
           {isolated && <Field label="Base" value={run.base.slice(0, 12)} mono />}
           {run.commit && <Field label="Commit" value={run.commit.slice(0, 12)} mono />}
           <Field label="Spec" value={`compile #${run.compile_id}`} mono />
         </dl>
+        {onTidy && (
+          <Quiet className="self-start" onClick={onTidy}>
+            Remove this copy
+          </Quiet>
+        )}
       </Clause>
     </div>
   );
@@ -229,7 +327,7 @@ function Field({ label, value, mono }: { label: string; value: string; mono?: bo
   return (
     <div className="flex flex-col gap-0.5">
       <dt className="text-[12px] text-faint">{label}</dt>
-      <dd className={`selectable break-all ${mono ? "font-mono text-[11px]" : ""}`}>{value}</dd>
+      <dd className={`selectable leading-relaxed ${mono ? "font-mono text-[11px] break-all" : "wrap-anywhere"}`}>{value}</dd>
     </div>
   );
 }

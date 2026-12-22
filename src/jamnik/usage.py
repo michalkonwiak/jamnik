@@ -290,6 +290,8 @@ def repeats(actions: Iterable[Source]) -> list[Repeat]:
 
 
 def short(tokens: int) -> str:
+    if tokens < 1000:
+        return str(tokens)
     return f"{tokens / 1_000_000:.1f}M" if tokens >= 1_000_000 else f"{round(tokens / 1000)}k"
 
 

@@ -4,11 +4,13 @@ import { useContext, useDeferredValue, useEffect, useRef, useState } from "react
 import { call } from "../core/client";
 import { edits, modeInfo } from "../core/modes";
 import { blocked, choiceLabel } from "../core/models";
-import type { Choice, CompileResult, Mode, Project } from "../core/protocol";
-import { formatTokens } from "../core/runs";
-import { Button, Dog, ErrorNote, Inline, Quiet, Switch } from "../ui/kit";
+import { codeText, named } from "../core/limits";
+import type { CapsInput, Choice, CompileResult, Mode, Project, Tree } from "../core/protocol";
+import { Button, Callout, Dog, ErrorNote, Inline, Quiet, Segmented, Switch } from "../ui/kit";
 import { useIdle, useWidth } from "../ui/Dog";
-import { keys, useDoctor, useInitialize, useModelSettings, useProviders } from "./core";
+import { keys, useDoctor, useModelSettings, useProviders } from "./core";
+import { CodeMenu } from "./CodeMenu";
+import { RunLimits } from "./Limits";
 import { ModeMenu } from "./ModeMenu";
 import { ModelPicker } from "./ModelPicker";
 import { useSaveChoice } from "./ModelSettings";
@@ -21,6 +23,17 @@ import { TrustReview, TrustStatus, useTrust } from "./TrustPanel";
 export interface Draft {
   text: string;
   mode: Mode | null;
+  /** A branch or commit to work from; unset: the files as they are. */
+  code?: string | null;
+  basis?: Basis;
+}
+
+/** The answered run a change builds on. */
+export interface Basis {
+  run: number;
+  agent: Choice;
+  /** Go on from its conversation, rather than from the text of its answer. */
+  carry: boolean;
 }
 
 export function Composer({
@@ -52,15 +65,15 @@ export function Composer({
   const trusted = trust.data?.level === "trusted";
 
   const prefs = useContext(PreferencesContext);
-  const [{ text: request, mode: pickedMode }, setDraft] = useState<Draft>(
-    () => drafts.get(project.root) ?? { text: "", mode: null },
-  );
-  function keep(draft: Draft) {
-    setDraft(draft);
-    if (draft.text || draft.mode) drafts.set(project.root, draft);
+  const [draft, setDraft] = useState<Draft>(() => drafts.get(project.root) ?? { text: "", mode: null });
+  const { text: request, mode: pickedMode, code = null, basis } = draft;
+  function keep(change: Partial<Draft>) {
+    const next = { ...draft, ...change };
+    setDraft(next);
+    if (next.text || next.mode || next.code || next.basis) drafts.set(project.root, next);
     else drafts.delete(project.root);
   }
-  const setRequest = (text: string) => keep({ text, mode: pickedMode });
+  const setRequest = (text: string) => keep({ text });
   const words = useDeferredValue(request.trim());
   const route = useQuery({
     queryKey: ["route", words],
@@ -75,11 +88,11 @@ export function Composer({
   const [compiled, setCompiled] = useState<CompileResult | null>(null);
   // A choice made here applies to this task only, until it is saved for the project.
   const [picked, setPicked] = useState<{ implement?: Choice; review?: Choice }>({});
-  const [budget, setBudget] = useState<number | null>(null);
-  const budgets = useInitialize(true).data?.budgets;
+  const [limits, setLimits] = useState<CapsInput>({});
   const [reviewOverride, setReview] = useState<boolean | null>(null);
   const review = reviewOverride ?? prefs.review;
-  const agent = picked.implement ?? settings.data?.implement.choice ?? null;
+  // A change that builds on an answer starts with the agent that gave it.
+  const agent = picked.implement ?? basis?.agent ?? settings.data?.implement.choice ?? null;
   // Unless set on its own, the review follows the implementing model, this task's choice included.
   const ownReview = picked.review ?? (settings.data?.review.scope === "default" ? null : settings.data?.review.choice);
   const planner = settings.data?.compile.choice;
@@ -88,7 +101,7 @@ export function Composer({
 
   const compile = useMutation({
     mutationFn: (withAnswers: Record<string, string>) =>
-      call("compile", { repo: project.root, request: request.trim(), answers: withAnswers, mode: pickedMode }),
+      call("compile", { repo: project.root, request: request.trim(), answers: withAnswers, mode: pickedMode, ref: code, basis_run: basis?.run }),
     onSuccess: (result) => {
       // A change has a plan to look over. Anything else has nothing to approve, so it starts.
       if (edits(result.spec.mode)) setCompiled(result);
@@ -106,7 +119,12 @@ export function Composer({
         reviewer: picked.review ?? null,
         review,
         max_rounds: spec.mode === "autopilot" ? null : prefs.rounds,
-        max_tokens: budget,
+        max_tokens: limits.max_tokens,
+        max_context: limits.max_context,
+        max_usd: costs ? limits.max_usd : null,
+        ref: code,
+        basis_run: basis?.run,
+        carry: basis?.carry,
       }),
     onSuccess: ({ run_id }) => {
       if (drafts.get(project.root)?.text === request) drafts.delete(project.root);
@@ -116,22 +134,48 @@ export function Composer({
     },
   });
 
-  // A spec describes the request it was compiled from; editing the request makes it stale.
+  // A spec describes the code and the request it was compiled from; editing the request makes it stale.
   const stale =
     compiled !== null &&
-    (compiled.spec.raw !== request.trim() || (pickedMode !== null && pickedMode !== compiled.spec.mode));
+    (compiled.spec.raw !== request.trim() ||
+      compiled.tree.ref !== code || (pickedMode !== null && pickedMode !== compiled.spec.mode));
   const mode = pickedMode ?? read?.mode ?? null;
   /** Starts from here, without a plan to look over. */
   const direct = mode !== null && !edits(mode);
-  const usual = mode ? budgets?.[mode] : undefined;
   const busy = compile.isPending || start.isPending;
+  // Read again while it is on screen: the user keeps working on the files.
+  const tree = useQuery({
+    queryKey: [...keys.git(project.root), "tree", mode, code],
+    queryFn: () => call("tree.preview", { repo: project.root, mode: mode!, ref: code }),
+    enabled: mode !== null,
+    placeholderData: keepPreviousData,
+    refetchInterval: 4000,
+    retry: false,
+  });
+  const maker = agent && mode !== "verify" ? providers.data?.find((p) => p.name === agent.provider) : undefined;
+  const proposed = useQuery({
+    queryKey: [...keys.usage, "budget", project.root, mode, agent?.provider, agent?.effort, stale ? null : compiled?.compile_id],
+    queryFn: () =>
+      call("budget.propose", {
+        repo: project.root,
+        mode: mode!,
+        agent: agent!.provider as "claude" | "codex",
+        effort: agent!.effort,
+        compile_id: stale ? null : compiled?.compile_id,
+      }),
+    enabled: mode !== null && mode !== "verify" && !!agent && agent.provider !== "offline",
+    placeholderData: keepPreviousData,
+  });
+  const costs = proposed.data?.holds.some((h) => h.limit === "usd" && h.stop !== "never") ?? false;
+  const refused = !!proposed.data?.problem || tree.isError;
   const canCompile =
-    request.trim().length > 0 && !busy && (!direct || (trusted && (mode === "verify" || chosen !== null)));
+    request.trim().length > 0 && !busy && !(direct && refused) && (!direct || (trusted && (mode === "verify" || chosen !== null)));
   const canStart =
     compiled !== null &&
     compiled.ready &&
     !stale &&
     chosen !== null &&
+    !refused &&
     trusted &&
     !compile.isPending &&
     !start.isPending;
@@ -162,6 +206,13 @@ export function Composer({
   const main = (
     <div className={`sheet flex flex-col ${compiled ? "" : "min-h-full"}`}>
       <h1 className="sr-only">New task</h1>
+      {basis && (
+        <BuildsOn
+          basis={basis}
+          forks={agent?.provider === basis.agent.provider && (maker?.can_fork ?? false)}
+          onChange={(next) => keep({ basis: next })}
+        />
+      )}
       <textarea
         ref={editor}
         readOnly={start.isPending}
@@ -193,7 +244,7 @@ export function Composer({
           route={read}
           disabled={busy}
           onPick={(next) => {
-            keep({ text: request, mode: next });
+            keep({ mode: next });
             editor.current?.focus();
           }}
         />
@@ -222,6 +273,7 @@ export function Composer({
             }
           />
         )}
+        <CodeMenu project={project} picked={code} disabled={busy} onPick={(ref) => keep({ code: ref })} />
         <div className="ml-auto flex items-center gap-2">
           <Button
             variant={ready ? "secondary" : "primary"}
@@ -248,7 +300,14 @@ export function Composer({
         </div>
       </div>
       <div className="mt-4 flex flex-col gap-4 empty:hidden">
-        <ErrorNote error={compile.error ?? (direct ? start.error : null)} />
+        <ErrorNote error={compile.error ?? (direct ? start.error : null) ?? tree.error} />
+        {mode && tree.data && !tree.isError && <Code tree={tree.data} />}
+        {maker?.installed && maker.reach.protection === "none" && (
+          <Callout tone="refuted" title="The agent is not kept away from your secrets">
+            {maker.reach.says}
+          </Callout>
+        )}
+        {direct && proposed.data?.problem && <ErrorNote error={proposed.data.problem} />}
         {direct && <TrustReview root={project.root} />}
         {direct && mode !== "verify" && unavailable && (
           <p className="selectable text-[13px] text-running">
@@ -262,15 +321,9 @@ export function Composer({
           <span role="status" className="sr-only">
             {compiled.ready ? "Plan ready for review" : "The plan needs input"}
           </span>
-          {compiled.uncommitted > 0 && !stale && (
-            <p className="mb-5 max-w-[70ch] text-[13px] leading-relaxed text-muted">
-              {compiled.uncommitted === 1 ? "1 uncommitted file stays" : `${compiled.uncommitted} uncommitted files stay`}{" "}
-              out of this run. The agent works on a copy of your last commit, so commit first if it should see them.
-            </p>
-          )}
           {stale && (
             <p role="status" className="rise mb-5 text-[13px] font-medium text-running">
-              The request changed since this plan was made. Recompile with ⌘↵.
+              The request or the code it is for changed since this plan was made. Recompile with ⌘↵.
             </p>
           )}
           <div className={`transition-opacity duration-150 ${stale ? "opacity-55" : ""}`}>
@@ -336,26 +389,12 @@ export function Composer({
             )}
           </div>
         )}
-        {mode !== "verify" && (
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[12px] text-faint">Run budget</span>
-            <select
-              className="field h-9 !text-[13px]"
-              value={budget ?? ""}
-              onChange={(e) => setBudget(e.target.value ? Number(e.target.value) : null)}
-            >
-              <option value="">{usual ? `${formatTokens(usual)} tokens, usual for ${modeInfo(mode!).label}` : "Usual for the mode"}</option>
-              {BUDGETS.map((b) => (
-                <option key={b} value={b}>
-                  {formatTokens(b)} tokens
-                </option>
-              ))}
-            </select>
-            <span className="text-[12px] leading-relaxed text-faint">
-              JAMNIK stops the run here. Your plan's limits are separate.
-              {agent?.provider === "codex" && " Codex reports tokens after each turn, so one turn can go past it."}
-            </span>
-          </label>
+        {mode !== "verify" && <RunLimits budget={proposed.data} value={limits} onChange={setLimits} />}
+        {maker?.installed && (
+          <section className="flex flex-col gap-1.5">
+            <h3 className="text-[13px] font-semibold">What the agent can read</h3>
+            <p className="selectable text-[12.5px] leading-relaxed text-muted">{maker.reach.says}</p>
+          </section>
         )}
         {!direct && (
           <>
@@ -413,15 +452,56 @@ export function Composer({
   );
 }
 
-const BUDGETS = [250_000, 500_000, 1_000_000, 2_000_000, 4_000_000, 8_000_000];
-
 const DIRECT = {
   answer:
-    "One agent turn in your project as it is now, uncommitted work included. It can read but not edit: no copy, no branch, nothing to take.",
+    "One agent turn. It can read but not edit: no branch, no checks, nothing to take. What it may read and spend is in the run settings.",
   verify: "Runs your project's own test, lint, and type checks on the files as they are. No model, no tokens.",
 };
 
 const EXAMPLE = "Reject discounts over 100% in cart.py with a clear error. Keep the public API unchanged.";
+
+/** Which code the run works on, and what of it stays out. */
+function Code({ tree }: { tree: Tree }) {
+  return (
+    <p className="selectable text-[13px] leading-relaxed text-muted">
+      {codeText(tree)}
+      {tree.left_out.length > 0 && (
+        <span className="font-medium text-ink"> Not in it, by name or size: {named(tree.left_out)}.</span>
+      )}
+    </p>
+  );
+}
+
+function BuildsOn({
+  basis,
+  forks,
+  onChange,
+}: {
+  basis: Basis;
+  /** Whether the agent picked can go on from that conversation. */
+  forks: boolean;
+  onChange: (basis: Basis | undefined) => void;
+}) {
+  return (
+    <div className="rise mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">
+      <span className="font-medium">Builds on the answer of run #{basis.run}</span>
+      {forks ? (
+        <Segmented
+          label="What the change starts with"
+          value={basis.carry ? "carry" : "text"}
+          options={[
+            { value: "carry", label: "Its conversation", title: "The agent keeps what it read, unless that is very long" },
+            { value: "text", label: "Only its answer", title: "A new conversation that starts with the answer's text" },
+          ]}
+          onChange={(v) => onChange({ ...basis, carry: v === "carry" })}
+        />
+      ) : (
+        <span className="text-muted">This agent starts from the answer's text.</span>
+      )}
+      <Quiet onClick={() => onChange(undefined)}>Remove</Quiet>
+    </div>
+  );
+}
 
 function SaveChoice({ project, onSave }: { project: string; onSave: (forProject: boolean) => void }) {
   return (
@@ -447,7 +527,7 @@ function startHint(
   if (agent === null)
     return checking ? "Reading your model settings…" : "Install Claude Code or Codex and sign in to run tasks.";
   if (compiled === null) return "Compile a task to enable the run. Runs use your agent account and quota.";
-  if (stale) return "The request changed. Recompile before starting.";
+  if (stale) return "The request or its code changed. Recompile before starting.";
   if (!compiled.ready) return "Answer the open questions and resolve errors first.";
   if (!trusted) return "Review and trust the listed commands before starting.";
   return "The agent edits a separate copy. Review the result before applying it to your checkout.";
