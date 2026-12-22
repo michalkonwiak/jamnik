@@ -17,6 +17,12 @@ shutil.copytree("tests/fixtures/shop", repo)
 for args in (["init", "-q", "-b", "main"], ["add", "."], ["commit", "-qm", "Initial cart"]):
     subprocess.run(["git", *args], cwd=repo, check=True)
 
+# A remote on disk, so the push in the test publishes nothing.
+remote = root / "remote.git"
+subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+for args in (["remote", "add", "origin", str(remote)], ["push", "-q", "-u", "origin", "main"]):
+    subprocess.run(["git", *args], cwd=repo, check=True)
+
 agent = root / "codex"
 flags = " ".join(f for group in flags_used("codex").values() for f in group)
 effort = [{"reasoningEffort": e, "description": d} for e, d in (("low", "Quick"), ("high", "Slow"))]

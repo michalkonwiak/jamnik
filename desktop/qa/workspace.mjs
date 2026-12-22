@@ -298,6 +298,35 @@ try {
   await button("Apply to checkout").click();
   await page.getByText("Applied 1 file", { exact: true }).waitFor();
   await shot("taken");
+  await button("Review and commit").click();
+  await page.getByRole("heading", { name: "Changes", level: 1 }).waitFor();
+  await page.getByRole("button", { name: /^Branch: main/ }).click();
+  await page.getByLabel("Find or create a branch").fill("discount-limit");
+  await shot("branches");
+  await button("Create").click();
+  await page.getByRole("button", { name: /^Branch: discount-limit/ }).waitFor();
+  await page.getByRole("button", { name: "src/shop/cart.py", exact: true }).click();
+  await page.getByRole("region", { name: "Changes to src/shop/cart.py" }).waitFor();
+  await shot("changes");
+  await button("Stage src/shop/cart.py").click();
+  await button("Suggest a message").click();
+  await page.getByText("From run #2.").waitFor();
+  await shot("commit");
+  await button("Commit 1 file").click();
+  await page.getByText(/^Committed /).waitFor();
+  await button("Push 1 commit").click();
+  await page.getByText("a new branch", { exact: false }).waitFor();
+  await shot("push");
+  await page.locator(".confirmation").getByRole("button", { name: "Push 1 commit" }).click();
+  await page.getByText("up to date with origin/discount-limit").waitFor();
+  await radio("History").click();
+  await page.locator("main").getByRole("button", { name: /Reject discounts/ }).first().click();
+  await page.getByRole("region", { name: "Changes to src/shop/cart.py" }).waitFor();
+  await shot("history");
+  await page.setViewportSize({ width: 540, height: 420 });
+  await page.locator(".dock").first().waitFor({ state: "detached" });
+  await shot("history-compact");
+  await page.setViewportSize({ width: 1280, height: 820 });
   await page.keyboard.press("Meta+3");
   await page.getByRole("heading", { name: "Usage", level: 1 }).waitFor();
   await page.getByText("1 of 2 runs taken").waitFor();
@@ -368,6 +397,9 @@ try {
   await page.getByText(/Could not save preferences/).waitFor();
   await shot("storage-unavailable");
   assert.deepEqual(errors, []);
+} catch (e) {
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, "failure.png") });
+  throw e;
 } finally {
   core.stdin.end();
   await browser.close();

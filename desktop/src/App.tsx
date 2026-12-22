@@ -13,6 +13,7 @@ import { Panel, useWide } from "./app/layout";
 
 import { RunPanel } from "./app/RunPanel";
 import { Sidebar } from "./app/Sidebar";
+import { ChangesView } from "./app/ChangesView";
 import { UsageView } from "./app/UsageView";
 import { useTheme } from "./app/theme";
 import { Welcome } from "./app/Welcome";
@@ -24,9 +25,9 @@ import { Button, ErrorNote, Kbd } from "./ui/kit";
 const Palette = lazy(() => import("./app/Palette"));
 const LAST_PROJECT = "jamnik.project";
 
-export type View = { kind: "new" } | { kind: "run"; id: number } | { kind: "usage" };
+export type View = { kind: "new" } | { kind: "run"; id: number } | { kind: "changes" } | { kind: "usage" };
 
-const TITLES = { new: "New task", usage: "Usage" };
+const TITLES = { new: "New task", changes: "Changes", usage: "Usage" };
 
 export function App() {
   const client = useQueryClient();
@@ -39,6 +40,7 @@ export function App() {
   const preferences = usePreferences();
   const [dialog, setDialog] = useState<"settings" | "commands" | "guide" | null>(null);
   const [drafts] = useState(() => new Map<string, string>());
+  const [messages] = useState(() => new Map<string, string>());
   const wide = useWide();
   const docked = useWide(850);
   const [navigation, setNavigation] = useState<boolean | null>(null);
@@ -129,9 +131,9 @@ export function App() {
       } else if (key === "o") {
         e.preventDefault();
         openRepository();
-      } else if (key === "3" && project) {
+      } else if ((key === "1" || key === "3") && project) {
         e.preventDefault();
-        setView({ kind: "usage" });
+        setView({ kind: key === "1" ? "changes" : "usage" });
       } else if (key === "\\" && project) {
         e.preventDefault();
         setInspector(!inspectorOpen);
@@ -149,6 +151,7 @@ export function App() {
     inspectorOpen,
     onOpenInspector: () => setInspector(true),
     onCloseInspector: () => setInspector(false),
+    onChanges: () => setView({ kind: "changes" }),
     onStarted: (id: number) => {
       if (!wide) setInspector(false);
       setView({ kind: "run", id });
@@ -273,6 +276,13 @@ export function App() {
               project={project}
               {...workspace}
             />
+          ) : view.kind === "changes" ? (
+            <ChangesView
+              key={project.root}
+              project={project}
+              drafts={messages}
+              onOpenRun={(id) => setView({ kind: "run", id })}
+            />
           ) : view.kind === "usage" ? (
             <UsageView
               project={project}
@@ -316,6 +326,7 @@ export function App() {
                 guide: () => setDialog("guide"),
                 settings: () => setDialog("settings"),
                 newTask: () => setView({ kind: "new" }),
+                changes: () => setView({ kind: "changes" }),
                 usage: () => setView({ kind: "usage" }),
                 openRepository: () => add.mutate(),
                 toggleInspector: () => setInspector(!inspectorOpen),

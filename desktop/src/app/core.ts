@@ -21,6 +21,7 @@ export const keys = {
   settings: ["settings"] as const,
   usage: ["usage"] as const,
   limits: ["limits"] as const,
+  git: (repo: string) => ["git", repo] as const,
   trust: (repo: string) => ["trust", repo] as const,
 };
 
@@ -99,5 +100,15 @@ export function useDoctor(repo: string | null) {
     queryFn: () => call("doctor", { repo: repo! }),
     enabled: repo !== null,
     staleTime: 60_000,
+  });
+}
+
+/** The checkout's state. The editor, the terminal, and agents change it too, so it is read again
+ * every few seconds while it is on screen. */
+export function useGitStatus(repo: string) {
+  return useQuery({
+    queryKey: [...keys.git(repo), "status"],
+    queryFn: () => call("git.status", { repo }),
+    refetchInterval: 4000,
   });
 }

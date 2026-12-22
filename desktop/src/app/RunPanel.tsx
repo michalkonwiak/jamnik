@@ -31,6 +31,7 @@ interface Props {
   inspectorOpen: boolean;
   onCloseInspector: () => void;
   onStarted: (runId: number) => void;
+  onChanges: () => void;
 }
 
 export function RunPanel(props: Props) {
@@ -53,7 +54,7 @@ export function RunPanel(props: Props) {
 
 type Tab = "evidence" | "changes" | "agent";
 
-function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted }: Props & { run: RunView }) {
+function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, onChanges }: Props & { run: RunView }) {
   const client = useQueryClient();
   const [selectedTab, setTab] = useState<Tab>("evidence");
   const tab = selectedTab === "changes" && run.closed ? "evidence" : selectedTab;
@@ -216,9 +217,12 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted }:
         </Callout>
       )}
       {taken && (
-        <Callout tone="confirmed" title={`Applied ${taken.length} file${taken.length === 1 ? "" : "s"}`}>
-          The change is in your checkout, uncommitted. Review it with <Mono>git diff</Mono> and commit when
-          you are happy.
+        <Callout
+          tone="confirmed"
+          title={`Applied ${taken.length} file${taken.length === 1 ? "" : "s"}`}
+          actions={<Button onClick={onChanges}>Review and commit</Button>}
+        >
+          The change is in your checkout, uncommitted.
         </Callout>
       )}
       {run.closed === "dropped" && !taken && (

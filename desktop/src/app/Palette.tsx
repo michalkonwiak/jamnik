@@ -1,6 +1,7 @@
 import {
   BookOpen,
   ChartColumn,
+  FileDiff,
   Settings2,
   Search,
   SquarePen,
@@ -22,6 +23,7 @@ export interface PaletteActions {
   guide: () => void;
   settings: () => void;
   newTask: () => void;
+  changes: () => void;
   usage: () => void;
   openRepository: () => void;
   toggleInspector: () => void;
@@ -85,6 +87,11 @@ export default function Palette({
             <Item onSelect={run(actions.openRepository)} shortcut="⌘O">
               <FolderOpen size={16} /> Open a repository…
             </Item>
+            {project && (
+              <Item onSelect={run(actions.changes)} shortcut="⌘1">
+                <FileDiff size={16} /> Changes
+              </Item>
+            )}
             {project && (
               <Item onSelect={run(actions.usage)} shortcut="⌘3">
                 <ChartColumn size={16} /> Usage
