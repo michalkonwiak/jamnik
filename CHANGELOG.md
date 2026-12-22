@@ -58,6 +58,7 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
+- Prompts point at the functions that match a request, with line ranges, instead of the first symbols of each file (ADR 0033). On 20 real pull requests the list names 81% of the files the fix changed, up from 48%, in about half the tokens. Measured without a model.
 - Codex runs without subagents, as Claude Code already did. `--user-tools` brings them back.
 - A change run in which the agent changes nothing ends as `no_change`, without checks, and leaves no worktree. It was `inconclusive`. Its exit code stays 1.
 - Take changes appears, and works, only when a run has a change.

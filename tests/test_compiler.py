@@ -181,7 +181,9 @@ def test_offline_compile_uses_no_model_and_finds_context(shop: Path) -> None:
     spec = compiled.spec
     assert compiled.usage is None
     assert spec.kind is Kind.BUGFIX
-    assert {f.path for f in spec.files[:2]} == {"src/shop/cart.py", "tests/test_cart.py"}
+    assert spec.files[0].path == "src/shop/cart.py"
+    assert "apply_discount" in " ".join(spec.files[0].outline)
+    assert "tests/test_cart.py" in {f.path for f in spec.files}
     assert spec.requirements[0].text == spec.raw
 
 

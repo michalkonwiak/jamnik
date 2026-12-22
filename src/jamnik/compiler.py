@@ -17,7 +17,7 @@ from typing import Any, Literal, cast
 
 from pydantic import ValidationError
 
-from jamnik import intent, memory, policy
+from jamnik import intent, locate, memory, policy
 from jamnik.backends import Backend, BackendError, Usage
 from jamnik.ir import (
     AddTest,
@@ -40,7 +40,7 @@ from jamnik.ir import (
     Stated,
     TaskSpec,
 )
-from jamnik.repo import IDENTIFIER, Repo, is_test, query_terms, terms
+from jamnik.repo import IDENTIFIER, Repo, is_test
 
 MAP_CHARS = 16_000
 PATHS_CHARS = 4_000
@@ -50,6 +50,7 @@ DOC_INDEX_LINES = 60
 OUTLINE_LINES = 12
 OFFLINE_DOC_SECTIONS = 3
 OFFLINE_TESTED_FILES = 3
+ASK_WORDS = 2
 STARTING_POINTS = 5
 
 
@@ -451,22 +452,16 @@ def ground(
 
 def _offline(raw: str, repo: Repo, facts: list[Fact], chosen: intent.Route) -> TaskSpec:
     kind = policy.classify(raw, chosen.mode)
-    query = set(query_terms(raw))
     files: list[FileRef] = []
     if chosen.mode in intent.READ_ONLY:
         return _question(raw, kind, chosen, repo, facts)
     idents = sorted(set(IDENTIFIER.findall(raw)))
-    for path, _ in repo.search(raw, k=6):
-        text = repo.text(path) or ""
-        named = [i for i in idents if re.search(rf"\b{re.escape(i)}\b", text)]
-        matched = sorted(query & set(terms(path) + terms(" ".join(repo.outline(path)))))
-        files.append(
-            FileRef(
-                path=path,
-                why=f"matches {', '.join((named + matched)[:5])}",
-                outline=repo.outline(path)[:OUTLINE_LINES],
-            )
-        )
+    for place in locate.find(repo, raw):
+        named = [
+            i for i in idents if re.search(rf"\b{re.escape(i)}\b", repo.text(place.path) or "")
+        ]
+        why = f"matches {', '.join(dict.fromkeys([*named, *place.words][:5]))}"
+        files.append(FileRef(path=place.path, why=why, outline=place.symbols))
     listed = {f.path for f in files}
     for src in [f.path for f in files if not is_test(f.path)][:OFFLINE_TESTED_FILES]:
         for test in repo.tests_for(src)[:1]:
@@ -493,16 +488,18 @@ def _question(
     raw: str, kind: Kind, chosen: intent.Route, repo: Repo, facts: list[Fact]
 ) -> TaskSpec:
     """A read-only request: the words themselves, what the user confirmed about the project, and
-    for work that surveys code, where to start. An agent finds its own way with a search, and a
-    guess it must read first costs more than it saves."""
+    where to start, as line ranges rather than files, so that a wrong guess costs little."""
     remembered = [f for f in facts if f.id.startswith("M")]
     files: list[FileRef] = []
     rules: list[Fact] = []
+    places = locate.find(repo, raw, STARTING_POINTS)
+    # One common word in a question finds something in any repository; that is no lead.
+    if chosen.mode is not Mode.ASK or (places and len(places[0].words) >= ASK_WORDS):
+        files = [
+            FileRef(path=p.path, why=f"matches {', '.join(p.words[:5])}", outline=p.symbols)
+            for p in places
+        ]
     if chosen.mode is not Mode.ASK:
-        query = set(query_terms(raw))
-        for path, _ in repo.search(raw, k=STARTING_POINTS):
-            matched = sorted(query & set(terms(path) + terms(" ".join(repo.outline(path)))))
-            files.append(FileRef(path=path, why=f"matches {', '.join(matched[:5]) or 'by name'}"))
         rules = _rules(raw, repo)
     reqs = [Requirement(id="R1", text=raw, origin=Stated(quote=raw))]
     return _assemble(

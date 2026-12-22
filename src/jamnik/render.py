@@ -107,8 +107,18 @@ def _question(spec: TaskSpec, max_files: int) -> list[Section]:
         Section("request", "Request", [spec.raw]),
         Section("task", "Task", [f"- {line}" for line in policy.contract(spec.mode)]),
     ]
-    if starts := [f"- {f.path} ({f.why})" for f in spec.files[:max_files]]:
-        out.append(Section("start", "Possible starting points (found by word match)", starts))
+    starts = [
+        f"- {f.path}" + (f": {', '.join(f.outline)}" if f.outline else "")
+        for f in spec.files[:max_files]
+    ]
+    if starts:
+        out.append(
+            Section(
+                "start",
+                "Possible starting points by word match, with line ranges; read more only as needed",
+                starts,
+            )
+        )
     if facts := _facts(spec):
         out.append(Section("repo_facts", "Project rules that may apply", facts))
     return out
