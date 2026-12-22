@@ -6,7 +6,7 @@ import type { Choice, Mode, RunView } from "../core/protocol";
 import { actions, statusLabel, statusTone } from "../core/runs";
 import { CopyButton } from "../ui/CopyButton";
 import { Button, Callout, ErrorNote, Status } from "../ui/kit";
-import { Markdown } from "../ui/Markdown";
+import { Said } from "./OpenFile";
 import { Workspace } from "./layout";
 import type { RunProps } from "./RunPanel";
 import { Activity, Busy, FailureNote, OverBudget, RunDetails, SoFar, useRunActions } from "./run-parts";
@@ -83,7 +83,7 @@ export function AnswerPanel({
               </h2>
             )}
           </header>
-          {x.answer && <Markdown text={x.answer} />}
+          {x.answer && <Said project={project} run={run} text={x.answer} />}
           {i === count - 1 && working && (
             <>
               <Busy run={run} />

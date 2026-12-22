@@ -158,6 +158,9 @@ class RunState(Model):
         default=None, description="Which of the run's limits stopped it"
     )
     status: Status = Status.RUNNING
+    since: float | None = Field(
+        default=None, description="When the work under way began; the last such time once it ended"
+    )
     session: str | None = None
     # The CLI's last report that covered the whole session, to tell a resumed turn's share.
     session_usage: Usage | None = None
@@ -545,6 +548,8 @@ def drive(
     """Advance the run one phase at a time until it reaches a final status."""
     tracer = Tracer(state.id)
     with claimed(state.id):
+        state = state.model_copy(update={"since": time.time()})
+        save(state)
         while state.status is Status.RUNNING:
             with tracer.span(f"jamnik.{state.phase}", run=state.id, round=state.rounds) as attrs:
                 state = _step(state, spec, agent, reviewer)

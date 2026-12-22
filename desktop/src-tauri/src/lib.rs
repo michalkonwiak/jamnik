@@ -49,10 +49,14 @@ const METHODS: &[&str] = &[
     "usage.calls",
     "usage.limits",
     "usage.export",
+    "editor.list",
+    "editor.open",
     "git.status",
     "git.diff",
     "git.stage",
     "git.unstage",
+    "git.discard",
+    "git.put_back",
     "git.stage_hunks",
     "git.propose",
     "git.commit",
@@ -424,6 +428,7 @@ pub fn run() {
     let core = Arc::new(Core::default());
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(core.clone())
         .setup(move |app| {
             tauri::async_runtime::spawn(supervise(app.handle().clone(), core));

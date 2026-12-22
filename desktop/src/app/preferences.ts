@@ -9,6 +9,8 @@ export const defaults = {
   reducedMotion: false,
   wrap: true,
   attention: true,
+  /** Which editor opens files; null: the first one Core finds. */
+  editor: null as string | null,
 };
 export type Preferences = typeof defaults;
 const key = "jamnik.preferences.v1";
@@ -28,6 +30,7 @@ export function parsePreferences(raw: string | null): Preferences {
       reducedMotion: value.reducedMotion === true,
       wrap: value.wrap !== false,
       attention: value.attention !== false,
+      editor: typeof value.editor === "string" ? value.editor : null,
     };
   } catch {
     return defaults;

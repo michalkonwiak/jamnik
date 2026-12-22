@@ -16,6 +16,10 @@ A run ends with a change in the user's checkout, uncommitted. To finish the task
 6. **Commit messages are proposed without a model.** The proposal is the request behind the taken run whose files are staged, or a line naming the staged files, in the style of the recent history.
 7. **git signs the user in.** JAMNIK calls `git fetch` and `git push` with the user's own git configuration, reads no credential, and turns off terminal prompts so a missing sign-in fails instead of hanging.
 
+## Amendment, 2026-12-22: discard, with a way back
+
+Discarding a file's changes is a daily step, and without it the user had to leave the app. It is in now, on two conditions. Only unstaged changes are discarded, so what is staged stays. And nothing is lost: before a file changes, its content goes into a commit under `refs/jamnik/discarded/<time>`, with the index it was made against as the parent. `git.put_back` writes it back and deletes the ref. It refuses when the file has changes of its own or its staged version is a different one. Secret-looking files, conflicts, and nested repositories are refused. The refs stay until they are put back; the app lists the latest 20. An ordinary push does not send them, `git push --mirror` does.
+
 ## Consequences
 
 - The path from a request to a pushed branch stays in one window.

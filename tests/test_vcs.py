@@ -331,3 +331,61 @@ def test_a_repository_without_commits_or_git(client: Client, tmp_path: Path) -> 
     assert (status["head"], status["files"][0]["staged"]) == (None, "added")
     assert do("log") == []
     assert do("unstage", paths=["a.txt"])["files"][0]["untracked"]
+
+
+def test_discarding_leaves_what_is_staged_and_can_be_put_back(do: Git, mine: Path) -> None:
+    notes, new = mine / "notes.txt", mine / "sketch.txt"
+    edit(notes, 2)
+    do("stage", paths=["notes.txt"])
+    staged = notes.read_bytes()
+    edit(notes, 20)
+    both = notes.read_bytes()
+    new.write_bytes(b"mine\r\n\x00")
+    (mine / "tests/test_cart.py").unlink()
+
+    status = do("discard", paths=["notes.txt", "sketch.txt", "tests/test_cart.py"])
+    assert notes.read_bytes() == staged
+    assert not new.exists()
+    assert (mine / "tests/test_cart.py").exists()
+    assert [(f["path"], f["unstaged"]) for f in status["files"]] == [("notes.txt", None)]
+    kept = status["discarded"][0]
+    assert kept["paths"] == ["notes.txt", "sketch.txt", "tests/test_cart.py"]
+
+    assert do("put_back", id=kept["id"])["discarded"] == []
+    assert notes.read_bytes() == both
+    assert new.read_bytes() == b"mine\r\n\x00"
+    assert not (mine / "tests/test_cart.py").exists()
+    assert do.file("notes.txt")["staged"] == "modified"
+
+
+def test_putting_back_never_overwrites_newer_work(do: Git, mine: Path) -> None:
+    notes, new = mine / "notes.txt", mine / "sketch.txt"
+    edit(notes, 2)
+    new.write_text("first\n")
+    first = do("discard", paths=["notes.txt", "sketch.txt"])["discarded"][0]["id"]
+
+    new.write_text("second\n")
+    assert "sketch.txt has changes of its own" in do.refused("put_back", id=first)
+    new.unlink()
+    edit(notes, 5)
+    assert "notes.txt has changes of its own" in do.refused("put_back", id=first)
+    git(mine, "commit", "-qam", "Newer")
+    assert "changed in git since" in do.refused("put_back", id=first)
+    assert notes.read_text().splitlines()[4] == "line 5 changed"
+    assert "line 2 changed" in git(mine, "show", f"refs/jamnik/discarded/{first}")
+
+
+def test_what_cannot_be_discarded_is_refused(do: Git, mine: Path) -> None:
+    (mine / ".env").write_text("TOKEN=x\n")
+    assert "secrets" in do.refused("discard", paths=[".env"])
+    edit(mine / "notes.txt", 2)
+    do("stage", paths=["notes.txt"])
+    assert "no unstaged changes" in do.refused("discard", paths=["notes.txt"])
+    inner = mine / "inner"
+    inner.mkdir()
+    git(inner, "init", "-q")
+    (inner / "work.txt").write_text("x\n")
+    listed = [f["path"] for f in do("status")["files"] if f["path"].startswith("inner")]
+    assert "repository of its own" in do.refused("discard", paths=listed)
+    assert (inner / "work.txt").exists()
+    assert (mine / ".env").exists()

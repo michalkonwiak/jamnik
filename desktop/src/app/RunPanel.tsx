@@ -8,13 +8,13 @@ import type { Finding, Mode, Project, RunView } from "../core/protocol";
 import { actions, formatSeconds, statusLabel, statusTone, timeline } from "../core/runs";
 import { useWidth } from "../ui/Dog";
 import { Button, Callout, Dog, Empty, ErrorNote, Fold, Glyph, Inching, Inline, Mono, Segmented, Status } from "../ui/kit";
-import { Markdown } from "../ui/Markdown";
 import { Modal } from "../ui/Modal";
 import { OutputText } from "../ui/Output";
 import { AnswerPanel } from "./AnswerPanel";
 import type { Basis } from "./Composer";
 import { keys, useRuns } from "./core";
 import { DiffView } from "./DiffView";
+import { Said, useOpenFile } from "./OpenFile";
 import { ReportView } from "./ReportView";
 import { Activity, AT_WORK, Busy, FailureNote, OverBudget, RunDetails, SoFar, useRunActions, Working } from "./run-parts";
 import { Workspace } from "./layout";
@@ -64,6 +64,7 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, o
   const tab = selectedTab === "changes" && (run.closed || checksOnly) ? "evidence" : selectedTab;
   const { act, taken } = useRunActions(project, run, onStarted);
   const [confirm, setConfirm] = useState<"drop" | "take" | null>(null);
+  const [openFile, openFailed] = useOpenFile(project, run.id);
   const can = actions(run);
   const ran = runModel(run);
   const params = { repo: project.root, run_id: run.id };
@@ -133,7 +134,7 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, o
 
       {run.message && !working && (
         <section aria-label="What the agent says">
-          <Markdown text={run.message} />
+          <Said project={project} run={run} text={run.message} />
         </section>
       )}
 
@@ -214,7 +215,10 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, o
                 <Button onClick={() => void diff.refetch()}>Retry loading changes</Button>
               </div>
             ) : (
-              <DiffView text={diff.data.text} truncated={diff.data.truncated} />
+              <>
+                {openFailed}
+                <DiffView text={diff.data.text} truncated={diff.data.truncated} open={openFile} />
+              </>
             ))}
         </div>
       </div>
@@ -338,7 +342,7 @@ function Trace({ run }: { run: RunView }) {
           className="relative z-10 translate-y-px"
         />
       )}
-      {work && width > 0 && <Working key={active} says={work.says} doing={run.live?.doing ?? null} reach={reach} width={width} />}
+      {work && width > 0 && <Working key={active} says={work.says} doing={run.live?.doing ?? null} reach={reach} width={width} since={run.since} />}
       <ol ref={track} aria-label="Run phases" className="grid grid-cols-5 border-t border-line-strong">
         {steps.map((s) => (
           <li

@@ -18,6 +18,8 @@ function run(over: Partial<RunView>): RunView {
     reply: null,
     steps: [],
     live: null,
+    since: null,
+    named: [],
     spend: null,
     worktree: "/w",
     branch: "jamnik/run-1",

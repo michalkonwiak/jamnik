@@ -4,8 +4,9 @@ Every function does one thing the user asked for on a screen that showed the sta
 Calls that commit or push name that state (`staged`, `head`), and are refused when it moved, so
 nothing is committed or published that the user did not see.
 
-What is left out on purpose: discarding work, force pushes, history rewriting, and merges with
-conflicts to resolve. Git tools do those, and each can lose work.
+What is left out on purpose: force pushes, history rewriting, and merges with conflicts to
+resolve. Git tools do those, and each can lose work. Discarding keeps what it takes away in a ref
+of its own, so it can be put back.
 
 JAMNIK's git calls skip the repository's hooks. A commit or push runs them only when the caller
 asks, the repository is trusted, and no hook file has uncommitted changes.
@@ -16,7 +17,10 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import shutil
 import subprocess
+import tempfile
+import time
 from pathlib import Path
 from typing import Literal
 
@@ -37,6 +41,8 @@ COMMIT_HOOKS = ("pre-commit", "prepare-commit-msg", "commit-msg", "post-commit")
 PUSH_HOOKS = ("pre-push",)
 RUN_BRANCH = re.compile(r"^jamnik/run-(\d+)$")
 MARKER = re.compile(rb"^(<{7}|>{7})( |\r?$)", re.MULTILINE)
+DISCARDED = "refs/jamnik/discarded"
+DISCARDED_SHOWN = 20
 PLAIN = ("--no-color", "--src-prefix=a/", "--dst-prefix=b/")
 
 FileState = Literal["added", "modified", "deleted", "renamed", "typechange"]
@@ -72,6 +78,14 @@ class PushTarget(Model):
     commits: int = Field(description="Commits the push would add, as of the last fetch")
 
 
+class Discarded(Model):
+    """Unstaged changes the user threw away, kept until they are put back or the ref is deleted."""
+
+    id: str
+    at: float
+    paths: list[str]
+
+
 class GitStatus(Model):
     branch: str | None = Field(description="null: detached HEAD")
     head: str | None = Field(description="null: no commit yet")
@@ -87,6 +101,9 @@ class GitStatus(Model):
     commit_hooks: list[str]
     push_hooks: list[str]
     has_identity: bool = Field(description="git knows who the author is")
+    discarded: list[Discarded] = Field(
+        description="Changes discarded in JAMNIK that can be put back, latest first"
+    )
 
 
 class FileDiff(Model):
@@ -158,6 +175,7 @@ def _run(
     hooks: bool = False,
     timeout: int = TIMEOUT_S,
     network: bool = False,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     argv = git_argv(*args)
     if hooks:
@@ -167,7 +185,7 @@ def _run(
         return subprocess.run(
             argv,
             cwd=root,
-            env=_env(network),
+            env=_env(network) | (env or {}),
             input=stdin if stdin is not None else b"",
             capture_output=True,
             timeout=timeout,
@@ -187,8 +205,10 @@ def _said(out: subprocess.CompletedProcess[bytes]) -> str:
     return redact(re.sub(r"(?m)^(hint|warning): .*\n?", "", text).strip()[-2000:])
 
 
-def _git(root: Path, *args: str, stdin: bytes | None = None) -> bytes:
-    out = _run(root, *args, stdin=stdin)
+def _git(
+    root: Path, *args: str, stdin: bytes | None = None, env: dict[str, str] | None = None
+) -> bytes:
+    out = _run(root, *args, stdin=stdin, env=env)
     if out.returncode:
         raise GitRefused(_said(out) or f"git {args[0]} failed")
     return out.stdout
@@ -339,6 +359,7 @@ def status(root: Path) -> GitStatus:
         commit_hooks=_active(folder, COMMIT_HOOKS),
         push_hooks=_active(folder, PUSH_HOOKS),
         has_identity=_ask(root, "var", "GIT_AUTHOR_IDENT") is not None,
+        discarded=_discarded(root),
     )
 
 
@@ -405,6 +426,110 @@ def unstage(root: Path, paths: list[str]) -> None:
         _git(root, "reset", "-q", "--", *names)
     else:
         _git(root, "rm", "-q", "--cached", "--", *names)
+
+
+def discard(root: Path, paths: list[str]) -> None:
+    """Make files what the index says they are, and keep what they were (`put_back`). Staged
+    changes stay staged. A file that is not in git is removed."""
+    files = _find(root, paths)
+    for f in files:
+        if f.secret:
+            raise GitRefused(f"{f.path} looks like a file with secrets; use git to discard it")
+        if f.conflict:
+            raise GitRefused(f"{f.path} has a conflict to resolve first")
+        if f.unstaged is None:
+            raise GitRefused(f"{f.path} has no unstaged changes")
+        if (root / f.path).is_dir() and not (root / f.path).is_symlink():
+            raise GitRefused(f"{f.path} is a repository of its own; use git inside it")
+    names = [n for f in files for n in (f.path, f.old_path) if n]
+    with tempfile.TemporaryDirectory() as tmp:
+        index = Path(
+            _text(_git(root, "rev-parse", "--path-format=absolute", "--git-path", "index")).strip()
+        )
+        at = Path(tmp) / "index"
+        if index.exists():
+            shutil.copy2(index, at)
+        aside = {"GIT_INDEX_FILE": str(at)}
+        before = _keep(root, aside, "Before", None)
+        _git(root, "add", "-A", "-f", "--", *names, env=aside)
+        kept = _keep(root, aside, "Discarded in JAMNIK", before)
+        # An editor may have saved in between. What it wrote is not in the copy, so it stays.
+        if _run(root, "diff-files", "--quiet", "--", *names, env=aside).returncode:
+            raise GitRefused("a file changed while it was being discarded; nothing was discarded")
+        _git(root, "update-ref", f"{DISCARDED}/{time.time_ns()}", kept)
+    if tracked := [f.path for f in files if not f.untracked]:
+        _git(root, "restore", "--worktree", "--", *tracked)
+    for f in files:
+        if f.untracked:
+            (root / f.path).unlink(missing_ok=True)
+
+
+def _keep(root: Path, index: dict[str, str], message: str, parent: str | None) -> str:
+    who = {f"GIT_{x}_{y}": v for x in ("AUTHOR", "COMMITTER") for y, v in _JAMNIK.items()}
+    tree = _text(_git(root, "write-tree", env=index)).strip()
+    above = ["-p", parent] if parent else []
+    made = _git(root, "commit-tree", "--no-gpg-sign", tree, *above, "-m", message, env=who)
+    return _text(made).strip()
+
+
+_JAMNIK = {"NAME": "JAMNIK", "EMAIL": "jamnik@localhost"}
+
+
+def _paths_in(root: Path, ref: str) -> list[str]:
+    out = _git(root, "diff-tree", "-r", "-z", "--no-renames", "--name-only", f"{ref}^", ref)
+    return [p for p in _text(out).split("\0") if p]
+
+
+def _discarded(root: Path) -> list[Discarded]:
+    out = _git(
+        root,
+        *("for-each-ref", "--sort=-refname", f"--count={DISCARDED_SHOWN}"),
+        *("--format=%(refname) %(committerdate:unix)", DISCARDED),
+    )
+    found: list[Discarded] = []
+    for line in _text(out).splitlines():
+        ref, at = line.split(" ")
+        found.append(Discarded(id=ref.rsplit("/", 1)[1], at=float(at), paths=_paths_in(root, ref)))
+    return found
+
+
+def put_back(root: Path, which: str) -> None:
+    """Write discarded changes into their files again, unless a file has new changes."""
+    ref = f"{DISCARDED}/{which}"
+    if not which.isdecimal() or not _ask(root, "rev-parse", "--verify", "--quiet", ref):
+        raise GitRefused("these changes are not kept any more")
+    paths = _paths_in(root, ref)
+    busy = {f.path for f in status(root).files if f.unstaged or f.conflict} & set(paths)
+    ignored = {
+        p
+        for p in paths
+        if os.path.lexists(root / p) and not _ask(root, "ls-files", "--error-unmatch", "--", p)
+    }
+    if there := sorted(busy | ignored):
+        raise GitRefused(f"{there[0]} has changes of its own; commit or discard them first")
+    if since := [p for p in paths if _index_blob(root, p) != _blob(root, f"{ref}^", p)]:
+        raise GitRefused(
+            f"{since[0]} was changed in git since; `git show {ref}` has what was discarded"
+        )
+    gone = [p for p in paths if _blob(root, ref, p) is None]
+    if back := [p for p in paths if p not in gone]:
+        _git(root, "restore", f"--source={ref}", "--worktree", "--", *back)
+    for p in gone:
+        (root / p).unlink(missing_ok=True)
+    _git(root, "update-ref", "-d", ref)
+
+
+def _blob(root: Path, ref: str, path: str) -> str | None:
+    said = _ask(root, "ls-tree", "-z", ref, "--", path)
+    return said.split("\t")[0] if said else None
+
+
+def _index_blob(root: Path, path: str) -> str | None:
+    said = _ask(root, "ls-files", "-s", "-z", "--", path)
+    if not said:
+        return None
+    mode, blob, _ = said.split("\t")[0].split(" ")
+    return f"{mode} blob {blob}"
 
 
 def stage_hunks(root: Path, path: str, hunks: list[int], digest: str, staged: bool) -> None:

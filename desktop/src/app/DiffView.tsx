@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { type DiffFile, parseDiff } from "../core/diff";
 import { OutputRows } from "../ui/Output";
+import { type OpenAt, OpenButton } from "./OpenFile";
 import { Empty, Glyph } from "../ui/kit";
 
 const COLLAPSE_OVER = 400;
@@ -19,17 +20,20 @@ export function DiffView({
   text,
   truncated,
   empty = "No changes against the base commit.",
+  open,
 }: {
   text: string;
   truncated: boolean;
   empty?: string;
+  /** For a diff of files that are there to open. */
+  open?: OpenAt;
 }) {
   const files = useMemo(() => parseDiff(text), [text]);
   if (files.length === 0) return <Empty>{empty}</Empty>;
   return (
     <div className="flex flex-col gap-7">
       {files.map((f) => (
-        <FileDiff key={f.path} file={f} />
+        <FileDiff key={f.path} file={f} openFile={open} />
       ))}
       {truncated && (
         <p className="text-[12px] text-running">
@@ -40,15 +44,20 @@ export function DiffView({
   );
 }
 
-function FileDiff({ file }: { file: DiffFile }) {
+/** The first line a change touches, to land on in the editor. */
+export const firstChange = (file: DiffFile) =>
+  file.lines.find((l) => l.kind === "add")?.new ?? file.lines.find((l) => l.new !== null)?.new ?? 1;
+
+function FileDiff({ file, openFile }: { file: DiffFile; openFile?: OpenAt }) {
   const [open, setOpen] = useState(file.lines.length <= COLLAPSE_OVER);
   return (
     <section className="min-w-0">
+      <div className="flex items-center gap-1 pb-2">
       <button
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        className="flex w-full items-center gap-3 pb-2 text-left"
+        className="flex min-w-0 flex-1 items-center gap-3 text-left"
       >
         <Glyph
           name="right"
@@ -62,6 +71,10 @@ function FileDiff({ file }: { file: DiffFile }) {
           <span className="text-refuted">−{file.removed}</span>
         </span>
       </button>
+      {openFile && file.status !== "deleted" && (
+        <OpenButton path={file.path} line={firstChange(file)} open={openFile} />
+      )}
+      </div>
       {open && <DiffLines file={file} />}
     </section>
   );

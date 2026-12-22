@@ -2,6 +2,7 @@
 is a fake CLI that prints the same event stream Claude Code does."""
 
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -308,6 +309,19 @@ def test_a_front_end_learns_the_mode_and_starts_an_answer(
     assert done["spend"]["processed"] == 110
     assert client.call("runs.open") == []
     assert run_id == done["id"]
+
+
+def test_an_answer_says_which_of_the_files_it_names_are_there(
+    repo: Path, fake: Fake, client: Client
+) -> None:
+    said = f"See `src/shop/cart.py:3`, [the rules]({repo}/AGENTS.md), gone.py, and os.path."
+    fake.steps({"message": said})
+    compiled = client.call("compile", repo=str(repo), request="Where is the total computed?")
+    client.call("runs.start", repo=str(repo), compile_id=compiled["compile_id"])
+    client.wait(lambda: any(e["run"]["status"] != "running" for e in client.events()))
+    done = client.events()[-1]["run"]
+    assert done["named"] == ["src/shop/cart.py", "AGENTS.md"]
+    assert done["since"] <= time.time()
 
 
 def test_a_codex_follow_up_counts_its_own_tokens_not_the_session_again(

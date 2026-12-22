@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -32,6 +33,7 @@ from jamnik import (
     config,
     core_version,
     doctor,
+    editor,
     forge,
     guard,
     insights,
@@ -57,7 +59,7 @@ from jamnik.tree import Tree
 from jamnik.trust import TrustLevel
 from jamnik.verify import VerifyLevel
 
-PROTOCOL = "2.1"
+PROTOCOL = "2.2"
 PARSE_ERROR, INVALID_REQUEST, NO_METHOD, INVALID_PARAMS, INTERNAL = (
     -32700,
     -32600,
@@ -264,6 +266,9 @@ class RunView(loop.RunState):
     )
     spend: usage.RunUsage | None = Field(description="null: no model was called")
     reads: str | None = Field(description="What the agent could read; null: not recorded")
+    named: list[str] = Field(
+        default_factory=list[str], description="Files the agent's answers name, as they name them"
+    )
 
 
 class RunBrief(Model):
@@ -320,6 +325,19 @@ class PathsParams(RepoParams):
 class FileDiffParams(RepoParams):
     path: str
     staged: bool = Field(description="The staged change, rather than what is not staged yet")
+
+
+class PutBackParams(RepoParams):
+    id: str = Field(description="One of `git.status`'s discarded changes")
+
+
+class OpenFileParams(RepoParams):
+    path: str = Field(description="Relative to the repository")
+    line: int = Field(default=1, ge=1)
+    run_id: int | None = Field(
+        default=None, description="Open this run's copy of the file while the run has one"
+    )
+    editor: str | None = Field(default=None, description="null: the first one installed")
 
 
 class HunksParams(FileDiffParams):
@@ -420,10 +438,14 @@ METHODS: dict[str, tuple[type[BaseModel], Any]] = {
     "usage.calls": (UsageCallsParams, list[usage.ModelCall]),
     "usage.limits": (NoParams, list[catalog.ProviderLimits]),
     "usage.export": (UsageExportParams, Ok),
+    "editor.list": (NoParams, list[editor.Editor]),
+    "editor.open": (OpenFileParams, Ok),
     "git.status": (RepoParams, vcs.GitStatus),
     "git.diff": (FileDiffParams, vcs.FileDiff),
     "git.stage": (PathsParams, vcs.GitStatus),
     "git.unstage": (PathsParams, vcs.GitStatus),
+    "git.discard": (PathsParams, vcs.GitStatus),
+    "git.put_back": (PutBackParams, vcs.GitStatus),
     "git.stage_hunks": (HunksParams, vcs.GitStatus),
     "git.propose": (RepoParams, vcs.MessageProposal),
     "git.commit": (CommitParams, vcs.Commit),
@@ -461,6 +483,7 @@ SLOW = frozenset(
         "doctor",
         "providers.list",
         "usage.limits",
+        "editor.open",
         *(m for m in METHODS if m.startswith(("git.", "pulls."))),
     }
 )
@@ -499,6 +522,22 @@ def _project(repo: Repo) -> Project:
         checks=checks,
         trust=trust.status(repo).level,
     )
+
+
+NAMED = re.compile(r"(?<![\w/.-])((?:[\w.@-]+/)*[\w@-][\w.@-]*\.\w+)")
+NAMED_MAX = 100
+
+
+def _named(state: loop.RunState) -> list[str]:
+    """The files that the agent's words name and that are there, so the app can open them."""
+    if state.status is loop.Status.RUNNING:
+        return []
+    said = "\n".join([*(x.answer or "" for x in state.exchanges), state.message or ""])
+    root = Path(state.worktree if state.closed is None else state.repo)
+    for place in {state.worktree, state.repo}:
+        said = said.replace(f"{place}/", "")
+    seen = list(dict.fromkeys(NAMED.findall(said)))[: NAMED_MAX * 5]
+    return [p for p in seen if ".." not in p and (root / p).is_file()][:NAMED_MAX]
 
 
 def _method(line: str) -> str | None:
@@ -654,6 +693,7 @@ class Server:
             report=report.of_run(state),
             spend=usage.of_run(state),
             reads=guard.describe(state.protection) if state.protection else None,
+            named=_named(state),
         )
 
     def _watch(self) -> None:
@@ -1001,6 +1041,21 @@ class Server:
             raise RpcError(REFUSED, f"cannot write {path}: {e.strerror}") from e
         return Ok()
 
+    def editor_list(self, _: NoParams) -> list[editor.Editor]:
+        return editor.installed()
+
+    def editor_open(self, p: OpenFileParams) -> Ok:
+        root = _repo(p).root
+        if p.run_id is not None:
+            state = self._load(RunParams(repo=p.repo, run_id=p.run_id))
+            if state.closed is None and Path(state.worktree).is_dir():
+                root = Path(state.worktree)
+        try:
+            editor.open_file(root, p.path, p.line, p.editor)
+        except editor.EditorRefused as e:
+            raise RpcError(REFUSED, str(e)) from e
+        return Ok()
+
     def git_status(self, p: RepoParams) -> vcs.GitStatus:
         return _git(p, vcs.status)
 
@@ -1020,6 +1075,12 @@ class Server:
 
     def git_unstage(self, p: PathsParams) -> vcs.GitStatus:
         return self._change(p, lambda root: vcs.unstage(root, p.paths))
+
+    def git_discard(self, p: PathsParams) -> vcs.GitStatus:
+        return self._change(p, lambda root: vcs.discard(root, p.paths))
+
+    def git_put_back(self, p: PutBackParams) -> vcs.GitStatus:
+        return self._change(p, lambda root: vcs.put_back(root, p.id))
 
     def git_stage_hunks(self, p: HunksParams) -> vcs.GitStatus:
         return self._change(

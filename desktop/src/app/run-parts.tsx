@@ -93,8 +93,10 @@ export function Working({
   doing,
   reach,
   width,
+  since,
 }: {
   says: AtWork["says"];
+  since: number | null;
   doing: string | null;
   reach: number;
   width: number;
@@ -111,7 +113,23 @@ export function Working({
       style={ahead ? { top: 14, left: Math.max(reach, 88) + 36 } : { top: -2, left: 18 }}
     >
       {says[age]}
+      <Elapsed since={since} />
       {doing && <Mono className="ml-3 text-faint">{doing}</Mono>}
+    </span>
+  );
+}
+
+/** How long the work has been going on, second by second. */
+function Elapsed({ since }: { since: number | null }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  if (since === null) return null;
+  return (
+    <span aria-hidden className="ml-3 tabular-nums">
+      {formatSeconds(Math.max(0, now / 1000 - since))}
     </span>
   );
 }
@@ -130,7 +148,7 @@ export function Busy({ run }: { run: RunView }) {
       {width > 0 && (
         <>
           <Dog height={36} reach={reach} at={0} mood="sniffing" className="translate-y-px" />
-          <Working says={says} doing={run.live?.doing ?? null} reach={reach} width={width * 1.2} />
+          <Working says={says} doing={run.live?.doing ?? null} reach={reach} width={width * 1.2} since={run.since} />
         </>
       )}
     </div>
@@ -292,7 +310,10 @@ export function RunDetails({
               {ran.provider} did not report which model answered.
             </p>
           )}
-          <Field label="Agent time" value={formatSeconds(run.agent_seconds)} />
+          <Field
+            label="Agent time"
+            value={run.live && run.status === "running" && !run.agent_seconds ? "Counted when the turn ends" : formatSeconds(run.agent_seconds)}
+          />
           {isolated && <Field label="Fix rounds" value={`${run.rounds} of ${run.limits.max_rounds}`} />}
           {isolated && run.reviewer && <Field label="Reviewer" value={choiceLabel(run.reviewer)} />}
           {isolated && !run.closed && <Field label="Branch" value={run.branch} mono />}

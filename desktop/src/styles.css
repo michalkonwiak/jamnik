@@ -1103,6 +1103,16 @@ body:has([data-reduce="true"]) .veil + * {
   background: color-mix(in srgb, var(--ink) 7%, transparent);
   padding: 0.1em 0.35em;
 }
+.markdown .lead {
+  display: inline;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+.markdown .lead:hover {
+  text-decoration-color: currentColor;
+}
 .markdown pre {
   overflow-x: auto;
   background: var(--sunken);

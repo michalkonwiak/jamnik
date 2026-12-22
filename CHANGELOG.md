@@ -6,6 +6,9 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 ### Added
 
+- Open a file in your editor from a diff, from Changes, and from the files an answer names, at the right line. JAMNIK finds the editors that are installed; Settings, Appearance picks one (`editor.*`, protocol 2.2).
+- Discard a file's unstaged changes in Changes. JAMNIK keeps what it took away in `refs/jamnik/discarded` and puts it back on request, unless the file has newer work.
+- A running task shows how long it has been working. The window opens where and as large as it was.
 - In the app: a menu for the code a run works on, the proposed budget with its reasons and your own limits, what the agent can read, a list of what it did with sizes, its messages while it works, the kind of a follow-up, and "Make these changes" that goes on from the answer's conversation.
 - `jamnik usage` and Usage in the app say what stands out: costly runs, tokens without a result, fix turns that got nowhere, content read more than once, the largest outputs, the cache, and JAMNIK's own calls. Rules over the record, each with the runs it rests on (ADR 0036).
 - A change starts from your files as they are, uncommitted work included, and every run says which code it works on. `--at <branch or commit>` works on another version. Files that look like secrets stay out of the copy and are named (ADR 0032).

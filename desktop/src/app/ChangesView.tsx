@@ -3,17 +3,19 @@ import { useMemo, useState } from "react";
 import { call } from "../core/client";
 import { parseDiff } from "../core/diff";
 import { ago, counted, groups, tracking } from "../core/git";
+import { named } from "../core/limits";
 import { tildify } from "../core/paths";
 import type { ChangedFile, Commit, GitStatus, Project } from "../core/protocol";
 import { actions, statusLabel, statusTone } from "../core/runs";
-import { Button, Callout, Clause, Empty, ErrorNote, Glyph, Inching, Mark, Mono, Quiet, Segmented, Switch } from "../ui/kit";
+import { Button, Callout, Clause, Empty, ErrorNote, Fold, Glyph, Inching, Mark, Mono, Quiet, Segmented, Switch } from "../ui/kit";
 import { useMenu } from "../ui/Menu";
 import { Modal } from "../ui/Modal";
 import { OutputText } from "../ui/Output";
 import { Trail } from "../ui/Stretch";
 import { BranchMenu } from "./BranchMenu";
+import { OpenButton, useOpenFile } from "./OpenFile";
 import { keys, useGitStatus, useRuns } from "./core";
-import { DiffLines, DiffView } from "./DiffView";
+import { DiffLines, DiffView, firstChange } from "./DiffView";
 import { BackTo, DOCKED, Split, useWide } from "./layout";
 
 /** One line in the list: a file with staged and unstaged parts has two. */
@@ -186,6 +188,12 @@ function Files({
       call(how, { repo: project.root, paths }),
     onSuccess: settle,
   });
+  const [discarding, setDiscarding] = useState<ChangedFile[] | null>(null);
+  const putBack = useMutation({
+    mutationFn: (id: string) => call("git.put_back", { repo: project.root, id }),
+    onSuccess: settle,
+  });
+  const [openFile, openFailed] = useOpenFile(project);
   const all = (how: "git.stage" | "git.unstage", files: ChangedFile[]) =>
     move.mutate({ how, paths: files.filter((f) => !f.secret).map((f) => f.path) });
 
@@ -218,6 +226,10 @@ function Files({
                 onContextMenu={(e) =>
                   openMenu(e, [
                     { label: stage, disabled: !movable || move.isPending, onSelect: onMove },
+                    { label: "Open in your editor", disabled: file.unstaged === "deleted", onSelect: () => openFile(file.path) },
+                    ...(isStaged || file.conflict
+                      ? []
+                      : [{ label: "Discard…", disabled: !movable, onSelect: () => setDiscarding([file]) }]),
                     { label: "Copy path", onSelect: () => void navigator.clipboard.writeText(file.path) },
                   ])
                 }
@@ -267,7 +279,8 @@ function Files({
                   : `Finish it in a terminal with git ${status.operation} --continue.`}
             </Callout>
           )}
-          <ErrorNote error={move.error} />
+          <ErrorNote error={move.error ?? putBack.error} />
+          {openFailed}
           {committed && staged.length === 0 && (
             <Callout tone="confirmed" title={`Committed ${committed.sha.slice(0, 8)}: ${committed.subject}`} />
           )}
@@ -280,6 +293,24 @@ function Files({
           {group("Not staged", unstaged, false, { label: "Stage all", run: () => all("git.stage", unstaged) })}
           {group("Staged", staged, true, { label: "Unstage all", run: () => all("git.unstage", staged) })}
         </Trail>
+        {status.discarded.length > 0 && (
+          <div className="px-4 pt-6">
+            <Fold title="Discarded, kept" count={status.discarded.length}>
+              <ul className="flex flex-col gap-2 text-[12.5px]">
+                {status.discarded.map((d) => (
+                  <li key={d.id} className="flex items-baseline gap-3">
+                    <span className="min-w-0 flex-1 truncate" title={d.paths.join("\n")}>
+                      {named(d.paths)} <span className="text-[12px] text-faint">{ago(d.at, Date.now() / 1000)}</span>
+                    </span>
+                    <Quiet disabled={putBack.isPending} onClick={() => putBack.mutate(d.id)}>
+                      Put back
+                    </Quiet>
+                  </li>
+                ))}
+              </ul>
+            </Fold>
+          </div>
+        )}
         {status.truncated && (
           <div className="px-4 pt-3">
             <Empty>Only the first {status.files.length} changed files are listed.</Empty>
@@ -290,7 +321,58 @@ function Files({
         <CommitBox project={project} status={status} files={staged.length} drafts={drafts} onCommitted={onCommitted} />
       )}
       {menu}
+      {discarding && (
+        <DiscardDialog
+          project={project}
+          files={discarding}
+          onClose={() => setDiscarding(null)}
+          onDiscarded={settle}
+        />
+      )}
     </>
+  );
+}
+
+function DiscardDialog({
+  project,
+  files,
+  onClose,
+  onDiscarded,
+}: {
+  project: Project;
+  files: ChangedFile[];
+  onClose: () => void;
+  onDiscarded: (s: GitStatus) => void;
+}) {
+  const discard = useMutation({
+    mutationFn: () => call("git.discard", { repo: project.root, paths: files.map((f) => f.path) }),
+    onSuccess: (s) => {
+      onDiscarded(s);
+      onClose();
+    },
+  });
+  const removed = files.every((f) => f.untracked);
+  return (
+    <Modal title={`Discard ${files.length === 1 ? "this change" : counted(files.length, "change")}?`} className="confirmation" onClose={onClose}>
+      <div className="flex flex-col gap-3 overflow-auto px-6 pb-6">
+        <p className="leading-relaxed text-muted">
+          {removed
+            ? "The file is new, so it goes away. "
+            : "What is not staged goes back to the staged or committed version. "}
+          JAMNIK keeps a copy in this repository; Put back, under the list, brings it back.
+        </p>
+        <Mono className="selectable break-all text-faint">{named(files.map((f) => f.path))}</Mono>
+        <ErrorNote error={discard.error} />
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="danger" disabled={discard.isPending} onClick={() => discard.mutate()}>
+            Discard
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
@@ -330,6 +412,8 @@ function FileDetail({
     onSuccess: settle,
     onError: () => void diff.refetch(),
   });
+  const [openFile, openFailed] = useOpenFile(project);
+  const [discarding, setDiscarding] = useState(false);
   const parsed = useMemo(() => parseDiff(diff.data?.text ?? "")[0], [diff.data?.text]);
   if (diff.error && !diff.data) return <ErrorNote error={diff.error} />;
   if (!diff.data)
@@ -344,8 +428,18 @@ function FileDetail({
             <span className="text-refuted">−{parsed.removed}</span>
           </span>
         )}
-        <span className="ml-auto text-[12px] text-faint">{staged ? "staged" : "not staged"}</span>
+        <span className="ml-auto flex items-center gap-3 self-center text-[12px] text-faint">
+          {staged ? "staged" : "not staged"}
+          {!staged && !file.conflict && <Quiet onClick={() => setDiscarding(true)}>Discard…</Quiet>}
+          {file.unstaged !== "deleted" && file.staged !== "deleted" && (
+            <OpenButton path={file.path} line={parsed && firstChange(parsed)} open={openFile} />
+          )}
+        </span>
       </header>
+      {openFailed}
+      {discarding && (
+        <DiscardDialog project={project} files={[file]} onClose={() => setDiscarding(false)} onDiscarded={settle} />
+      )}
       <ErrorNote error={move.error} />
       {file.conflict ? (
         <OutputText label={`Conflicts in ${file.path}`} text={diff.data.text} />

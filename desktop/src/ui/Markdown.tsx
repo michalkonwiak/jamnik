@@ -1,12 +1,32 @@
 import { marked, type Token, type Tokens } from "marked";
-import { Fragment, memo, type ReactNode, useMemo } from "react";
+import { createContext, Fragment, memo, type ReactNode, useContext, useMemo } from "react";
+
+/** Where words lead inside the app, or null for words that lead nowhere. */
+export type LinkTo = (words: string) => { title: string; go: () => void } | null;
+
+const Links = createContext<LinkTo>(() => null);
+const nowhere: LinkTo = () => null;
 
 /** An agent's reply. Tokens become elements, never HTML: markup in a reply is shown as text, no
  * picture is loaded, and a link shows where it leads instead of going there. */
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+export const Markdown = memo(function Markdown({ text, link = nowhere }: { text: string; link?: LinkTo }) {
   const tokens = useMemo(() => marked.lexer(text, { gfm: true }), [text]);
-  return <div className="markdown selectable">{blocks(tokens)}</div>;
+  return (
+    <Links.Provider value={link}>
+      <div className="markdown selectable">{blocks(tokens)}</div>
+    </Links.Provider>
+  );
 });
+
+function Lead({ to, children }: { to: string; children: ReactNode }) {
+  const at = useContext(Links)(to);
+  if (!at) return children;
+  return (
+    <button type="button" className="lead" title={at.title} onClick={at.go}>
+      {children}
+    </button>
+  );
+}
 
 function blocks(tokens: Token[]): ReactNode {
   return tokens.map((token, i) => <Fragment key={i}>{block(token)}</Fragment>);
@@ -86,13 +106,17 @@ function span(token: Token): ReactNode {
     case "del":
       return <del>{inline(nested)}</del>;
     case "codespan":
-      return <code>{(token as Tokens.Codespan).text}</code>;
+      return (
+        <Lead to={(token as Tokens.Codespan).text}>
+          <code>{(token as Tokens.Codespan).text}</code>
+        </Lead>
+      );
     case "br":
       return <br />;
     case "link": {
       const { href, text } = token as Tokens.Link;
       return href === text || !/^https?:/.test(href) ? (
-        inline(nested)
+        <Lead to={decoded(href)}>{inline(nested)}</Lead>
       ) : (
         <>
           {inline(nested)} <span className="text-faint">({href})</span>
@@ -107,6 +131,14 @@ function span(token: Token): ReactNode {
       return nested ? inline(nested) : unescape((token as Tokens.Text).text);
     default:
       return token.raw;
+  }
+}
+
+function decoded(href: string): string {
+  try {
+    return decodeURI(href);
+  } catch {
+    return href;
   }
 }
 

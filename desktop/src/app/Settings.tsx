@@ -5,6 +5,7 @@ import { useWide } from "./layout";
 import { ModelSettings } from "./ModelSettings";
 import { Modal } from "../ui/Modal";
 import type { ThemePref } from "./theme";
+import { useEditors } from "./OpenFile";
 import { defaults, type usePreferences } from "./preferences";
 import type { Project, Initialized } from "../core/protocol";
 import { tildify } from "../core/paths";
@@ -102,8 +103,9 @@ export function Settings({
                     { value: "large", label: "Large" },
                   ]}
                 />
-                <p>Changes the editor, spec text, and agent output.</p>
+                <p>Changes the text you write, spec text, and agent output.</p>
               </div>
+              {core && <EditorChoice chosen={values.editor} onChange={(editor) => update({ editor })} />}
               <div className="setting-row">
                 <Switch
                   label="Reduce motion"
@@ -201,6 +203,36 @@ export function Settings({
         </section>
       </div>
     </Modal>
+  );
+}
+
+/** Which editor opens the files JAMNIK shows. */
+function EditorChoice({ chosen, onChange }: { chosen: string | null; onChange: (id: string | null) => void }) {
+  const editors = useEditors();
+  if (!editors.data) return null;
+  const gone = chosen !== null && !editors.data.some((e) => e.id === chosen);
+  return (
+    <div className="setting-row">
+      <h3>Editor</h3>
+      {editors.data.length ? (
+        <select
+          aria-label="Editor"
+          className="field h-9 !text-[13px]"
+          value={chosen ?? editors.data[0]!.id}
+          onChange={(e) => onChange(e.target.value)}
+        >
+          {gone && <option value={chosen}>{chosen}, not installed</option>}
+          {editors.data.map((e) => (
+            <option key={e.id} value={e.id}>
+              {e.name}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <p>JAMNIK found no editor it knows. Paths can still be copied.</p>
+      )}
+      <p>Opens files from diffs and answers.</p>
+    </div>
   );
 }
 
