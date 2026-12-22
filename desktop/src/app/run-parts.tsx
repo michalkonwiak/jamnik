@@ -1,4 +1,5 @@
 // What the views of a run share: its actions, its details, and how work in progress looks.
+import { TerminalHere } from "./Terminals";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { call } from "../core/client";
@@ -341,6 +342,7 @@ export function RunDetails({
           {isolated && run.reviewer && <Field label="Reviewer" value={choiceLabel(run.reviewer)} />}
           {isolated && !run.closed && <Field label="Branch" value={run.branch} mono />}
           {!run.closed && <Field label={run.worktree !== run.repo ? "Worktree" : "Read in place"} value={tildify(run.worktree)} mono />}
+          {!run.closed && run.worktree !== run.repo && <TerminalHere cwd={run.worktree} label={`Run #${run.id}`} />}
           {run.tree && <Field label="Code it worked on" value={codeText(run.tree, run.status !== "running")} />}
           {!!run.tree?.left_out.length && <Field label="Left out of the copy" value={named(run.tree.left_out)} />}
           {!!run.tree?.ignored.length && <Field label="Ignored by git, so not in the copy" value={named(run.tree.ignored)} />}

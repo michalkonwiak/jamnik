@@ -201,6 +201,8 @@ A picture the user attaches is copied to `attachments/` in JAMNIK's store, under
 
 The app opens files in an editor only inside the repository or a run's copy of it, by path, without a shell (`editor.py`). Dropped files reach the page as content: Tauri's own drop handler, which hands over paths, is off.
 
+The terminal in the app (ADR 0038) is a shell with all your rights, and none of the above applies to it. Only the window can reach it (`desktop/src-tauri/src/terminal.rs`). Core, agents, and MCP clients have no method for it. The page that types into it runs the app's own scripts only (content security policy) and draws what agents and repositories wrote as text.
+
 What remains readable at every level:
 
 - a secret in a file with an ordinary name, in the git history, or in the repository's `.git/config`, such as a token in a remote's address;

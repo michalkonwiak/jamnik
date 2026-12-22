@@ -6,6 +6,8 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 ### Added
 
+- A terminal in the app (`⌘J`), in your checkout or in the copy a run works on. It is your own shell: no agent and no part of JAMNIK Core can use it (ADR 0038).
+- Project, Tools lists your skills, instruction files, and MCP servers by name, and says who reads them. You can let a project's runs use your own MCP servers and CLI settings, with what that gives up said first.
 - Choose how much JAMNIK does: Direct sends your words and stops, Enhance adds where to look and runs the checks, Spec writes a specification first, Autopilot also fixes and reviews. The app starts at Enhance; `jamnik run --as` in the CLI (ADR 0037).
 - A change is a conversation: say what to do next under it, before or after taking it. Run the checks when you want them, and have what they found fixed with one more turn.
 - Type `@` for a file and `$` for a skill, your own Codex skills included. Paste, drop, or pick pictures to send them to Codex.
@@ -98,6 +100,8 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 ### Fixed
 
+- When Codex's launcher fails, JAMNIK shows the error it printed, not the Node.js version after it.
+- With `diff.mnemonicPrefix`, `diff.noprefix`, or `color.ui=always` in your git settings, a run's diff showed raw headers instead of file names.
 - With newer Codex models, the list of what an agent did held an empty entry after each command.
 - A Codex program in `~/bin` or `~/.local/bin` made the folder above it readable to the agent. Only the program itself is allowed now.
 - The last thing an agent said or did before a quiet stretch was not shown until it did something else.

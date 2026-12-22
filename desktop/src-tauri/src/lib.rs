@@ -1,6 +1,9 @@
 //! The JAMNIK desktop shell. It finds JAMNIK Core, runs `jamnik serve` as a child process,
 //! forwards allow-listed JSON-RPC calls from the webview over the child's stdio, and turns
-//! Core notifications into window events. It holds no business rules (ADR 0011).
+//! Core notifications into window events. It holds no business rules (ADR 0011). The user's own
+//! terminals are in `terminal` (ADR 0038).
+
+mod terminal;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -435,6 +438,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(core.clone())
+        .manage(terminal::Terminals::default())
         .setup(move |app| {
             tauri::async_runtime::spawn(supervise(app.handle().clone(), core));
             Ok(())
@@ -442,7 +446,13 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             core_call,
             core_status,
-            core_restart
+            core_restart,
+            terminal::terminal_open,
+            terminal::terminal_write,
+            terminal::terminal_drawn,
+            terminal::terminal_resize,
+            terminal::terminal_busy,
+            terminal::terminal_close
         ])
         .run(tauri::generate_context!())
         .expect("error while running the JAMNIK desktop app");

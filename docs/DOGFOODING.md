@@ -41,6 +41,7 @@ The task was real: CI had shown "Node.js v24.24.0" as the reason why Codex's san
 | 15 | The guard refused to start because the store lay in `/private/tmp` | Right: Codex can always read that folder. The message did not say so | Open, low |
 | 16 | The phases showed Fix and Review for a run that has neither | Confusing | Fixed |
 | 17 | The suite took 234 s in the sandbox, while the agent took 87 s | Most of the wait is the check | Open: the project's own test command decides |
-| 18 | The agent could not run tests whose fixture is named `.env`, and said so | The guard's price. JAMNIK's check ran them | None |
+| 18 | The run's diff showed `diff --git c/… w/…` instead of file names, because of a git setting no fixture had | Links to the editor were dead | Fixed: JAMNIK's diffs ignore the user's display settings |
+| 19 | The agent could not run tests whose fixture is named `.env`, and said so | The guard's price. JAMNIK's check ran them | None |
 
 Not yet dogfooded: a week of ordinary work, MCP.

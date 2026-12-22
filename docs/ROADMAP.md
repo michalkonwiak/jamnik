@@ -20,7 +20,7 @@ JAMNIK is first a place to work with coding agents all day, and then a place tha
 
 | # | Area | State |
 | --- | --- | --- |
-| 1 | Working with an agent: conversation, files, pictures, diffs, editor | Built in part, see the backlog |
+| 1 | Working with an agent: conversation, files, pictures, diffs, editor, terminal | Built in part, see the backlog |
 | 2 | Reliability in real sessions | One question and one change by Codex went through the app; Claude Code has not been tried in the app |
 | 3 | Skills, MCP servers, instructions | The agent CLIs' own are used and listed. JAMNIK adds no format of its own |
 | 4 | Context | Starting points by function, carried conversations, repeated reads reported. Whether they save tokens in real work is not measured |
@@ -34,7 +34,6 @@ Each row is one reason to leave the app today. The order is by how often a day m
 
 | Slice | Why it makes someone leave | Done when |
 | --- | --- | --- |
-| Terminal in the app, in the checkout or in a run's copy | Starting a server, a migration, one test | A shell with colors, resize, and copy; closing it warns about a running program. Needs an ADR: it runs with the user's rights and never with the agent's |
 | More than one task at a time | `runs.start` refuses a second agent (P-07), so the user waits | A second task can wait in line and starts by itself. Running at the same time is the user's choice per task, with the shared plan limit said first |
 | Colored code in diffs and answers | Reading a long diff | Colors from the file's language, within the size budget of the app |
 | Comments on lines of a diff, sent as one message | "Here, and here" is hard to say in words | Picked lines become quotes with paths in the next message |

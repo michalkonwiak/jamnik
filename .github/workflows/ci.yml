@@ -115,3 +115,5 @@ jobs:
         working-directory: desktop/src-tauri
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: desktop/src-tauri
+      - run: cargo test
+        working-directory: desktop/src-tauri

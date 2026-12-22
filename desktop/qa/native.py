@@ -28,7 +28,7 @@ import Quartz  # pyright: ignore
 ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / "desktop/src-tauri/target/release/bundle/macos/JAMNIK.app"
 KEYS = {"enter": 36, "tab": 48, "space": 49, "esc": 53, "delete": 51, "down": 125, "up": 126,
-        "left": 123, "right": 124, "a": 0, "g": 5, "k": 40, "n": 45, "o": 31, ",": 43,
+        "left": 123, "right": 124, "a": 0, "g": 5, "j": 38, "k": 40, "n": 45, "o": 31, ",": 43,
         "1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "b": 11, "v": 9, "\\": 42}  # fmt: skip
 MODS = {
     "cmd": Quartz.kCGEventFlagMaskCommand,
@@ -102,7 +102,9 @@ class App:
         folder: Path | None = None,
     ) -> None:
         shell = home / "shell"  # the app asks the login shell for PATH
-        shell.write_text(f'#!/bin/sh\nprintf %s "{path}"\n')
+        shell.write_text(
+            f'#!/bin/sh\n[ "$1" = -lc ] && printf %s "{path}" && exit\nexec /bin/zsh -f\n'
+        )
         shell.chmod(0o755)
         own = {
             "CFFIXED_USER_HOME": str(home),
@@ -197,9 +199,9 @@ class App:
             Quartz.CGEventPostToPid(self.process.pid, event)
         time.sleep(0.12)
 
-    def type(self, text: str) -> None:
-        for i in range(0, len(text), 16):
-            part = text[i : i + 16]
+    def type(self, text: str, at_once: int = 16) -> None:
+        for i in range(0, len(text), at_once):
+            part = text[i : i + at_once]
             for down in (True, False):
                 event = Quartz.CGEventCreateKeyboardEvent(None, 0, down)
                 Quartz.CGEventSetFlags(event, 0)
@@ -487,6 +489,20 @@ def talk(shots: Path | None) -> None:
     app.key("cmd+enter")
     app.text("Changed, not checked")
     app.shot("n-direct")
+    # The real login shell this time, on a real pseudo-terminal.
+    app.click("Open a terminal here")
+    app.wait(lambda: app.has("^Terminal input$"), "the terminal")
+    time.sleep(1.5)
+    app.type("pwd > where; sleep 600", at_once=1)  # a terminal takes keys, not text
+    app.key("enter")
+    where = case.home / "state/worktrees/shop-1/where"
+    app.wait(where.exists, "the command to run")
+    assert where.read_text().strip().endswith("shop-1")
+    where.unlink()
+    app.shot("n-terminal")
+    app.click("Close terminal")
+    app.text("A program is still running")
+    app.click("End it and close")
     app.click("Run checks")
     app.text("^Inconclusive$", timeout=40)
     assert case.calls() == 1, "checks call no model"

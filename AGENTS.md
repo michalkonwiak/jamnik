@@ -15,7 +15,7 @@ A change to the desktop app or to the Core protocol also needs:
 ```sh
 uv run jamnik serve --typescript > desktop/src/core/protocol.ts   # after any protocol model change
 cd desktop && pnpm typecheck && pnpm test && pnpm test:workspace
-cd desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings
+cd desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
 A new dependency must pass `uv run python scripts/third_party.py python` (or `desktop`, which also regenerates `desktop/THIRD-PARTY-NOTICES.md`). The self-contained app is built with `scripts/bundle_core.py` and `pnpm tauri build --config src-tauri/tauri.bundle-core.conf.json` (`docs/DISTRIBUTION.md`).

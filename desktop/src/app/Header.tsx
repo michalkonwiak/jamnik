@@ -27,6 +27,7 @@ export function Header({
   onAdd,
   working,
   panes,
+  terminal,
   onCommands,
   onSettings,
 }: {
@@ -40,6 +41,7 @@ export function Header({
   working: boolean;
   /** The side panes of the current view, when it has them. */
   panes: { runs: boolean; onRuns: () => void; inspector: boolean; onInspector: () => void } | null;
+  terminal: { shown: boolean; onToggle: () => void } | null;
   onCommands: () => void;
   onSettings: () => void;
 }) {
@@ -93,6 +95,18 @@ export function Header({
             onClick={panes.onInspector}
           >
             <Glyph name="side" size={16} />
+          </button>
+        )}
+        {terminal && (
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Toggle the terminal"
+            aria-pressed={terminal.shown}
+            title="Terminal (⌘J)"
+            onClick={terminal.onToggle}
+          >
+            <Glyph name="prompt" size={16} />
           </button>
         )}
         <button type="button" className="icon-btn" aria-label="Commands" title="Search and commands (⌘K)" onClick={onCommands}>

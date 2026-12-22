@@ -17,6 +17,7 @@ import { RunPanel } from "./app/RunPanel";
 import { Runs } from "./app/Runs";
 import { Settings } from "./app/Settings";
 import { Drafts, readLocal, saveLocal } from "./app/storage";
+import { OpenTerminal, Terminals, useTerminals } from "./app/Terminals";
 import { useTheme } from "./app/theme";
 import { UsageView } from "./app/UsageView";
 import { Welcome } from "./app/Welcome";
@@ -70,6 +71,7 @@ export function App() {
   const project = projects.data?.find((p) => p.root === root) ?? projects.data?.at(-1) ?? null;
   const at = project?.root ?? "";
   const runs = useRuns(connected && project ? project.root : null);
+  const terminals = useTerminals(connected ? project : null);
 
   const [stage, setStage] = useState<Stage>("work");
   const [side, setSide] = useState(0);
@@ -147,6 +149,7 @@ export function App() {
         },
         b: working && !dialog && (() => setNavigation(!showNav)),
         "\\": working && !dialog && (() => setInspector(!inspectorOpen)),
+        j: !!project && !dialog && !drawer && (() => terminals.toggle()),
         n: !!project && !dialog && !drawer && (() => openRun(null)),
         o: connected && !dialog && !drawer && (() => openRepository()),
       };
@@ -181,6 +184,7 @@ export function App() {
   return (
     <PreferencesContext.Provider value={preferences.values}>
     <UpdatePreferences.Provider value={preferences.update}>
+    <OpenTerminal.Provider value={terminals.open}>
       <div
         className="flex h-full flex-col"
         data-reading={preferences.values.text}
@@ -204,6 +208,7 @@ export function App() {
                 }
               : null
           }
+          terminal={connected && project ? { shown: terminals.shown, onToggle: terminals.toggle } : null}
           onCommands={() => setDialog("commands")}
           onSettings={() => setDialog("settings")}
         />
@@ -289,6 +294,7 @@ export function App() {
             </>
           )}
         </main>
+        <Terminals at={terminals} />
         {connected && add.error && project && (
           <div className="fixed inset-x-0 bottom-6 z-30 mx-auto w-fit max-w-lg shadow-pop">
             <Callout tone="refuted" actions={<Button onClick={() => add.reset()}>Dismiss</Button>}>
@@ -333,6 +339,7 @@ export function App() {
                 newTask: () => openRun(null),
                 go,
                 openRepository: () => openRepository(),
+                toggleTerminal: terminals.toggle,
                 toggleInspector: working ? () => setInspector(!inspectorOpen) : null,
                 setTheme,
                 openProject,
@@ -345,6 +352,7 @@ export function App() {
           </Suspense>
         )}
       </div>
+    </OpenTerminal.Provider>
     </UpdatePreferences.Provider>
     </PreferencesContext.Provider>
   );

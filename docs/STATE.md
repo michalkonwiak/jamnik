@@ -122,8 +122,8 @@ Start a session here. Update this file after each finished stage. Rules for mode
   - Decided against: a stored index, embeddings, and the Codex App Server for agent turns (its sign-in terms, P-09).
 
 - **A place to work all day (2026-12-22): in progress.** Direction and backlog: [ROADMAP.md](ROADMAP.md). Core protocol 2.2.
-  - Built: help levels, a conversation around a change, checks on request, `@` files, `$` skills, pictures for Codex (ADR 0037); files in the editor, discard and put back; skills, instructions, and MCP servers listed in Project, Tools, with the user's own tools as an open choice.
-  - **Real, two approved Codex calls, both used:** a question and the change that went on from it, started from the built app ([record](../evals/results/ask-implement-real-codex-20261222.json)). Question: 56,366 tokens, 14 s, 2 operations. Change: 445,202 tokens, 94% of them read again from the cache, 87 s, 13 operations, no content read twice. Verdict `verified` after 241 s of checks; a test written beforehand and kept from the agent passes. The run went on while the window was closed. Taking the change in the window is still to do. One run says nothing about savings.
+  - Built: help levels, a conversation around a change, checks on request, `@` files, `$` skills, pictures for Codex (ADR 0037); files in the editor, discard and put back; skills, instructions, and MCP servers listed in Project, Tools, with the user's own tools as an open choice; a terminal (ADR 0038).
+  - **Real, two approved Codex calls, both used:** a question and the change that went on from it, started from the built app ([record](../evals/results/ask-implement-real-codex-20261222.json)). Question: 56,366 tokens, 14 s, 2 operations. Change: 445,202 tokens, 94% of them read again from the cache, 87 s, 13 operations, no content read twice. Verdict `verified` after 241 s of checks; a test written beforehand and kept from the agent passes. The run went on while the window was closed, and the change was read and taken in the window. One run says nothing about savings.
   - Fakes in the built app: `desktop/qa/native.py`, six parts. What each CLI can do, and how that is known: [PROVIDERS.md](PROVIDERS.md).
 
 ## What the measurements say
@@ -142,7 +142,7 @@ Start a session here. Update this file after each finished stage. Rules for mode
 
 ## Next tasks
 
-0. **The backlog in [ROADMAP.md](ROADMAP.md), from the top:** the terminal needs an ADR first.
+0. **The backlog in [ROADMAP.md](ROADMAP.md), from the top.**
 0. **Real sessions still missing:** GitHub after `gh auth login` (free), a pull request review, a picture, and anything with Claude Code in the app. Each model call needs approval.
 1. **Validation:** the 7-call review measurement is done (ADR 0022). The real-task harness is done: `evals.bench run --source real` (docs/VALIDATION.md). Free next: mine babel. Stage 3 (up to 28 calls) needs an approval and does not need babel.
 2. **Dogfooding:** keep using offline compile and `verify` on JAMNIK changes and log what happens in [DOGFOODING.md](DOGFOODING.md). Open items there: the trust prompt lists `ruff format`; sandboxed `verify` is about 50% slower than an unsandboxed run.

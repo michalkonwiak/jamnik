@@ -14,6 +14,7 @@ export interface PaletteActions {
   newTask: () => void;
   go: (stage: Stage) => void;
   openRepository: () => void;
+  toggleTerminal: () => void;
   /** Null where the view has no inspector. */
   toggleInspector: (() => void) | null;
   setTheme: (t: ThemePref) => void;
@@ -93,6 +94,11 @@ export default function Palette({
             <Item onSelect={run(actions.openRepository)} shortcut="⌘O">
               Open a repository…
             </Item>
+            {project && (
+              <Item onSelect={run(actions.toggleTerminal)} shortcut="⌘J" keywords={["shell", "console"]}>
+                Show or hide the terminal
+              </Item>
+            )}
             {project && actions.toggleInspector && (
               <Item onSelect={run(actions.toggleInspector)} shortcut="⌘\">
                 Toggle the inspector

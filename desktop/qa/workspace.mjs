@@ -117,6 +117,24 @@ try {
         core.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
       }),
   );
+  // The Tauri side of a terminal, played by a small script.
+  const shells = new Map();
+  await page.exposeFunction("shellOpen", (id, cwd) => {
+    const shell = spawn(resolve("../.venv/bin/python"), ["qa/shell.py", cwd], { stdio: ["pipe", "pipe", "inherit"] });
+    const waiting = [];
+    shells.set(id, { shell, waiting });
+    createInterface({ input: shell.stdout }).on("line", (line) => {
+      if (line === "busy" || line === "idle") waiting.shift()(line === "busy");
+      else void page.evaluate(([n, data]) => window.shells[n].output(data), [id, line]).catch(() => {});
+    });
+    shell.on("exit", () => void page.evaluate((n) => window.shells[n].ended(), id).catch(() => {}));
+  });
+  await page.exposeFunction("shellSend", (id, message) => {
+    const { shell, waiting } = shells.get(id);
+    const answer = message.busy ? new Promise((done) => waiting.push(done)) : null;
+    if (shell.exitCode === null) shell.stdin.write(JSON.stringify(message) + "\n");
+    return answer;
+  });
   // The parts about plans start where every change has one.
   if (part !== "talk" && part !== "shell")
     await page.addInitScript(() => localStorage.setItem("jamnik.preferences.v1", JSON.stringify({ level: "spec" })));
@@ -137,6 +155,21 @@ try {
           };
         if (cmd === "plugin:dialog|open") return root;
         if (cmd === "plugin:dialog|save") return root + "-usage.csv";
+        if (cmd === "terminal_open") {
+          const id = Object.keys((window.shells ??= {})).length + 1;
+          let index = 0;
+          window.shells[id] = {
+            output: (data) =>
+              p.output.id({ index: index++, message: Uint8Array.from(atob(data), (c) => c.charCodeAt(0)).buffer }),
+            ended: () => p.ended.id({ index: 0, message: 0 }),
+          };
+          await window.shellOpen(id, p.cwd);
+          return id;
+        }
+        if (cmd === "terminal_write") return window.shellSend(p.id, { data: p.data });
+        if (cmd === "terminal_resize") return window.shellSend(p.id, { cols: p.cols, rows: p.rows });
+        if (cmd === "terminal_busy") return window.shellSend(p.id, { busy: true });
+        if (cmd === "terminal_close") return window.shellSend(p.id, { close: true });
         if (cmd === "core_call") return window.rpc(p.method, p.params);
       },
     };
@@ -185,6 +218,33 @@ try {
     await page.getByLabel("Changes to src/shop/cart.py").waitFor();
     await page.getByRole("button", { name: "Open src/shop/cart.py in your editor" }).waitFor();
     await shot("direct");
+    // The user's own shell, in the copy the run works on and in the checkout.
+    await button("Open a terminal here").click();
+    const terminal = page.getByRole("region", { name: "Terminal" });
+    const screen = terminal.locator(".xterm-rows:visible");
+    const ready = () => page.waitForFunction(() => document.activeElement?.closest(".xterm"));
+    await ready();
+    await page.keyboard.type("basename $PWD; git show --stat --format= | cat\n");
+    await screen.getByText("shop-1").first().waitFor();
+    await screen.getByText("1 file changed").waitFor();
+    await shot("terminal");
+    await button("New terminal").click();
+    await terminal.getByRole("tab", { name: "shop" }).waitFor();
+    await screen.getByText("$").first().waitFor();
+    await ready();
+    await page.keyboard.type("basename $PWD; sleep 600\n");
+    await screen.getByText(/^shop/).first().waitFor();
+    await page.keyboard.press("Meta+j");
+    await terminal.waitFor({ state: "hidden" });
+    await page.keyboard.press("Meta+j");
+    await page.waitForTimeout(300);
+    await button("Close terminal shop").click();
+    await page.getByText("A program is still running in it.").waitFor();
+    await button("End it and close").click();
+    await terminal.getByRole("tab", { name: "shop" }).waitFor({ state: "detached" });
+    await ready();
+    await page.keyboard.type("exit\n");
+    await terminal.waitFor({ state: "detached" });
     await button("Run checks").click();
     await page.getByText("Inconclusive", { exact: true }).first().waitFor();
     assert.equal(sent().length, 1, "checks call no model");

@@ -250,8 +250,8 @@
     "passed_after": 3
   },
   "in_the_app": {
-    "done": "question, answer, Make these changes, live progress; the window was closed during the run and the run went on",
-    "not_done": "reading the diff and taking the change in the window: the Mac's screen was locked"
+    "done": "question, answer, Make these changes, live progress, reading the diff, Take changes, the four files uncommitted in Changes. The window was closed during the run and the run went on",
+    "found": "With diff.mnemonicPrefix in the user's git settings the diff showed raw headers instead of file names. Fixed since."
   },
   "not_a_call": "A first start was refused by the agent guard, because JAMNIK_HOME lay in /private/tmp, which Codex can always read. No session began.",
   "limits": "One run of one small task. It shows that the path works, and says nothing about saving tokens."

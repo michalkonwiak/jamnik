@@ -22,6 +22,7 @@ const shortcuts = [
   ["Pull requests", "⌘3"],
   ["Usage", "⌘4"],
   ["Project", "⌘5"],
+  ["Show or hide the terminal", "⌘J"],
   ["Show or hide runs", "⌘B"],
   ["Show or hide details", "⌘\\"],
   ["Move in a list", "↑ ↓"],
