@@ -192,6 +192,28 @@ def test_a_resumed_session_stays_confined_and_reports_the_whole_session(
     assert second.session_usage
 
 
+@pytest.mark.parametrize("folder", ["bin", ".local/bin"])
+def test_a_codex_in_the_users_own_folder_does_not_open_what_is_beside_it(
+    folder: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert REAL
+    exe = tmp_path / folder / "codex"
+    exe.parent.mkdir(parents=True)
+    try:
+        os.link(os.path.realpath(REAL), exe)
+    except OSError:
+        pytest.skip("the program is on another disk")
+    monkeypatch.setenv("PATH", f"{exe.parent}{os.pathsep}{os.environ['PATH']}")
+
+    (tmp_path / "project").mkdir()
+    profile = guard.codex_profile(tmp_path / "project", writes=True)
+
+    assert f'"{exe}"="read"' in profile
+    assert f'"{exe.parent}"' not in profile
+    assert f'"{exe.parent.parent}"' not in profile
+    assert guard.codex_gap() is None, "its own program is all it needs to read"
+
+
 def test_a_fork_keeps_the_conversation_and_may_edit_only_its_own_copy(
     secrets: Path, model: Model
 ) -> None:

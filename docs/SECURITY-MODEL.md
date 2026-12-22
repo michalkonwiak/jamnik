@@ -202,6 +202,8 @@ What remains readable at every level:
 - a secret in a file with an ordinary name, or in the git history;
 - `/private/tmp` on macOS, which Codex's own minimal set includes.
 
+Codex's own program has to be readable inside its sandbox. JAMNIK allows that file, or its npm package, and not the folder it lies in, which can be `~/bin`.
+
 A session that may edit can also write to the temporary directory (`$TMPDIR`) and to package caches. A checkout kept inside the temporary directory is therefore not protected from it.
 
 ### The copy a change starts from

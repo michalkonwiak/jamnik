@@ -172,14 +172,15 @@ def _links(path: Path) -> set[str]:
 
 def _codex_itself(home: Path) -> set[str]:
     """Codex starts its own file helper inside the sandbox, so its program has to be readable, and
-    nothing else beside it: its folder also holds the sign-in."""
+    nothing else beside it: its folder can be `~/bin`, or hold the sign-in."""
     if not (found := shutil.which("codex")):
         return set()
     real = Path(os.path.realpath(found))
     packages = Path(os.environ.get("CODEX_HOME") or home / ".codex") / "packages"
     if real.is_relative_to(os.path.realpath(packages)):
         return {str(packages), str(Path(found).parent)}
-    return {str(real.parent), str(real.parent.parent), str(Path(found).parent)}
+    package = real.parent.parent  # an npm package keeps the program apart from its launcher
+    return {found, str(real), *([str(package)] if (package / "package.json").is_file() else [])}
 
 
 def _git_dir(cwd: Path) -> Path | None:
