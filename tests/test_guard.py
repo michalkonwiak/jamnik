@@ -1,6 +1,7 @@
 """What an agent may read. The profile's text and the refusals run on fakes; that Codex's own
 sandbox applies it is in tests/test_codex_contract.py."""
 
+import os
 from pathlib import Path
 
 import pytest
@@ -89,3 +90,16 @@ def test_doctor_says_what_each_agent_can_read(repo: Path, fake: Fake) -> None:
     found = {f.name: f for f in doctor.checks(scan(repo))}
     assert "cannot be read" in found["codex reach"].detail
     assert "not an operating system sandbox" in found["claude reach"].detail
+
+
+def test_doctor_asks_for_nothing_in_a_healthy_repository_with_one_agent(
+    repo: Path, fake: Fake
+) -> None:
+    (fake.log.parent / "claude").unlink()
+    path = os.pathsep.join([str(fake.log.parent), "/usr/bin", "/bin"])
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("PATH", path)
+        found = {f.name: f for f in doctor.checks(scan(repo))}
+    assert found["claude CLI"].level is doctor.Level.OK
+    assert "Claude Code hook" not in found
+    assert "jamnik command" not in found

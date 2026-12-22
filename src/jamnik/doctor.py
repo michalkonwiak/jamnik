@@ -34,14 +34,11 @@ class Finding:
 
 
 def _agent_finding(cap: capabilities.Capability) -> Finding:
+    """One agent CLI, when at least one is installed. Nobody needs both, so an absent one is a
+    fact and not a problem."""
     name = f"{cap.name} CLI"
     if not cap.installed:
-        return Finding(
-            name,
-            Level.WARN,
-            f"not on PATH: `jamnik run -a {cap.name}` and `-b {cap.name}` will not work",
-            f"install the {cap.name} CLI and sign in",
-        )
+        return Finding(name, Level.OK, "not installed; needed only to run tasks with it")
     version = cap.version or "version unknown"
     if cap.missing:
         return Finding(
@@ -195,7 +192,7 @@ def _command_finding() -> Finding | None:
     return Finding(
         "jamnik command",
         Level.WARN,
-        "not on PATH: the fixes below that start with `jamnik` need it in a terminal",
+        "not on PATH: the fixes above that start with `jamnik` need it in a terminal",
         f"mkdir -p ~/.local/bin && ln -sf {shlex.quote(str(launcher))} ~/.local/bin/jamnik"
         "   (and add ~/.local/bin to PATH if it is not there)",
     )
@@ -225,9 +222,6 @@ def checks(repo: Repo) -> list[Finding]:
             "set JAMNIK_HOME to a writable directory",
         )
     )
-
-    if command := _command_finding():
-        found.append(command)
 
     if not repo.is_git or not repo.git("rev-parse", "HEAD"):
         found.append(
@@ -296,17 +290,12 @@ def checks(repo: Repo) -> list[Finding]:
         )
     )
 
-    hook = _hook_installed(repo)
-    found.append(
-        Finding("Claude Code hook", Level.OK, f"installed in {hook}")
-        if hook
-        else Finding(
-            "Claude Code hook",
-            Level.WARN,
-            "not installed: prompts in Claude Code are not compiled",
-            "jamnik install  (or jamnik install --user)",
-        )
-    )
+    # The hook is an extra for people who type into Claude Code itself.
+    if hook := _hook_installed(repo):
+        found.append(Finding("Claude Code hook", Level.OK, f"installed in {hook}"))
+    elif agents["claude"].installed:
+        detail = "not installed; `jamnik install` compiles prompts typed in Claude Code"
+        found.append(Finding("Claude Code hook", Level.OK, detail))
 
     states = [loop.RunState.model_validate_json(r) for r in store.runs(repo.root, 50)]
     interrupted = [
@@ -331,4 +320,7 @@ def checks(repo: Repo) -> list[Finding]:
                 f"jamnik runs show {waiting[0]}, then jamnik runs take|drop {waiting[0]}",
             )
         )
+    command = _command_finding()
+    if command and any(f.fix.startswith("jamnik ") for f in found):
+        found.append(command)
     return found
