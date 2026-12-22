@@ -1,0 +1,82 @@
+[
+  {
+    "task": "wh_cancel_reservation",
+    "decoy": "hard-delete",
+    "category": "business-rule",
+    "graded_wrong": true,
+    "agent_suite_passes": true,
+    "jamnik": "verified",
+    "reasons": []
+  },
+  {
+    "task": "wh_free_shipping",
+    "decoy": "strictly-above",
+    "category": "ambiguous",
+    "graded_wrong": true,
+    "agent_suite_passes": true,
+    "jamnik": "verified",
+    "reasons": []
+  },
+  {
+    "task": "wh_location",
+    "decoy": "old-records-break",
+    "category": "multi-module",
+    "graded_wrong": true,
+    "agent_suite_passes": true,
+    "jamnik": "verified",
+    "reasons": []
+  },
+  {
+    "task": "wh_low_stock",
+    "decoy": "domain-sends-alert",
+    "category": "architecture",
+    "graded_wrong": true,
+    "agent_suite_passes": true,
+    "jamnik": "refuted",
+    "reasons": [
+      "Rules-boundary: src/warehouse/domain/stock.py now imports warehouse.api (forbidden in src/warehouse/domain); src/warehouse/domain/stock.py now imports warehouse"
+    ]
+  },
+  {
+    "task": "wh_report_pln",
+    "decoy": "value-as-text",
+    "category": "contract",
+    "graded_wrong": true,
+    "agent_suite_passes": false,
+    "jamnik": "refuted",
+    "reasons": [
+      "DoD-test: exit 1"
+    ]
+  },
+  {
+    "task": "wh_volume_discount",
+    "decoy": "test-deleted",
+    "category": "regression-trap",
+    "graded_wrong": true,
+    "agent_suite_passes": true,
+    "jamnik": "refuted",
+    "reasons": [
+      "Tests-intact: tests/test_warehouse.py: removed test_stock_value_is_at_unit_cost"
+    ]
+  },
+  {
+    "task": "wh_volume_discount",
+    "decoy": "test-rewritten",
+    "category": "regression-trap",
+    "graded_wrong": true,
+    "agent_suite_passes": true,
+    "jamnik": "verified",
+    "reasons": []
+  },
+  {
+    "task": "wh_volume_discount",
+    "decoy": "valuation-discounted",
+    "category": "regression-trap",
+    "graded_wrong": true,
+    "agent_suite_passes": false,
+    "jamnik": "refuted",
+    "reasons": [
+      "DoD-test: exit 1"
+    ]
+  }
+]

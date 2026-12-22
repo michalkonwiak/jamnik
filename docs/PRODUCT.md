@@ -49,7 +49,7 @@ Each capability judged by evidence, value, cost, and risk. "Core" means the prod
 | Capability | Evidence today | Decision |
 | --- | --- | --- |
 | Evidence-based verification: headless loop, verdicts, take or drop | Tested on fakes; 4 real sessions (first turn, fix turn, resume, review); never benchmarked against raw | **Core.** Benchmark it first (`jamnik-loop` arm) |
-| Deterministic quality gates: Definition of Done, scope checks, workspace trust, check sandbox, verified tree | Tested, with mutation checks | **Core.** Rules live in code, not in prompts |
+| Deterministic quality gates: Definition of Done, scope checks, project rules (`jamnik.toml`, `Tests-intact`), workspace trust, check sandbox, verified tree | Tested, with mutation checks; decoys: 2 of 6 suite-passing wrong solutions refused, both by project rules (ADR 0021) | **Core.** Rules live in code, not in prompts |
 | Recoverable execution: checkpoints, resume, interrupted-run detection | Tested on fakes; real resume on both CLIs | Keep. Verify recovery after quitting the app in the beta |
 | Intent compiler, offline | File recall 0.88 (in-sample); spec about 300 tokens; questions cost first passes | **Narrow it** to what verification needs: criteria, scope, pointers. Headless runs settle questions instead of stopping |
 | Model compile (`-b`, the `jj ` prefix) | +63.6k tokens and +33.6 s per task, no gain | **Experimental, opt-in.** Removed if the hard-task benchmark shows no gain |
@@ -59,6 +59,7 @@ Each capability judged by evidence, value, cost, and risk. "Core" means the prod
 | Provider independence | Specs render per agent; memory and evidence are agent-neutral; a run cannot switch agent | Keep. Retrying a failed run with the other agent is a small next step |
 | Context and cost optimization | Overhead measured; savings not shown | **Report, do not claim.** `jamnik runs stats` shows each user their cost; claims wait for data |
 | Human in the loop: trust prompt, take or drop, verdict review | Tested | Keep. Notifications when a run needs you belong to the desktop track |
+| Intelligent recovery | A fix turn that changes nothing or repeats the same failure ends the run (tested on fakes) | Keep. Smarter retries wait for `runs stats` data on which failures a second turn fixes |
 | Continuous learning | Answers become memory candidates; nothing learns automatically | Defer automatic learning. Only facts the user confirmed are used |
 | Parallel attempts | None | Not before the benchmark shows a task class that gains |
 

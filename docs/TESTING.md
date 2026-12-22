@@ -89,11 +89,12 @@ The cases in `evals/compiler/adversarial.json` flag potential unsupported detail
 
 ```sh
 uv run python -m evals.bench validate
-uv run python -m evals.bench run --repeats 3 --workers 4 --out evals/outcome/runs/m1-codex-x3.jsonl
+uv run python -m evals.bench decoys       # free: wrong solutions must fail grading
+uv run python -m evals.bench run --repeats 3 --workers 1 --out evals/outcome/runs/m1-codex-x3.jsonl
 uv run python -m evals.bench report evals/outcome/runs/m1-codex-x3.jsonl --expected-repeats 3
 ```
 
-The full run uses 25 tasks in five fixture repositories. Validation checks that the original suite passes on both the base and reference implementation. The hidden tests must fail on the base and pass on the reference. The TypeScript fixture runs on Node 24, which the runner resolves via `uvx` before execution.
+The smoke set has 25 tasks in five fixture repositories; the `warehouse` fixture adds 6 diagnostic tasks, 2 of them held out (`docs/VALIDATION.md`). `run` skips a holdout split unless `--split` names it. `decoys` grades the plausible wrong solutions in `evals/outcome/decoys/`, each of which must fail, and prints what JAMNIK's verification says about it. Validation checks that the original suite passes on both the base and reference implementation. The hidden tests must fail on the base and pass on the reference. The TypeScript fixture runs on Node 24, which the runner resolves via `uvx` before execution.
 
 The four arms use the raw request, a JAMNIK spec, pstack's poteto-mode skill with the raw request, or the skill with the JAMNIK spec. The runner includes the contents of `~/.agents/skills/poteto-mode/SKILL.md` in the pstack prompts. It uses Codex GPT-6.2 Sol with medium reasoning for both compilation and execution by default. Each trial starts in a fresh Git repository with the same fixture instructions and runs in the workspace-write sandbox. The grader restores the original test files and copies in hidden tests after the agent stops. For an intentional breaking rename, the task lists which identifiers to replace in the restored tests so their assertions still exercise the new API. The tasks use local synthetic data. The grader runs the submitted code and assumes cooperative agents.
 

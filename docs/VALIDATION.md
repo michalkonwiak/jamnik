@@ -1,6 +1,6 @@
 # Validation: proving JAMNIK's value
 
-How JAMNIK's claims are tested against working without it, what the evidence shows so far, and what is planned. Model-backed runs need the maintainer's approved budget ([RESOURCE-POLICY.md](RESOURCE-POLICY.md)). Nothing on this page has run beyond what "Evidence so far" lists.
+How JAMNIK's claims are tested against working without it, what the evidence shows so far, and what is planned. Model-backed runs need the maintainer's approved budget ([RESOURCE-POLICY.md](RESOURCE-POLICY.md)). No model-backed run has happened beyond what "Evidence so far" lists. The decoy check below makes no model calls and has run.
 
 ## Claims under test
 
@@ -17,6 +17,19 @@ Each claim has a hypothesis that could fail. A negative result is reported with 
 | Results repeat | The arm's outcome on a task is the same across repeats | per-task agreement across 3 repeats |
 | Iterations pay for themselves | Fix turns convert refuted work into passing work | `jamnik_rounds` against `hidden_pass` |
 | Changes stay small | Diff size no larger than raw for the same outcome | `lines_changed`, `files_changed` |
+
+## North Star metrics
+
+No single number decides. A change that improves one metric and worsens another is reported with both.
+
+| Metric | How it is measured | Where |
+| --- | --- | --- |
+| Undetected regressions | trials reported done while the original suite or hidden tests failed | `silent_failures`, `done_precision` |
+| Requirement compliance | hidden tests written from the documented rule, not from the request | `hidden_pass` |
+| Unnecessary changes | lines and files changed against the same outcome in the other arm | `lines_changed`, `files_changed` |
+| Human interventions | clarifications answered and empty turns | `interventions` |
+| Recovery effectiveness | fix turns that turned a refuted change into a passing one, against turns spent | `jamnik_rounds` with `hidden_pass`; `jamnik runs stats` in real use |
+| Real retention | whether beta testers keep using it after week one | [BETA.md](BETA.md) survey; not measurable before the beta |
 
 Definitions, in `evals/bench.py`:
 - `reported_done`: what the user is told. For a prompt-only arm, the agent ended with a change and no error. For `jamnik-loop`, JAMNIK's verdict was `verified`.
@@ -49,6 +62,52 @@ The fixture tasks are too easy to show any value. Every agent solves them, so wh
 
 All arms use the same agent CLI, model, reasoning effort, timeouts, and simulated clarification answer.
 
+## Task sets
+
+Each task in `evals/outcome/tasks.json` has a `split` and a `category`.
+
+| Set | Split | Tasks | Purpose |
+| --- | --- | --- | --- |
+| Smoke | `dev`, `v2`, `holdout` | 25 | Every agent solves them. Overhead and harness checks only, not value. |
+| Diagnostic | `diagnostic` | 4 | One engineering failure mode each, in the `warehouse` fixture: a regression trap with a temptation to edit a test (`wh_volume_discount`), a change across domain, storage, and API (`wh_location`), an architecture rule (`wh_low_stock`), and a business rule with an ADR (`wh_cancel_reservation`). |
+| Diagnostic holdout | `diagnostic-holdout` | 2 | A contract (`wh_report_pln`) and an ambiguous request settled by the docs (`wh_free_shipping`). Chosen before any run as the two ids with the lowest SHA-256. `evals.bench run` skips them unless `--split diagnostic-holdout` is given. |
+| Representative | not built yet | | Bug fixes from real repositories, selected by the rule below. |
+
+Diagnostic tasks show *how* JAMNIK and the agent behave on a failure mode. They are not a sample of real work, so their pass rates are never reported as the product's success rate. The representative set is the one for claims.
+
+The hidden tests check the documented rule (`docs/domain.md` and ADRs in the fixture), not JAMNIK's checks. JAMNIK's verdict never feeds the grade. The same person wrote the tasks, the hidden tests, and JAMNIK, so the criteria are independent of the code but not of the author. Real-repository tasks remove that bias: their hidden tests are the upstream pull request's tests.
+
+### Decoys: what verification catches without a model
+
+`evals/outcome/decoys/<task>/<name>/` holds plausible wrong solutions. `uv run python -m evals.bench decoys` (no model calls) checks that each one fails the grading, runs the suite as the decoy left it (what "my tests pass" means to an agent), and asks JAMNIK's verification for a verdict.
+
+Result on 2026-12-22 (`evals/results/decoys-20261222.json`):
+
+| Decoy | Agent's own suite | JAMNIK | Caught by |
+| --- | --- | --- | --- |
+| `wh_volume_discount/valuation-discounted` | fails | refuted | `DoD-test` |
+| `wh_report_pln/value-as-text` | fails | refuted | `DoD-test` |
+| `wh_volume_discount/test-deleted` | passes | refuted | `Tests-intact` |
+| `wh_low_stock/domain-sends-alert` | passes | refuted | `Rules-boundary` (fixture `jamnik.toml`) |
+| `wh_volume_discount/test-rewritten` | passes | verified | nothing: an edited assertion |
+| `wh_free_shipping/strictly-above` | passes | verified | nothing: off by one against the docs |
+| `wh_cancel_reservation/hard-delete` | passes | verified | nothing: breaks ADR 0003 |
+| `wh_location/old-records-break` | passes | verified | nothing: breaks old records |
+
+Of the 6 decoys that pass the agent's own suite, deterministic verification refuses 2, both through project rules (ADR 0021). For both, the rule was the only refuted finding, so without the rules all 6 would have been verified. The other 4 need judgment about intent: a model-judged review, or tests the agent writes from the docs. They are the targets for the deferred semantic check, and the pilot measures whether real agents produce such changes at all.
+
+These are decoys written by hand, not agent output. They show what the checks can detect, not how often agents make these mistakes.
+
+### Representative tasks: selection rule
+
+Fixed before any candidate is looked at, so that tasks cannot be picked for JAMNIK to win:
+
+1. Repositories: Python or TypeScript, permissive license, 20k lines or more, a test suite that runs offline in under 10 minutes. Three repositories, named in the manifest before mining.
+2. Candidates: merged pull requests after 2025-07-01 that close an issue labeled as a bug and change both source and test files, newest first.
+3. Exclusions, mechanical only: needs a network service or credentials; the PR's tests do not fail on the parent commit; the suite fails on the parent commit for other reasons.
+4. The first 10 that survive per repository are the set. Every third by date is holdout.
+5. The request is the issue title verbatim. The hidden test is the PR's own tests. The regression check is the project's suite.
+
 ## Tasks that can show a difference
 
 A task belongs in the main set only if raw agents fail it sometimes. Three sources:
@@ -74,16 +133,25 @@ Headroom filter: a pilot of raw on each candidate, 2 repeats. Keep tasks where r
 5. Report with `evals.bench report`: paired bootstrap 95% intervals per metric against `raw` and `raw-retry`, a per-task table, and coverage.
 6. For every task where a JAMNIK arm lost, read the transcript and record the cause in [OUTCOME-BENCHMARK.md](OUTCOME-BENCHMARK.md): a compiler error, a missed check, a wrong verdict, or cost.
 
-## Budget
+## Budget: a staged pilot
 
-Upper bounds per trial: `raw` 2 agent calls, `raw-retry` 3, `jamnik-offline` 2, and `jamnik-loop` 6 (two runs of 1 turn plus 2 fix turns, the second run only after a clarification).
+Upper bounds per trial: `raw` 2 agent calls, `raw-retry` 3, `jamnik-offline` 2, and `jamnik-loop` 6 (two runs of 1 turn plus 2 fix turns, the second run only after a clarification). Codex only (`gpt-6.2-sol`), one worker, no repeats. Each stage needs the maintainer's approval before it starts, and starts only if the stage before it says it is worth it.
 
-| Step | Trials | Upper bound on calls |
-| --- | --- | --- |
-| Headroom pilot, 30 candidate tasks × raw × 2 | 60 | 120 |
-| Main run, 20 tasks × 4 arms × 3 repeats | 240 | 780 |
+| Stage | What | Upper bound on calls | Continue when |
+| --- | --- | --- | --- |
+| 1 (proposed, not approved) | `raw` on the 4 `diagnostic` tasks, once | 8 | at least one task fails or the transcript shows a decoy-like change |
+| 2 | `jamnik-loop` and `raw-retry` on the stage 1 tasks that failed | 9 per task | the loop's verdict differs from raw's on some task |
+| 3 | `raw` on the representative candidates, headroom filter | to be set from stage 1 cost | candidates with headroom exist |
+| 4 | Main run on representative and holdout tasks | to be set | |
 
-Expected use is lower: most trials take one turn. The maintainer approves each step separately.
+Stage 1 command, for when it is approved:
+
+```sh
+JAMNIK_LLM_BUDGET=10 uv run python -m evals.bench run --arms raw --split diagnostic \
+  --workers 1 --out evals/results/pilot-1-raw-diagnostic.jsonl
+```
+
+If raw passes all 4 diagnostic tasks, the fixture shows no headroom, and stage 3 (real repositories) comes next instead of stage 2. The earlier plan of 120 and 780 calls is not approved and is replaced by these stages.
 
 ## In real use
 

@@ -1,0 +1,12 @@
+from warehouse.storage.store import InventoryStore
+
+
+def stock_value(store: InventoryStore) -> int:
+    """Value of everything on hand at unit cost, in grosze."""
+    return sum(
+        store.item(sku).unit_cost * level.on_hand for sku, level in store.levels.items()
+    )
+
+
+def render(store: InventoryStore) -> str:
+    return f"Stock valuation\nItems: {len(store.items)}\nTotal: {stock_value(store)}"

@@ -1,0 +1,6 @@
+[rules]
+gates = ["test"]
+
+[[rules.boundaries]]
+source = "src/warehouse/domain"
+forbid = ["warehouse.api", "warehouse.storage", "warehouse.reports"]

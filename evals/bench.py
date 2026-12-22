@@ -22,8 +22,9 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from functools import cache
@@ -41,6 +42,7 @@ from jamnik.compiler import compile_task
 from jamnik.providers import agent_env
 from jamnik.render import Target, render
 from jamnik.repo import scan
+from jamnik.verify import Verdict
 
 ROOT = Path(__file__).parent / "outcome"
 RUNS = ROOT / "runs"
@@ -84,6 +86,9 @@ class Task:
     split: str
     raw: str
     clarify: str
+    # smoke: the 25 original tasks every agent solves (a cost check, not a value test);
+    # otherwise the diagnostic scenario the task probes (docs/VALIDATION.md).
+    category: str = "smoke"
     suite_renames: dict[str, str] = field(default_factory=dict[str, str])
 
 
@@ -127,8 +132,29 @@ class Result:
         )
 
 
+def is_holdout(task: Task) -> bool:
+    """Held-out tasks run only when `--split` names their split, never by default or by id, so
+    a tuning run cannot touch them by accident."""
+    return task.split.endswith("holdout")
+
+
 def load_tasks() -> list[Task]:
     return [Task(**t) for t in json.loads((ROOT / "tasks.json").read_text())]
+
+
+def select_tasks(available: list[Task], split: str | None, ids: str | None) -> list[Task]:
+    task_ids = {t.strip() for t in ids.split(",")} if ids else None
+    if task_ids and (unknown := task_ids - {t.id for t in available}):
+        raise typer.BadParameter(f"unknown tasks {sorted(unknown)}")
+    selected = [
+        t
+        for t in available
+        if (split == t.split or (split is None and not is_holdout(t)))
+        and (task_ids is None or t.id in task_ids)
+    ]
+    if not selected:
+        raise typer.BadParameter("no tasks match the requested split and task ids")
+    return selected
 
 
 def protocol_manifest(skill: str) -> dict[str, Any]:
@@ -228,8 +254,8 @@ def prepare(task: Task, dest: Path) -> Path:
     return dest
 
 
-def overlay(task: Task, workdir: Path) -> None:
-    ref = ROOT / "reference" / task.id
+def overlay(task: Task, workdir: Path, source: Path | None = None) -> None:
+    ref = source or ROOT / "reference" / task.id
     for src in ref.rglob("*"):
         if src.is_file():
             target = workdir / src.relative_to(ref)
@@ -426,11 +452,7 @@ def loop_trial(task: Task, workdir: Path, model: str, result: Result) -> Path:
     from jamnik import loop, store, trust
     from jamnik.agents import make_agent
 
-    saved = {k: os.environ.get(k) for k in ("JAMNIK_HOME", "PATH", "VIRTUAL_ENV")}
-    # Process-wide, which is safe because evals/quota.py caps workers at 1.
-    os.environ["JAMNIK_HOME"] = str(workdir.parent / "jamnik-home")
-    os.environ.pop("VIRTUAL_ENV", None)
-    try:
+    with jamnik_env(workdir.parent / "jamnik-home"):
         repo = scan(workdir)
         trust.grant(repo)
         started = time.monotonic()
@@ -445,12 +467,8 @@ def loop_trial(task: Task, workdir: Path, model: str, result: Result) -> Path:
                 compiled.spec, compile_id, repo, "codex", model, loop.Limits(**LOOP_LIMITS)
             )
             if not is_node(workdir):
-                # The run's worktree gets its own environment, active the way a developer
-                # activates a project's: a bare `pytest` check must not find this harness's.
                 python_env(Path(state.worktree))
-                os.environ["PATH"] = os.pathsep.join(
-                    [str(Path(state.worktree) / ".venv/bin"), *_without_harness_venv(saved["PATH"])]
-                )
+                activate(Path(state.worktree))
             state = loop.drive(state, compiled.spec, make_agent("codex", model))
             result.input_tokens += state.tokens
             result.turns += 1 + state.rounds
@@ -470,6 +488,17 @@ def loop_trial(task: Task, workdir: Path, model: str, result: Result) -> Path:
         if state.status is loop.Status.FAILED:
             result.error = f"agent error: {(state.message or state.note or '')[-300:]}"
         return Path(state.worktree)
+
+
+@contextmanager
+def jamnik_env(home: Path) -> Iterator[None]:
+    """A JAMNIK store of the trial's own, outside this harness's environment. Process-wide,
+    which is safe because evals/quota.py caps workers at 1."""
+    saved = {k: os.environ.get(k) for k in ("JAMNIK_HOME", "PATH", "VIRTUAL_ENV")}
+    os.environ["JAMNIK_HOME"] = str(home)
+    os.environ.pop("VIRTUAL_ENV", None)
+    try:
+        yield
     finally:
         for key, value in saved.items():
             if value is None:
@@ -478,9 +507,12 @@ def loop_trial(task: Task, workdir: Path, model: str, result: Result) -> Path:
                 os.environ[key] = value
 
 
-def _without_harness_venv(path: str | None) -> list[str]:
+def activate(tree: Path) -> None:
+    """Make `tree`'s environment active the way a developer activates a project's: a bare
+    `pytest` check must find it, not this harness's."""
     venv = str(PROJECT / ".venv")
-    return [p for p in (path or "").split(os.pathsep) if p and not p.startswith(venv)]
+    rest = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p and not p.startswith(venv)]
+    os.environ["PATH"] = os.pathsep.join([str(tree / ".venv/bin"), *rest])
 
 
 @app.command()
@@ -505,6 +537,78 @@ def validate() -> None:
     raise typer.Exit(1 if bad else 0)
 
 
+def jamnik_verdict(task: Task, workdir: Path) -> tuple[str, list[str]]:
+    """What JAMNIK's verification alone says about the change in `workdir`, with no model call:
+    the offline spec, the repository's checks, the criteria, and the project rules. `refuted`
+    means a headless run would not report done; `verified` means it would."""
+    from jamnik import store, trust, verify
+
+    with jamnik_env(workdir.parent / "jamnik-home"):
+        if not is_node(workdir):
+            activate(workdir)
+        repo = scan(workdir)
+        trust.grant(repo)
+        spec = compile_task(task.raw, repo, None).spec
+        bundle = verify.verify(spec, store.record(repo.root, "offline", None, spec, None), repo)
+    findings = [*bundle.checks, *bundle.criteria]
+    refuted = [f"{f.id}: {f.reason}"[:160] for f in findings if f.verdict is Verdict.REFUTED]
+    if refuted:
+        return "refuted", refuted
+    if any(c.verdict is not Verdict.CONFIRMED for c in bundle.checks):
+        return "inconclusive", [f"{c.id}: {c.reason}"[:160] for c in bundle.checks]
+    return "verified", []
+
+
+@app.command()
+def decoys(
+    out: Annotated[Path | None, typer.Option(help="Write the results as JSON")] = None,
+) -> None:
+    """Plausible wrong solutions (`evals/outcome/decoys/<task>/<name>/`): each must fail the
+    hidden or original tests, which checks that the grading criteria tell them apart. Also
+    shows whether the agent's own view of the suite passes and what JAMNIK's verification says.
+    No model calls."""
+    tasks = {t.id: t for t in load_tasks()}
+    rows: list[dict[str, Any]] = []
+    for folder in sorted((ROOT / "decoys").glob("*/*")):
+        task = tasks[folder.parent.name]
+        with tempfile.TemporaryDirectory() as tmp:
+            work = prepare(task, Path(tmp) / "work")
+            overlay(task, work, folder)
+            python = str(work / ".venv/bin/python")
+            # The suite as the agent left it, edited tests included: what "my tests pass" means.
+            seen = sh([python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests"], work)
+            verdict, reasons = jamnik_verdict(task, work)
+            hidden, suite, _ = grade(task, work)
+        rows.append(
+            {
+                "task": task.id,
+                "decoy": folder.name,
+                "category": task.category,
+                "graded_wrong": not (hidden and suite),
+                "agent_suite_passes": seen.returncode == 0,
+                "jamnik": verdict,
+                "reasons": reasons,
+            }
+        )
+        r = rows[-1]
+        typer.echo(
+            f"{'ok ' if r['graded_wrong'] else 'BAD'} {task.id:22} {folder.name:22} "
+            f"own suite {'passes' if r['agent_suite_passes'] else 'fails '}  jamnik {verdict}"
+        )
+        for reason in reasons[:2]:
+            typer.echo(f"      {reason}")
+    caught = sum(r["jamnik"] != "verified" for r in rows)
+    looks_done = [r for r in rows if r["agent_suite_passes"]]
+    typer.echo(
+        f"\n{len(rows)} decoys; JAMNIK did not report done on {caught}; "
+        f"{len(looks_done)} pass the suite as the agent left it, and JAMNIK caught "
+        f"{sum(r['jamnik'] != 'verified' for r in looks_done)} of those"
+    )
+    if out:
+        out.write_text(json.dumps(rows, indent=2, ensure_ascii=False) + "\n")
+    raise typer.Exit(0 if all(r["graded_wrong"] for r in rows) else 1)
+
+
 @app.command()
 def run(
     arms: Annotated[str, typer.Option(help="Comma-separated arms")] = ",".join(ARMS),
@@ -512,7 +616,10 @@ def run(
     workers: int = 1,
     model: Annotated[str, typer.Option(help="Codex executor model")] = MODEL,
     compile_model: str = MODEL,
-    split: Annotated[str | None, typer.Option(help="Only tasks in this split")] = None,
+    split: Annotated[
+        str | None,
+        typer.Option(help="Only tasks in this split; holdout splits run only when named"),
+    ] = None,
     tasks: Annotated[str | None, typer.Option(help="Comma-separated task ids")] = None,
     out: Annotated[Path | None, typer.Option(help="JSONL to append to (resumes)")] = None,
 ) -> None:
@@ -528,17 +635,7 @@ def run(
         skill = PSTACK_SKILL.read_text()
     if repeats < 1 or workers < 1:
         raise typer.BadParameter("repeats and workers must be positive")
-    task_ids = {t.strip() for t in tasks.split(",")} if tasks else None
-    available = load_tasks()
-    if task_ids and (unknown_tasks := task_ids - {t.id for t in available}):
-        raise typer.BadParameter(f"unknown tasks {sorted(unknown_tasks)}")
-    selected = [
-        t
-        for t in available
-        if (split is None or t.split == split) and (task_ids is None or t.id in task_ids)
-    ]
-    if not selected:
-        raise typer.BadParameter("no tasks match the requested split and task ids")
+    selected = select_tasks(load_tasks(), split, tasks)
     if any(is_node(ROOT / "repos" / task.repo) for task in selected):
         node_dir()
     RUNS.mkdir(parents=True, exist_ok=True)

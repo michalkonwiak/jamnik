@@ -19,9 +19,9 @@ What comes next and what has to be true before it starts. A feature is added whe
 
 The gate for everything below. Plan: [VALIDATION.md](VALIDATION.md).
 
-1. Build tasks with headroom (free): regression traps in the fixtures, then bug-fix tasks from real repositories at pinned commits. The `raw-retry` control arm is built.
-2. Headroom pilot: raw only, about 120 calls at most.
-3. Main run: `raw`, `raw-retry`, `jamnik-offline`, `jamnik-loop`, 3 repeats, about 780 calls at most.
+1. Build tasks with headroom (free): diagnostic tasks and decoys in the `warehouse` fixture are built; bug-fix tasks from real repositories, selected by a rule fixed in advance, are next. The `raw-retry` control arm is built.
+2. Staged pilot, each stage approved separately: stage 1 is `raw` on the 4 diagnostic tasks, at most 8 calls ([VALIDATION.md](VALIDATION.md) "Budget").
+3. Main run on representative and holdout tasks: `raw`, `raw-retry`, `jamnik-offline`, `jamnik-loop`, sized from the pilot.
 4. Publish the results, negative ones included, with a cause for every JAMNIK loss. Then decide on model compile (keep or remove) and on the compiler's scope.
 
 Exit: a holdout result for silent failures, first pass, regressions, tokens, and interventions, against `raw` and `raw-retry`.
@@ -44,6 +44,9 @@ Exit: a holdout result for silent failures, first pass, regressions, tokens, and
 | Linux check sandbox | Linux users ask for headless runs |
 | Graph-based context ranking or tree-sitter | The large-repository eval shows the lexical ranking failing |
 | Parallel attempts | The benchmark shows a task class where one attempt often fails |
+| Model-judged intent check (ADR 0021) | The pilot shows real agents producing changes like the 4 decoys verification misses (`evals/results/decoys-20261222.json`) |
+| Lazy baseline: skip the pre-run checks for low-risk tasks | Run data shows baseline check time is a large share of a run |
+| Old tests against new code, as evidence for the user | The edited-assertion decoy shows up in real runs |
 
 ## Not planned
 

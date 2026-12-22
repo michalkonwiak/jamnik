@@ -30,6 +30,7 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 - Benchmark arms `jamnik-loop` (the full headless loop) and `raw-retry` (one more turn without evidence, the control for extra turns), and the trust-in-done metrics `silent_failures` and `done_precision` in `evals.bench report` (ADR 0020, `docs/VALIDATION.md`).
 - Project rules in `jamnik.toml` (ADR 0021): protected paths, paths that need your approval, import boundaries, change-size limits, and required quality gates, checked by code on every agent change. `Tests-intact` is on by default: a change that removes an existing test or newly skips one is refuted unless you asked for it. `jamnik.toml` is covered by workspace trust, and `jamnik doctor` shows the rules in force.
 - A headless run stops instead of spending another fix turn when the last turn changed nothing or left the same checks failing with the same output.
+- Benchmark: a `warehouse` fixture with diagnostic and held-out tasks, plausible wrong solutions checked by `evals.bench decoys` (no model calls), and holdout splits that run only when named (`docs/VALIDATION.md`).
 - The macOS app carries its own Python and Core (ADR 0019, `scripts/bundle_core.py`): it needs no separate install. Its notices cover the Python runtime and every library linked into it. `jamnik doctor` reports when `jamnik` is not on `PATH` and prints the command that links the app's launcher. The release workflow can run by hand to build the artifacts without a tag.
 
 ### Changed

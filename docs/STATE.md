@@ -88,6 +88,10 @@ Start a session here. Update this file after each finished stage. Rules for mode
   - Added: the `jamnik-loop` benchmark arm with `silent_failures` and `done_precision` (tested with a fake agent only); `jamnik runs stats`; headless runs settle open questions instead of telling the agent to ask.
   - Fixed in the harness: a bare `pytest` check in a loop trial found the harness's own venv. Trials now activate the run worktree's environment.
   - Plans: [VALIDATION.md](VALIDATION.md) (hard tasks, a `raw-retry` control, budget bounds), [BETA.md](BETA.md) (closed beta, scenarios, signals), and [ROADMAP.md](ROADMAP.md) rebuilt around the validation gate.
+- **Engineering layer (2026-12-22): ADR 0021, verified with fake agents and decoys only.** The six hypotheses from the maintainer were audited: policy engine, deterministic change checks, and recovery built; model-judged intent, adaptive context, adaptive execution beyond `policy.workflow`, and learning from rejected runs deferred, each with the evidence it waits for.
+  - Built: project rules in `jamnik.toml` (`rules.py`: protected, approve, boundaries, size, gates) and `Tests-intact` on by default; `jamnik.toml` in the trust hash and read from the origin; `doctor` shows the rules. A fix turn that changes nothing or repeats the same failure ends the run.
+  - Benchmark, free: the `warehouse` fixture with 4 diagnostic and 2 held-out tasks (all 31 tasks pass `evals.bench validate`), `run` skips holdout splits unless named, 8 decoys with `evals.bench decoys`. Decoys: JAMNIK refused 4 of 8, and 2 of the 6 that pass the agent's own suite, both through the new rules (`evals/results/decoys-20261222.json`).
+  - Waiting for approval: pilot stage 1, `raw` on the 4 diagnostic tasks, at most 8 Codex calls (VALIDATION.md "Budget").
 
 ## What the measurements say
 
@@ -105,7 +109,7 @@ Start a session here. Update this file after each finished stage. Rules for mode
 
 ## Next tasks
 
-1. **Validation (needs budget):** build hard tasks (free; the `raw-retry` and `jamnik-loop` arms exist), then ask the maintainer to approve the headroom pilot (at most 120 calls) ([VALIDATION.md](VALIDATION.md)).
+1. **Validation:** pilot stage 1 waits for approval (at most 8 calls). Free meanwhile: mine representative tasks from real repositories by the selection rule in [VALIDATION.md](VALIDATION.md), and validate them with `evals.bench validate`.
 2. **v0.1.0 checklist ([RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md)):** run the release workflow by hand and install its `.dmg` on a clean account; merge the changelog sections. The real-session rows need a small model budget from the maintainer.
 3. **Model checks waiting for a budget:** one high-risk headless run with the unattended workflow (about 2 calls) to confirm the agent now carries the task out; one isolated Claude headless run on `shop_discount_rounding` (1 call) to compare its tokens with the 154,948 of the non-isolated run in `evals/results/headless-real-20261221.json`. The 2026-12-21 budgets (6 + 6 calls) are spent.
 4. **Client registration:** try `jamnik mcp` in Claude Code, Codex, and Cursor (the maintainer's sessions, no extra eval calls).

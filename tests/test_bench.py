@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import typer
 
 from evals.quota import BudgetError, require_budget
 
@@ -197,3 +198,35 @@ def test_the_loop_is_paired_against_raw_and_the_retry_control(tmp_path: Path) ->
 
     assert report["jamnik-loop"]["hidden_pass_vs_raw"]["diff"] == 1.0
     assert report["jamnik-loop"]["hidden_pass_vs_raw-retry"]["diff"] == 0.0
+
+
+def test_held_out_tasks_run_only_when_their_split_is_named() -> None:
+    from evals import bench
+
+    tasks = bench.load_tasks()
+    held_out = {t.id for t in tasks if t.split == "diagnostic-holdout"}
+    assert held_out
+
+    assert not held_out & {t.id for t in bench.select_tasks(tasks, None, None)}
+    with pytest.raises(typer.BadParameter, match="no tasks match"):
+        bench.select_tasks(tasks, None, ",".join(sorted(held_out)))
+    named = bench.select_tasks(tasks, "diagnostic-holdout", None)
+    assert {t.id for t in named} == held_out
+
+
+def test_decoys_fail_grading_and_show_what_verification_catches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from typer.testing import CliRunner
+
+    from evals import bench
+
+    _offline_env(monkeypatch)
+    result = CliRunner().invoke(bench.app, ["decoys"])
+
+    assert result.exit_code == 0, result.output
+    lines = {line.split()[2]: line for line in result.output.splitlines() if line[:3] == "ok "}
+    assert "jamnik refuted" in lines["test-deleted"]
+    assert "jamnik refuted" in lines["domain-sends-alert"]
+    # Known gap: an edited assertion keeps the suite green and nothing deterministic notices.
+    assert "jamnik verified" in lines["test-rewritten"]
