@@ -79,6 +79,7 @@ export function useRunEvents(ready: boolean, onEnd: (run: RunView) => void) {
       else {
         void client.invalidateQueries({ queryKey: keys.usage });
         void client.invalidateQueries({ queryKey: keys.openRuns });
+        void client.invalidateQueries({ queryKey: keys.doctor(run.repo) });
         // Taking or dropping a finished run is an event too, but not its end.
         if (working.delete(run.id)) ended.current(run);
       }

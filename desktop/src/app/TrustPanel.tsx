@@ -32,6 +32,7 @@ function useTrustAction(root: string) {
     onSuccess: (trust: Trust) => {
       client.setQueryData(keys.trust(root), trust);
       void client.invalidateQueries({ queryKey: keys.projects });
+      void client.invalidateQueries({ queryKey: keys.doctor(root) });
     },
   });
 }

@@ -29,7 +29,7 @@ export function ChangesView({
   onOpenRun,
 }: {
   project: Project;
-  /** Unfinished commit messages by project, kept while the window is open. */
+  /** Unfinished commit messages by project, kept until they are used. */
   drafts: Map<string, string>;
   onOpenRun: (id: number) => void;
 }) {
@@ -390,11 +390,13 @@ function CommitBox({
   const [message, setMessage] = useState(drafts.get(project.root) ?? "");
   const [hooks, setHooks] = useState(true);
   const write = (text: string) => {
-    drafts.set(project.root, text);
+    if (text) drafts.set(project.root, text);
+    else drafts.delete(project.root);
     setMessage(text);
   };
   const propose = useMutation({
     mutationFn: () => call("git.propose", { repo: project.root }),
+    onMutate: () => message,
     onSuccess: (p) => write(p.message),
   });
   const commit = useMutation({
@@ -434,9 +436,14 @@ function CommitBox({
               ? `From ${propose.data.source}.`
               : ""}
         </span>
-        <Quiet disabled={propose.isPending} onClick={() => propose.mutate()}>
-          Suggest a message
-        </Quiet>
+        <span className="flex gap-3">
+          {propose.data?.message === message && propose.context?.trim() && propose.context !== message && (
+            <Quiet onClick={() => write(propose.context!)}>Put mine back</Quiet>
+          )}
+          <Quiet disabled={propose.isPending} onClick={() => propose.mutate()}>
+            Suggest a message
+          </Quiet>
+        </span>
       </div>
       <Button variant="primary" shortcut="⌘↵" disabled={!ready} onClick={() => commit.mutate()}>
         {commit.isPending ? "Committing…" : files ? `Commit ${counted(files, "file")}` : "Commit the merge"}

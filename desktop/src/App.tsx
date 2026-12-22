@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
-import { Activity, lazy, type ReactNode, Suspense, useCallback, useEffect, useState } from "react";
+import { Activity, lazy, type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { pickProject } from "./app/actions";
 import { ChangesView } from "./app/ChangesView";
 import { type Basis, Composer, type Draft } from "./app/Composer";
@@ -16,7 +16,7 @@ import { PullsView } from "./app/PullsView";
 import { RunPanel } from "./app/RunPanel";
 import { Runs } from "./app/Runs";
 import { Settings } from "./app/Settings";
-import { readLocal, saveLocal } from "./app/storage";
+import { Drafts, readLocal, saveLocal } from "./app/storage";
 import { useTheme } from "./app/theme";
 import { UsageView } from "./app/UsageView";
 import { Welcome } from "./app/Welcome";
@@ -38,8 +38,8 @@ export function App() {
   const [theme, setTheme, themeError] = useTheme();
   const preferences = usePreferences();
   const [dialog, setDialog] = useState<"settings" | "commands" | "guide" | null>(null);
-  const [drafts] = useState(() => new Map<string, Draft>());
-  const [messages] = useState(() => new Map<string, string>());
+  const [drafts] = useState(() => new Drafts<Draft>("jamnik.drafts"));
+  const [messages] = useState(() => new Drafts<string>("jamnik.messages"));
   const wide = useWide();
   const docked = useWide(DOCKED);
   const [navigation, setNavigation] = useState<boolean | null>(null);
@@ -53,6 +53,12 @@ export function App() {
   // A major protocol change means this app and Core disagree on the contract.
   const compatible = init.data?.protocol.split(".")[0] === PROTOCOL.split(".")[0];
   const connected = ready && init.isSuccess && compatible;
+
+  // Core started again, after a crash or an update: what happened meanwhile sent no event here.
+  const connections = useRef(0);
+  useEffect(() => {
+    if (connected && connections.current++ > 0) void client.invalidateQueries();
+  }, [connected, client]);
 
   const projects = useQuery({
     queryKey: keys.projects,

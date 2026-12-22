@@ -13,7 +13,7 @@ export class Recovery extends Component<{ children: ReactNode }> {
         <Dog height={72} mood="asleep" />
         <h1 className="display text-[34px]">The workspace couldn’t load</h1>
         <p className="max-w-[46ch] text-[14px] leading-relaxed text-muted">
-          Reload the window to reconnect to Core. Unsaved drafts in this window will be lost.
+          Reload the window to reconnect to Core. What you typed and did not send is kept.
         </p>
         <Button className="self-start" variant="primary" size="lg" onClick={() => location.reload()}>
           Reload workspace

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Drafts } from "./storage";
 import { answers, followUp, MODES, modeInfo } from "../core/modes";
 import { runModel } from "../core/models";
 import type { Choice, Mode, RunView } from "../core/protocol";
@@ -10,6 +11,9 @@ import { Workspace } from "./layout";
 import type { RunProps } from "./RunPanel";
 import { Activity, Busy, FailureNote, OverBudget, RunDetails, SoFar, useRunActions } from "./run-parts";
 import { TrustReview } from "./TrustPanel";
+
+/** Follow-ups typed and not sent, by run. */
+const replies = new Drafts<string>("jamnik.replies");
 
 /** A question and its answer. The answer is the page; how it was made stays beside it. */
 export function AnswerPanel({
@@ -25,7 +29,12 @@ export function AnswerPanel({
   const can = actions(run);
   const ran = runModel(run);
   const working = run.status === "running" && !run.interrupted;
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => replies.get(String(run.id)) ?? "");
+  const write = (next: string) => {
+    if (next) replies.set(String(run.id), next);
+    else replies.delete(String(run.id));
+    setText(next);
+  };
   const [mode, setMode] = useState<Mode>(run.mode);
   const latest = useRef<HTMLElement>(null);
   const count = run.exchanges.length;
@@ -38,7 +47,7 @@ export function AnswerPanel({
   const last = run.exchanges.at(-1);
   const send = () => {
     if (!text.trim() || act.isPending) return;
-    act.mutate({ reply: text.trim(), mode }, { onSuccess: () => setText("") });
+    act.mutate({ reply: text.trim(), mode }, { onSuccess: () => write("") });
   };
 
   // Nothing starts here: the composer shows the plan of the change first.
@@ -136,7 +145,7 @@ export function AnswerPanel({
             rows={1}
             value={text}
             placeholder="Ask a follow-up"
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => write(e.target.value)}
             onKeyDown={(e) => {
               if (e.key !== "Enter" || !e.metaKey) return;
               e.preventDefault();
