@@ -337,7 +337,13 @@ def _try_codex() -> str | None:
         return None
     if said.startswith("readable"):
         return f"Codex's sandbox let a test through ({said.removeprefix('readable').split()})"
-    reason = (out.stderr.strip().splitlines() or [f"exit {out.returncode}"])[-1]
+    reason = f"exit {out.returncode}"
+    for line in map(str.strip, out.stderr.splitlines()):
+        if not line or line.startswith(("at ", "Node.js v")):
+            continue
+        reason = line
+        if line.lower().startswith(("error:", "error [")):
+            break
     return f"Codex could not start its sandbox with JAMNIK's permission profile: {reason[:300]}"
 
 

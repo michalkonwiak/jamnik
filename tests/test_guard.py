@@ -30,6 +30,30 @@ def test_codex_is_not_started_when_its_sandbox_lets_a_secret_through(
     assert guard.reach("codex").protection is Protection.NONE
 
 
+@pytest.mark.parametrize(
+    ("stderr", "expected"),
+    [
+        (
+            "node:internal/modules/cjs/loader:1\nError: Cannot find module 'codex'\n"
+            "    at resolve (loader:1)\n  code: 'MODULE_NOT_FOUND'\n}\n\nNode.js v24.24.0",
+            "Error: Cannot find module 'codex'",
+        ),
+        ("warning\npermission denied\n    at main (file:1)\nNode.js v24.24.0", "permission denied"),
+        (" \n", "exit 1"),
+        ("x" * 301, "x" * 300),
+    ],
+)
+def test_codex_startup_reason(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch, stderr: str, expected: str
+) -> None:
+    monkeypatch.setattr(guard, "codex_flags", lambda root, writes: [])
+    exe = fake.log.parent / "codex"
+    exe.write_text(f"#!/bin/sh\ncat >&2 <<'EOF'\n{stderr}\nEOF\nexit 1\n")
+    assert guard.codex_gap() == (
+        f"Codex could not start its sandbox with JAMNIK's permission profile: {expected}"
+    )
+
+
 def test_an_updated_codex_is_checked_again(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
     assert guard.codex_gap() is None
     monkeypatch.setenv("FAKE_SANDBOX", "readable\n-home")
