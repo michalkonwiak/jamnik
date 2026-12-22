@@ -17,6 +17,7 @@ off mid-call runs again and sees the worktree as the interrupted call left it.
 
 from __future__ import annotations
 
+import fcntl
 import os
 import re
 import subprocess
@@ -259,6 +260,9 @@ def worktree_root() -> Path:
     return store.db_path().parent / "worktrees"
 
 
+CLAIM_TRIES = 10
+
+
 class RunBusy(Exception):
     """Another live process is driving this run."""
 
@@ -269,39 +273,52 @@ def lock_path(run_id: int) -> Path:
 
 def holder(run_id: int) -> int | None:
     """The live process driving this run, or None when nobody is (never started, finished, or
-    the process died: an interrupted run)."""
+    the process died: an interrupted run). The kernel's lock on the file decides, not the number
+    in it: after a restart of the machine that number can belong to any program."""
     try:
-        pid = int(lock_path(run_id).read_text())
+        with lock_path(run_id).open() as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return int(f.read())
     except (OSError, ValueError):
         return None
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return None
-    except PermissionError:
-        return pid
-    return pid
+    return None
+
+
+def _lock(path: Path) -> int | None:
+    """An open file with this process's lock on it, or None when another process has it."""
+    for _ in range(CLAIM_TRIES):
+        fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # The last driver removes the file as it leaves; a lock on a removed file is no lock.
+            if path.exists() and os.path.samestat(os.fstat(fd), path.stat()):
+                return fd
+        except BlockingIOError:
+            time.sleep(0.02)  # `holder` in another process takes the lock for an instant
+        except FileNotFoundError:
+            pass
+        os.close(fd)
+    return None
 
 
 @contextmanager
 def claimed(run_id: int) -> Generator[None]:
-    """Hold the run's lock while driving it, so two processes never drive one worktree. A lock
-    left by a dead process is taken over."""
+    """Hold the run's lock while driving it, so two processes never drive one worktree. The lock
+    goes away with the process that holds it, however it ends."""
     path = lock_path(run_id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    if (pid := holder(run_id)) is not None:
-        raise RunBusy(f"run #{run_id} is in progress in process {pid}")
-    path.unlink(missing_ok=True)
+    if (fd := _lock(path)) is None:
+        who = f"process {pid}" if (pid := holder(run_id)) else "another process"
+        raise RunBusy(f"run #{run_id} is in progress in {who}")
     try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-    except FileExistsError as e:
-        raise RunBusy(f"run #{run_id} is in progress in another process") from e
-    with os.fdopen(fd, "w") as f:
-        f.write(str(os.getpid()))
-    try:
+        os.ftruncate(fd, 0)
+        os.write(fd, str(os.getpid()).encode())
         yield
     finally:
         path.unlink(missing_ok=True)
+        os.close(fd)
 
 
 def start(

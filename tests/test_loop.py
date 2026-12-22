@@ -389,12 +389,12 @@ def test_a_run_another_process_is_driving_cannot_be_resumed_or_dropped(
     repo: Path, fake: Fake
 ) -> None:
     state = interrupted_run(repo)
-    loop.lock_path(state.id).parent.mkdir(parents=True, exist_ok=True)
-    loop.lock_path(state.id).write_text(str(os.getpid()))
     fake.steps({"message": "should not run"})
 
-    resumed = CliRunner().invoke(app, ["run", "-C", str(repo), "--resume", str(state.id)])
-    dropped = runs_cli(repo, "drop", str(state.id))
+    with loop.claimed(state.id):
+        assert loop.holder(state.id) == os.getpid()
+        resumed = CliRunner().invoke(app, ["run", "-C", str(repo), "--resume", str(state.id)])
+        dropped = runs_cli(repo, "drop", str(state.id))
 
     assert resumed.exit_code == 2
     assert "in progress" in resumed.output
@@ -404,11 +404,11 @@ def test_a_run_another_process_is_driving_cannot_be_resumed_or_dropped(
 
 
 def test_a_run_whose_process_died_shows_as_interrupted_and_resumes(repo: Path, fake: Fake) -> None:
+    """Also when another program has its process number by now, as after a restart of the Mac:
+    a run that looked alive could not be resumed, and cancelling it hit that program."""
     state = interrupted_run(repo)
-    dead = subprocess.Popen(["true"])
-    dead.wait()
     loop.lock_path(state.id).parent.mkdir(parents=True, exist_ok=True)
-    loop.lock_path(state.id).write_text(str(dead.pid))
+    loop.lock_path(state.id).write_text(str(os.getppid()))
 
     listing = runs_cli(repo).output
     resumed = CliRunner().invoke(app, ["run", "-C", str(repo), "--resume", str(state.id)])
