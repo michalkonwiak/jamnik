@@ -40,7 +40,11 @@ def respond(event: dict[str, Any]) -> dict[str, Any] | None:
     backend = make_backend("claude", os.environ.get("JAMNIK_MODEL")) if full else None
     compiled = compile_task(raw, repo, backend)
     store.record(
-        repo.root, backend.name if backend else "offline", None, compiled.spec, compiled.usage
+        repo.root,
+        backend.name if backend else "offline",
+        backend.model if backend else None,
+        compiled.spec,
+        compiled.usage,
     )
     header = (
         "JAMNIK compiled this request into a task spec. Follow it; the user's words in "

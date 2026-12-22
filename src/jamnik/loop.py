@@ -25,8 +25,9 @@ from pydantic import Field
 
 from jamnik import policy, store, trust
 from jamnik.agents import Agent, Turn, command_prefixes
-from jamnik.backends import Backend, BackendError
+from jamnik.backends import Backend, BackendError, Usage
 from jamnik.compiler import strict_schema
+from jamnik.config import Choice
 from jamnik.ir import Assumption, Kind, Model, Risk, TaskSpec
 from jamnik.render import Target, render
 from jamnik.repo import SECRET, SKIP_DIRS, Repo, git_argv, scan
@@ -86,7 +87,12 @@ class RunState(Model):
     repo: str
     compile_id: int
     agent: str
+    # What JAMNIK asked for. `models` is what the CLI said it used; empty when it does not say.
     model: str | None
+    effort: str | None = None
+    models: list[str] = Field(default_factory=list[str])
+    # Who does the deep level's review. None: the agent's own provider and model.
+    reviewer: Choice | None = None
     user_tools: bool = False
     worktree: str
     branch: str
@@ -95,6 +101,8 @@ class RunState(Model):
     phase: Phase = Phase.EXECUTE
     status: Status = Status.RUNNING
     session: str | None = None
+    # The CLI's last report that covered the whole session, to tell a resumed turn's share.
+    session_usage: Usage | None = None
     rounds: int = 0
     reviewed: bool = False
     tokens: int = 0
@@ -203,6 +211,8 @@ def start(
     model: str | None,
     limits: Limits,
     user_tools: bool = False,
+    effort: str | None = None,
+    reviewer: Choice | None = None,
 ) -> RunState:
     """Reserve a run, create its worktree on a new branch from HEAD, and checkpoint."""
     if not repo.is_git:
@@ -221,6 +231,8 @@ def start(
         compile_id=compile_id,
         agent=agent_name,
         model=model,
+        effort=effort,
+        reviewer=reviewer,
         user_tools=user_tools,
         worktree=str(path),
         branch=branch,
@@ -336,11 +348,27 @@ def _agent_turn(state: RunState, agent: Agent, prompt: str, spec: TaskSpec) -> R
         turn = agent.resume(state.session, prompt, state.worktree, allowed)
     else:
         turn = agent.start(prompt, state.worktree, allowed)
+    usage = turn.usage
+    if turn.session_usage and state.session_usage and state.phase is Phase.FIX:
+        usage = usage.since(state.session_usage)
+    store.record_call(
+        Path(state.repo),
+        "fix" if state.phase is Phase.FIX else "implement",
+        agent.name,
+        agent.model,
+        agent.effort,
+        usage,
+        ok=not turn.error,
+        run_id=state.id,
+        compile_id=state.compile_id,
+    )
     update = {
         "session": turn.session or state.session,
-        "tokens": state.tokens + turn.tokens,
-        "cost_usd": state.cost_usd + (turn.usage.cost_usd or 0.0),
-        "agent_seconds": state.agent_seconds + turn.usage.seconds,
+        "session_usage": turn.usage if turn.session_usage else None,
+        "models": list(dict.fromkeys([*state.models, *usage.models])),
+        "tokens": state.tokens + usage.tokens,
+        "cost_usd": state.cost_usd + (usage.cost_usd or 0.0),
+        "agent_seconds": state.agent_seconds + usage.seconds,
         "rounds": state.rounds + (state.phase is Phase.FIX),
         "phase": Phase.VERIFY,
         "message": turn.message[-1500:] or None,
@@ -473,6 +501,16 @@ def _review(state: RunState, spec: TaskSpec, reviewer: Backend | None) -> RunSta
         data, usage = reviewer.complete(
             REVIEW_SYSTEM, prompt, strict_schema(Review.model_json_schema())
         )
+        store.record_call(
+            Path(state.repo),
+            "review",
+            reviewer.name,
+            reviewer.model,
+            reviewer.reasoning_effort,
+            usage,
+            run_id=state.id,
+            compile_id=state.compile_id,
+        )
         review = Review.model_validate(data)
     except (BackendError, ValueError) as e:
         note = f"review failed, change left unreviewed: {e}"[:800]
@@ -480,7 +518,7 @@ def _review(state: RunState, spec: TaskSpec, reviewer: Backend | None) -> RunSta
     update: dict[str, object] = {
         "review": review,
         "reviewed": True,
-        "tokens": state.tokens + (usage.input_tokens or 0) + (usage.output_tokens or 0),
+        "tokens": state.tokens + usage.tokens,
         "cost_usd": state.cost_usd + (usage.cost_usd or 0.0),
     }
     # Findings go to the user, not back to the agent: in the 2026-12-22 measurement the review

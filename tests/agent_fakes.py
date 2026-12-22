@@ -45,14 +45,20 @@ name = Path(sys.argv[0]).name
 tokens = step.get("tokens", 100)
 if name == "claude":
     print(json.dumps({{"result": step.get("message", "done"), "session_id": "sess-1",
-                      "is_error": False, "total_cost_usd": 0.01,
-                      "usage": {{"input_tokens": tokens, "output_tokens": 10}}}}))
+                      "is_error": False, "total_cost_usd": step.get("cost", 0.01),
+                      "usage": {{"input_tokens": tokens, "output_tokens": 10}},
+                      "modelUsage": step.get("modelUsage", {{}}),
+                      "structured_output": step.get("output")}}))
 else:
     print(json.dumps({{"type": "thread.started", "thread_id": "th-1"}}))
     print(json.dumps({{"type": "item.completed",
                       "item": {{"type": "agent_message", "text": step.get("message", "done")}}}}))
+    if step.get("rerouted"):
+        print(json.dumps({{"type": "item.completed", "item": {{"type": "error",
+                          "message": "model rerouted: " + step["rerouted"] + " (HighRisk)"}}}}))
     print(json.dumps({{"type": "turn.completed",
-                      "usage": {{"input_tokens": tokens, "output_tokens": 10}}}}))
+                      "usage": {{"input_tokens": tokens, "output_tokens": 10,
+                                **step.get("usage", {{}})}}}}))
 '''
 
 BROKEN = "def apply_discount(total_cents: int, percent: int) -> int:\n    return total_cents\n"

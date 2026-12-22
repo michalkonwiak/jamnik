@@ -20,6 +20,8 @@ The CLI does this under your account, with the provider's terms and data setting
 
 JAMNIK cannot see or change these settings. Review them before you run an agent on code that contains personal data or confidential material.
 
+Opening the model picker or the usage limits in the app, or running `jamnik models`, asks the Codex CLI for its model list and your plan's limits. The CLI may contact OpenAI for the answer. No prompt or code is sent. JAMNIK keeps the windows and reset times on screen only and drops the account identifiers.
+
 The offline compile and the Claude Code prompt hook make no model call. The hook makes one only when your prompt starts with `jj `.
 
 ## What JAMNIK stores, and where
@@ -31,6 +33,8 @@ Everything is in `$JAMNIK_HOME`, which defaults to `~/.local/state/jamnik`.
 | Compile history | `jamnik.db`, table `compiles` | Your requests and the specs compiled from them |
 | Runs | `jamnik.db`, table `runs`, plus `logs/` and `traces/` | Run state, the agent's last messages, token counts, check output, phase timings |
 | Evidence | `jamnik.db`, table `evidence` | Check results for each criterion |
+| Model calls | `jamnik.db`, table `calls` | One row per call: role, provider, model, token counts, the CLI's cost estimate, time. No prompt and no code. |
+| Model settings | `jamnik.db`, table `settings` | Your provider, model, and effort choices, global and per project |
 | Memory | `jamnik.db`, table `memory` | Facts you confirmed about a repository. Values that look like credentials are refused. |
 | Projects | `jamnik.db`, table `projects` | Paths of repositories you opened |
 | Workspace trust | `jamnik.db`, table `trust` | For each repository you trusted: its check commands, a hash of its agent configuration, and when you trusted it |

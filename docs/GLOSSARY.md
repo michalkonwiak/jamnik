@@ -91,3 +91,11 @@ Each term has one meaning in code and docs.
 **Decoy.** A hand-written plausible wrong solution to a benchmark task (`evals/outcome/decoys/`). It must fail the grading; it shows what verification can and cannot catch.
 
 **Replay.** Applying a recorded agent change to a fresh copy of its task and asking JAMNIK's verification for a verdict, without a model call (`evals.bench replay`). It counts correct changes JAMNIK would refuse.
+
+**Model role.** What a model is chosen for: `compile` (spec), `implement` (the agent's turns), or `review` (the deep review). Each role resolves its choice from the task, the project, the global settings, then the default (ADR 0025).
+
+**Requested and reported model.** Requested is what JAMNIK passed to the CLI; reported is what the CLI said it used. Interfaces show a model as used only when it was reported (ADR 0025).
+
+**Call ledger.** The `calls` table: one row per model call JAMNIK started, with role, model, tokens, cost estimate, and time. The source of every usage number.
+
+**Own usage.** Tokens of the calls JAMNIK makes for itself (compile, review), shown apart from the agent's turns (implement, fix).

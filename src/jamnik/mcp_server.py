@@ -54,7 +54,9 @@ def compile(
     engine = make_backend(backend, model)
     compiled = compile_task(request, root, engine, answers or {})
     spec = compiled.spec
-    compile_id = store.record(root.root, backend, model, spec, compiled.usage)
+    compile_id = store.record(
+        root.root, backend, engine.model if engine else None, spec, compiled.usage
+    )
     return {
         "compile_id": compile_id,
         "ready": spec.ready,

@@ -42,6 +42,10 @@ class RecordingBackend:
     def model(self) -> str | None:
         return self.backend.model
 
+    @property
+    def reasoning_effort(self) -> str | None:
+        return self.backend.reasoning_effort
+
     def complete(
         self, system: str, prompt: str, schema: dict[str, Any]
     ) -> tuple[dict[str, Any], Usage]:

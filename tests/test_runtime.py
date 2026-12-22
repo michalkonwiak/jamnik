@@ -1,5 +1,6 @@
 """The Core protocol (`jamnik serve`) as the desktop app sees it: JSON lines in, JSON lines out."""
 
+import signal
 from pathlib import Path
 
 from jamnik import runtime
@@ -127,6 +128,26 @@ def test_a_cancelled_run_resumes_from_its_checkpoint(
     assert client.call("runs.show", repo=str(repo), run_id=run_id)["status"] == "verified"
     refused = client.reply("runs.resume", repo=str(repo), run_id=run_id)
     assert refused["error"]["code"] == -32001
+
+
+def test_cancel_works_when_core_was_started_with_sigint_ignored(
+    client: Client, repo: Path, fake: Fake
+) -> None:
+    # A shell's background job ignores SIGINT, and the run's process inherits that.
+    fake.steps({"sleep": 30})
+    compiled = client.call("compile", repo=str(repo), request="napraw rabat")
+    before = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        run_id = client.call(
+            "runs.start", repo=str(repo), compile_id=compiled["compile_id"], agent="codex"
+        )["run_id"]
+    finally:
+        signal.signal(signal.SIGINT, before)
+    client.wait(fake.log.exists)
+
+    client.call("runs.cancel", repo=str(repo), run_id=run_id)
+
+    client.wait(lambda: client.call("runs.show", repo=str(repo), run_id=run_id)["interrupted"])
 
 
 def test_a_run_stopped_by_the_provider_limit_says_so(

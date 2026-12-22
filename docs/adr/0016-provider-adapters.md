@@ -1,6 +1,6 @@
 # 0016. Provider adapters: documented interfaces, checked before use, never worked around
 
-Status: accepted, 2026-12-21
+Status: accepted, 2026-12-21. Decision 5 amended by [ADR 0025](0025-model-choice-and-call-ledger.md): two read-only App Server methods are in use.
 
 ## Context
 

@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from jamnik import trust
-from jamnik.backends import Usage, read_codex_turn
+from jamnik.backends import Usage, claude_usage, read_codex_turn
 from jamnik.providers import launch
 
 AGENT_TIMEOUT_S = 1800
@@ -36,15 +36,19 @@ class Turn:
     session: str | None
     usage: Usage
     error: str | None = None
-
-    @property
-    def tokens(self) -> int:
-        return (self.usage.input_tokens or 0) + (self.usage.output_tokens or 0)
+    # The usage covers the whole session so far, not this turn alone.
+    session_usage: bool = False
 
 
 class Agent(Protocol):
     @property
     def name(self) -> str: ...
+
+    @property
+    def model(self) -> str | None: ...
+
+    @property
+    def effort(self) -> str | None: ...
 
     def start(self, prompt: str, cwd: str, allowed: tuple[str, ...]) -> Turn: ...
 
@@ -70,11 +74,14 @@ class CodexAgent:
 
     model: str | None = None
     user_tools: bool = False
+    effort: str | None = None
     name: str = "codex"
 
     def _flags(self) -> list[str]:
         isolation = [] if self.user_tools else ["--ignore-user-config"]
         flags = ["--json", *isolation, "-c", 'approval_policy="never"']
+        if self.effort:
+            flags += ["-c", f"model_reasoning_effort={json.dumps(self.effort)}"]
         return flags + (["--model", self.model] if self.model else [])
 
     def start(self, prompt: str, cwd: str, allowed: tuple[str, ...]) -> Turn:
@@ -108,6 +115,7 @@ class ClaudeAgent:
 
     model: str | None = None
     user_tools: bool = False
+    effort: str | None = None
     name: str = "claude"
 
     def _cmd(self, allowed: tuple[str, ...]) -> list[str]:
@@ -119,6 +127,7 @@ class ClaudeAgent:
             cmd += ["--strict-mcp-config", "--disable-slash-commands"]
         tools = ["Read", "Edit", "Write", "Glob", "Grep"] + [f"Bash({c}:*)" for c in allowed]
         cmd += ["--allowedTools", *tools, "--disallowedTools", *PROTECTED_EDITS]
+        cmd += ["--effort", self.effort] if self.effort else []
         return cmd + (["--model", self.model] if self.model else [])
 
     def start(self, prompt: str, cwd: str, allowed: tuple[str, ...]) -> Turn:
@@ -135,16 +144,7 @@ class ClaudeAgent:
             env: dict[str, Any] = json.loads(out.stdout)
         except json.JSONDecodeError:
             env = {}
-        counts: dict[str, Any] = env.get("usage") or {}
-        usage = Usage(
-            seconds=seconds,
-            cost_usd=env.get("total_cost_usd"),
-            input_tokens=sum(
-                counts.get(k) or 0
-                for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
-            ),
-            output_tokens=counts.get("output_tokens"),
-        )
+        usage, session_usage = claude_usage(env, seconds)
         error = None
         if out.returncode or env.get("is_error") or not env:
             error = str(env.get("result") or out.stderr or out.stdout).strip()[-800:] or "failed"
@@ -153,6 +153,7 @@ class ClaudeAgent:
             session=env.get("session_id") or session,
             usage=usage,
             error=error,
+            session_usage=session_usage,
         )
 
 
@@ -162,12 +163,14 @@ AGENTS: dict[str, type[CodexAgent] | type[ClaudeAgent]] = {
 }
 
 
-def make_agent(name: str, model: str | None = None, user_tools: bool = False) -> Agent:
+def make_agent(
+    name: str, model: str | None = None, user_tools: bool = False, effort: str | None = None
+) -> Agent:
     """An agent CLI isolated from the user's own MCP servers, skills, and Codex config, unless
     `user_tools` asks for them."""
     if name not in AGENTS:
         raise ValueError(f"agent must be one of {', '.join(AGENTS)}, not {name!r}")
-    return AGENTS[name](model=model, user_tools=user_tools)
+    return AGENTS[name](model=model, user_tools=user_tools, effort=effort)
 
 
 def command_prefixes(commands: list[str]) -> tuple[str, ...]:

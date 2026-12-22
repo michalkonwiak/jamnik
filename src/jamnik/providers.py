@@ -8,17 +8,23 @@ Credentials in the environment still reach the agent CLIs, because a CLI signed 
 key needs them. They do not reach the repository's own check commands, which run code from the
 repository under test (OpenAI's Codex docs warn against exposing keys to such code).
 
-Every agent CLI process starts through `launch`, which refuses, before anything runs, an argv
+Every agent CLI process starts through `launch` or `ask_app_server`, which refuse, before anything runs, an argv
 that would change how the CLI signs in or switch off its sandbox or permission checks.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import subprocess
+import tempfile
+import threading
 from collections.abc import Mapping
+from typing import Any, cast
+
+from jamnik import core_version
 
 INNER_ENV = "JAMNIK_INNER"
 
@@ -156,3 +162,69 @@ def launch(cmd: list[str], stdin: str, cwd: str, timeout: int) -> subprocess.Com
         )
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(cmd, 124, "", f"timed out after {timeout}s")
+
+
+# The Codex App Server requests JAMNIK may send: account-level reads that start no thread, make
+# no model call, and touch no sign-in (ADR 0025). Everything else on that interface is refused.
+APP_SERVER_READS = frozenset({"model/list", "account/rateLimits/read"})
+
+
+def ask_app_server(reads: list[str], timeout: float) -> dict[str, Any]:
+    """The results of read-only Codex App Server requests by method name, over its default stdio
+    transport. A request that fails, or that this CLI version does not know, is left out."""
+    if refused := set(reads) - APP_SERVER_READS:
+        raise PolicyViolation(f"codex app-server may not be asked for {sorted(refused)}")
+    cmd = ["codex", "app-server"]
+    check_argv(cmd)
+    if not shutil.which("codex"):
+        return {}
+    hello = {"clientInfo": {"name": "jamnik", "title": "JAMNIK", "version": core_version()}}
+    messages: list[dict[str, Any]] = [
+        {"id": 0, "method": "initialize", "params": hello},
+        {"method": "initialized"},
+        *({"id": i, "method": m, "params": {}} for i, m in enumerate(reads, 1)),
+    ]
+    results: dict[str, Any] = {}
+    with (
+        tempfile.TemporaryDirectory() as cwd,
+        subprocess.Popen(
+            cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            cwd=cwd,
+            env=agent_env(),
+        ) as server,
+    ):
+        assert server.stdin
+        assert server.stdout
+        # Reading blocks, so the time limit has to come from outside the loop.
+        limit = threading.Timer(timeout, server.kill)
+        limit.start()
+        try:
+            for message in messages:
+                server.stdin.write(json.dumps(message) + "\n")
+            server.stdin.flush()
+            waiting = set(range(len(reads) + 1))
+            for line in server.stdout:
+                try:
+                    reply = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(reply, dict):
+                    continue
+                answer = cast(dict[str, Any], reply)
+                if "method" in answer or answer.get("id") not in waiting:
+                    continue  # a notification, or a request to the client, which gets no answer
+                waiting.discard(answer["id"])
+                if answer["id"] and "result" in answer:
+                    results[reads[answer["id"] - 1]] = answer["result"]
+                if not waiting:
+                    break
+        except BrokenPipeError:
+            pass  # the CLI does not know the command and already exited
+        finally:
+            limit.cancel()
+            server.kill()
+    return results

@@ -6,6 +6,9 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 ### Added
 
+- Provider, model, and effort for each role (compile, implement, review), chosen per task, per project, or globally: `jamnik models`, `jamnik config`, `jamnik run --effort`, and the model picker and Settings, Models in the app. Models come from the installed CLIs, not from a list in JAMNIK (ADR 0025).
+- A ledger of every model call with role, requested and reported model, input, cached, output, and reasoning tokens, time, and the CLI's cost estimate. `jamnik usage` reports it. Protocol 1.3 adds `providers.list`, `settings.*`, and `usage.*`.
+
 - Desktop app for macOS (Tauri and React): projects, setup checks, offline compile with the spec and agent prompt, headless runs with live phases, verdicts, the diff, failure explanations with Retry, and cancel, resume, take, and drop. Command menu (`⌘K`), light and dark themes.
 - `jamnik serve`: the Core protocol, JSON-RPC 2.0 over stdio, with generated TypeScript types (`--typescript`) and JSON Schema (`--schema`).
 - Protocol methods `runs.resume` and `runs.diff`; runs report `failure` (limit, auth, missing, timeout, other) and `intent`.
@@ -60,6 +63,8 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 ### Fixed
 
+- The cost of a resumed Claude Code session was counted again in every fix turn, because the CLI reports the whole session. Each turn now counts only its own share.
+- Cancel did nothing when JAMNIK Core was started by a process that ignores SIGINT, such as a shell's background job. The run kept working.
 - `AGENTS.md`, the instructions for agents working on JAMNIK, had been replaced by a self-reference; it is restored and current.
 - A run no longer ends `verified` when one of the repository's checks could not decide (timed out or blocked by the sandbox); it ends `inconclusive` and says which check.
 - On a Mac without xcrun's cache, a failing `make` check was read as a sandbox denial, because Apple's shims print `Operation not permitted` when they cannot write that cache. The message is now ignored and the check is refuted. The cache write stays denied.

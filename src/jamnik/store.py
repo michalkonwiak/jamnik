@@ -9,6 +9,7 @@ import sqlite3
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from jamnik.backends import Usage
 from jamnik.ir import TaskSpec
@@ -69,6 +70,32 @@ CREATE TABLE IF NOT EXISTS memory_events (
     before TEXT,
     after TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS settings (
+    scope TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS calls (
+    id INTEGER PRIMARY KEY,
+    at REAL NOT NULL,
+    repo TEXT NOT NULL,
+    run_id INTEGER,
+    compile_id INTEGER,
+    role TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT,
+    effort TEXT,
+    reported TEXT NOT NULL,
+    input_tokens INTEGER,
+    output_tokens INTEGER,
+    cached_input_tokens INTEGER,
+    cache_write_tokens INTEGER,
+    reasoning_tokens INTEGER,
+    cost_usd REAL,
+    seconds REAL NOT NULL,
+    ok INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS calls_at ON calls (at);
+CREATE INDEX IF NOT EXISTS calls_run ON calls (run_id);
 CREATE TABLE IF NOT EXISTS check_times (
     repo TEXT NOT NULL,
     command TEXT NOT NULL,
@@ -127,7 +154,14 @@ class Entry:
     cost_usd: float | None
 
 
-def record(repo: Path, backend: str, model: str | None, spec: TaskSpec, usage: Usage | None) -> int:
+def record(
+    repo: Path,
+    backend: str,
+    model: str | None,
+    spec: TaskSpec,
+    usage: Usage | None,
+    effort: str | None = None,
+) -> int:
     with connect() as conn:
         cur = conn.execute(
             "INSERT INTO compiles (at, repo, backend, model, raw, spec, ready, seconds, cost_usd)"
@@ -144,7 +178,75 @@ def record(repo: Path, backend: str, model: str | None, spec: TaskSpec, usage: U
                 usage.cost_usd if usage else None,
             ),
         )
-        return cur.lastrowid or 0
+        compile_id = cur.lastrowid or 0
+    if usage and backend != "offline":
+        record_call(repo, "compile", backend, model, effort, usage, compile_id=compile_id)
+    return compile_id
+
+
+CALL_COLUMNS = (
+    "at, repo, run_id, compile_id, role, provider, model, effort, reported, input_tokens,"
+    " output_tokens, cached_input_tokens, cache_write_tokens, reasoning_tokens, cost_usd,"
+    " seconds, ok"
+)
+
+
+def record_call(
+    repo: Path,
+    role: str,
+    provider: str,
+    model: str | None,
+    effort: str | None,
+    usage: Usage,
+    *,
+    ok: bool = True,
+    run_id: int | None = None,
+    compile_id: int | None = None,
+) -> None:
+    """One model call, as its CLI reported it. `model` is what JAMNIK asked for; the models the
+    CLI said it used are kept apart, so neither can pass for the other."""
+    with connect() as conn:
+        conn.execute(
+            f"INSERT INTO calls ({CALL_COLUMNS}) VALUES ({', '.join('?' * 17)})",
+            (
+                time.time(),
+                str(repo),
+                run_id,
+                compile_id,
+                role,
+                provider,
+                model,
+                effort,
+                json.dumps(usage.models),
+                usage.input_tokens,
+                usage.output_tokens,
+                usage.cached_input_tokens,
+                usage.cache_write_tokens,
+                usage.reasoning_tokens,
+                usage.cost_usd,
+                usage.seconds,
+                int(ok),
+            ),
+        )
+
+
+def calls(where: str = "1", params: tuple[object, ...] = ()) -> list[tuple[Any, ...]]:
+    """Call rows, oldest first: id, then CALL_COLUMNS. `where` is JAMNIK's own SQL, never input."""
+    with connect() as conn:
+        return conn.execute(
+            f"SELECT id, {CALL_COLUMNS} FROM calls WHERE {where} ORDER BY at, id", params
+        ).fetchall()
+
+
+def setting(scope: str) -> str | None:
+    with connect() as conn:
+        row = conn.execute("SELECT value FROM settings WHERE scope = ?", (scope,)).fetchone()
+    return row[0] if row else None
+
+
+def save_setting(scope: str, value: str) -> None:
+    with connect() as conn:
+        conn.execute("INSERT OR REPLACE INTO settings (scope, value) VALUES (?, ?)", (scope, value))
 
 
 def recent(repo: Path, limit: int = 10) -> list[Entry]:
@@ -282,6 +384,37 @@ def runs(repo: Path, limit: int = 10) -> list[str]:
             (str(repo), limit),
         ).fetchall()
     return [r[0] for r in rows]
+
+
+@dataclass(frozen=True)
+class RunFacts:
+    """How a run ended, without loading its evidence."""
+
+    status: str
+    closed: str | None
+    rounds: int
+    level: str | None
+
+
+def run_facts(ids: set[int]) -> dict[int, RunFacts]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT id, status, json_extract(state, '$.closed'), json_extract(state, '$.rounds'),"
+            " COALESCE(json_extract(state, '$.bundle.level'), json_extract(state, '$.limits.level'))"
+            " FROM runs WHERE id IN (SELECT value FROM json_each(?))",
+            (json.dumps(sorted(ids)),),
+        ).fetchall()
+    return {r[0]: RunFacts(r[1], r[2], r[3] or 0, r[4]) for r in rows}
+
+
+def intents(compile_ids: set[int]) -> dict[int, str]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT id, json_extract(spec, '$.intent') FROM compiles"
+            " WHERE id IN (SELECT value FROM json_each(?))",
+            (json.dumps(sorted(compile_ids)),),
+        ).fetchall()
+    return dict(rows)
 
 
 def add_project(root: Path) -> None:

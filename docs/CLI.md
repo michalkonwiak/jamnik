@@ -60,6 +60,21 @@ Trust covers the check commands that exist now, the files under `.claude/` and `
 
 `verify` runs only commands the repository defines (the Definition of Done checks and known criterion commands), each once and without a shell. Each check and criterion gets a verdict: `confirmed` or `refuted` from an exit code or from git, or `inconclusive` with the reason, for something to observe or a command the repository does not define. A test to add counts as met when a test file changed and the test command passes. The evidence bundle (commands, exit codes, output tails, HEAD, and a hash of the diff) is stored with the compile. The exit code is 1 when anything is refuted. The output is the change report ([ADR 0023](adr/0023-change-report.md)): advice (take, read, hold), what changed in behavior by the tests, and each finding with its source, what it rests on, and what to do.
 
+### Models and usage
+
+```sh
+jamnik models                                        # installed CLIs, their models and efforts; no model call
+jamnik config                                        # what each role uses here, and which scope decided
+jamnik config implement codex -m <model> --effort high   # everywhere; add --project for this repository only
+jamnik config review unset                           # back to the inherited choice
+jamnik usage                                         # the last 30 days in this repository
+jamnik usage --all --days 7 --limits --export usage.csv
+```
+
+The roles are `compile`, `implement`, and `review`. A flag on a command (`-a`, `-b`, `-m`, `--effort`) wins over the project's choice, which wins over the global one. By default the compile is offline and the review uses the implementing model.
+
+`jamnik usage` counts only calls JAMNIK started, recorded since the ledger exists ([ADR 0025](adr/0025-model-choice-and-call-ledger.md)). It keeps JAMNIK's own calls (compile, review) apart from the agent's turns. Cost is the CLI's estimate at API prices, not a bill; Codex reports none. `--limits` shows the plan windows Codex reports. Claude Code has no command for them; use `/usage` inside it.
+
 ### Project rules
 
 `verify` and headless runs enforce rules a repository declares in `jamnik.toml`. Every rule is checked by code, not by a model:

@@ -131,11 +131,11 @@ These facts come from the code. Other findings refer back to them.
 
 **P-09. Codex App Server.**
 - Type: Terms (official documentation) and Security.
-- Status: **Not applicable**: JAMNIK does not use the App Server today.
+- Status: **Limited use** since 2026-12-22 ([ADR 0025](adr/0025-model-choice-and-call-ledger.md)): JAMNIK reads `model/list` and `account/rateLimits/read` over stdio, in the user's own signed-in Codex. It starts no thread, makes no model call, and signs nobody in through it. Whether a third-party client may read these is one of the open questions to OpenAI (`docs/legal/PROVIDER-QUESTIONS.md`, question 5).
 - Source: [Codex App Server](https://developers.openai.com/codex/app-server), verified 2026-12-21. The App Server "is the interface Codex uses to power rich clients". It offers managed login modes (`apiKey`, `chatgpt`, `chatgptDeviceCode`). It also offers an experimental `chatgptAuthTokens` mode, "intended for host apps that already own the user's ChatGPT auth lifecycle", in which the host supplies and refreshes the tokens itself.
 - Rule for adoption (ADR 0012): JAMNIK may use only the managed login modes, in which Codex runs the sign-in. It never uses `chatgptAuthTokens`, because that would make JAMNIK hold ChatGPT tokens (P-01).
-- Enforcement: the compliance test forbids the string `chatgptAuthTokens` in shipped code.
-- Note: the App Server documentation itself points automation and CI at the Codex SDK. Codex CLI 0.177.4 labels `codex app-server` experimental in its help (checked 2026-12-21). ADR 0016 records when and how JAMNIK would adopt it.
+- Enforcement: `providers.ask_app_server` refuses every method except the two reads, and the compliance test forbids the string `chatgptAuthTokens` in shipped code. Account and credit identifiers in the reply are dropped on read.
+- Note: the App Server documentation itself points automation and CI at the Codex SDK. Codex CLI 0.177.4 and 0.179.0 label `codex app-server` experimental in their help (checked 2026-12-21 and 2026-12-22). ADR 0016 records when and how JAMNIK would run agents through it.
 
 **P-10. Claude Agent SDK.**
 - Type: Terms.

@@ -130,7 +130,7 @@ Check commands run confined where the OS allows it ([ADR 0017](adr/0017-check-sa
 
 `jamnik serve` speaks JSON-RPC 2.0 over stdio, one JSON object per line ([ADR 0011](adr/0011-desktop-shell-over-a-local-core-protocol.md)). It opens no network port.
 
-1. `initialize` returns `protocol` (now `1.2`), `core_version`, and the method names. A client refuses a major version it does not know. Adding a method or an optional parameter is a minor version; removing or changing one is a major version.
+1. `initialize` returns `protocol` (now `1.3`), `core_version`, and the method names. A client refuses a major version it does not know. Adding a method or an optional parameter is a minor version; removing or changing one is a major version.
 2. Methods and their parameter and result types are `runtime.METHODS`. `jamnik serve --schema` prints them as JSON Schema; `jamnik serve --typescript` prints `desktop/src/core/protocol.ts`, and `tests/test_runtime.py` fails when that file is stale.
 3. Errors: `-32700` not JSON, `-32600` not a request, `-32601` unknown method, `-32602` invalid parameters, `-32001` Core refused (the message says why), `-32603` an internal error. An internal error never stops the server.
 4. `runs.start` creates the run, starts `jamnik run --resume <id>` in its own process group, and returns `run_id` at once. A run outlives the server.
@@ -140,6 +140,12 @@ Check commands run confined where the OS allows it ([ADR 0017](adr/0017-check-sa
 8. `runs.start` and `runs.resume` are refused while another run started by the same Core process is still working: one agent run at a time ([PROVIDER-COMPLIANCE](PROVIDER-COMPLIANCE.md), P-07).
 9. `runs.diff` returns the run's change against its base without touching the index, so it is safe during a run. It includes new files and leaves out secret-looking files and dependency or build directories, as staging does. Runs carry `intent` from their spec.
 10. `trust.show`, `trust.grant`, and `trust.revoke` take `repo` and return a `Trust` (level, surfaces, changes, owned). `Project.trust` carries the level. `runs.start` and `runs.resume` are refused until the repository is trusted.
+11. `providers.list` returns each provider's installation, sign-in state, models, and efforts, read from its CLI. `usage.limits` returns the plan windows the provider reported, or `reason` when there are none. Both can take a second, so they and `doctor` answer from a worker thread; replies can arrive out of request order.
+12. `settings.get` returns the choices at each scope and, per role, the choice that applies with its `scope`. `settings.set` replaces one scope's choices. A null `backend` in `compile`, or a null `agent` in `runs.start`, means the settings decide ([ADR 0025](adr/0025-model-choice-and-call-ledger.md)).
+13. A run's `model` and `effort` are what JAMNIK asked for; `models` is what the CLI reported, empty when it reported nothing. The same holds for `model` and `reported` of a call in `usage.calls`.
+14. `usage.report` aggregates the recorded calls. Every count was reported by a CLI; null means no CLI reported it. `cost_usd` is the CLI's estimate at API prices. `cost_per_taken` is null unless every call in the period has a cost.
+15. `usage.export` writes the filtered calls as CSV or JSON to the path the user picked.
+16. A type that differs between a request and a response (a default that is always present in a response) appears in the TypeScript as `<Type>` and `<Type>Input`.
 
 ## Model output
 

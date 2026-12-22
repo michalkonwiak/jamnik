@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
@@ -14,7 +15,20 @@ import typer
 from rich.console import Console
 from rich.prompt import Confirm, Prompt
 
-from jamnik import core_version, doctor, loop, memory, outcomes, report, sandbox, store, trust
+from jamnik import (
+    catalog,
+    config,
+    core_version,
+    doctor,
+    loop,
+    memory,
+    outcomes,
+    report,
+    sandbox,
+    store,
+    trust,
+    usage,
+)
 from jamnik.agents import make_agent
 from jamnik.backends import Backend, BackendError, make_backend
 from jamnik.behavior import Behavior
@@ -56,7 +70,13 @@ def _main(
 
 
 BackendOpt = Annotated[
-    str, typer.Option("--backend", "-b", help="offline, claude, or codex", envvar="JAMNIK_BACKEND")
+    str | None,
+    typer.Option(
+        "--backend",
+        "-b",
+        help="offline, claude, or codex. Default: `jamnik config`, otherwise offline",
+        envvar="JAMNIK_BACKEND",
+    ),
 ]
 ModelOpt = Annotated[str | None, typer.Option("--model", "-m", envvar="JAMNIK_MODEL")]
 RepoOpt = Annotated[Path, typer.Option("--repo", "-C", help="Repository root")]
@@ -86,6 +106,13 @@ def _ask(spec: TaskSpec) -> dict[str, str]:
     return answers
 
 
+def _backend(name: str | None, model: str | None, repo: Repo) -> Backend | None:
+    if name:
+        return make_backend(name, model)
+    choice = config.resolve("compile", repo.root).choice
+    return make_backend(choice.provider, model or choice.model, choice.effort)
+
+
 def _compile(
     raw: str, repo: Repo, backend: Backend | None, interactive: bool
 ) -> tuple[Compiled, int]:
@@ -107,6 +134,7 @@ def _compile(
         backend.model if backend else None,
         compiled.spec,
         compiled.usage,
+        backend.reasoning_effort if backend else None,
     )
     return compiled, compile_id
 
@@ -129,7 +157,7 @@ def compile_cmd(
     request: Annotated[
         list[str] | None, typer.Argument(help="The request; '-' reads stdin")
     ] = None,
-    backend: BackendOpt = "offline",
+    backend: BackendOpt = None,
     model: ModelOpt = None,
     target: Annotated[Target, typer.Option("--target", "-t")] = Target.MARKDOWN,
     as_json: Annotated[bool, typer.Option("--json", help="Print the TaskSpec as JSON")] = False,
@@ -141,9 +169,8 @@ def compile_cmd(
     """Compile a request into a task spec and print it."""
     raw = _read_request(request)
     try:
-        compiled, _ = _compile(
-            raw, scan(repo_root), make_backend(backend, model), sys.stdin.isatty()
-        )
+        repo = scan(repo_root)
+        compiled, _ = _compile(raw, repo, _backend(backend, model, repo), sys.stdin.isatty())
     except BackendError as e:
         err.print(f"[red]backend failed:[/red] {e}")
         raise typer.Exit(2) from e
@@ -157,11 +184,19 @@ def compile_cmd(
 @app.command()
 def run(
     request: Annotated[list[str] | None, typer.Argument()] = None,
-    agent: Annotated[str, typer.Option("--agent", "-a", help="claude or codex")] = "claude",
-    backend: BackendOpt = "offline",
+    agent: Annotated[
+        str | None,
+        typer.Option(
+            "--agent", "-a", help="claude or codex. Default: `jamnik config`, else the first found"
+        ),
+    ] = None,
+    backend: BackendOpt = None,
     model: ModelOpt = None,
     agent_model: Annotated[
         str | None, typer.Option("--agent-model", help="Model for the agent session")
+    ] = None,
+    effort: Annotated[
+        str | None, typer.Option(help="Reasoning effort of the agent session (`jamnik models`)")
     ] = None,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip the confirmation")] = False,
     headless: Annotated[
@@ -202,9 +237,13 @@ def run(
     in a new git worktree, `jamnik verify` checks its work, refuted checks go back to the same
     session, and the result is committed to the run's branch. Exit code 0 means verified.
     """
+    repo = scan(repo_root)
+    saved = config.resolve("implement", repo.root).choice
+    if agent is None or agent == saved.provider:
+        agent_model, effort = agent_model or saved.model, effort or saved.effort
+    agent = agent or saved.provider
     if agent not in loop.TARGETS:
         raise typer.BadParameter(f"agent must be one of {', '.join(loop.TARGETS)}")
-    repo = scan(repo_root)
     if headless or resume is not None:
         _require_trust(repo)
     if resume is not None:
@@ -213,7 +252,7 @@ def run(
     raw = _read_request(request)
     try:
         compiled, compile_id = _compile(
-            raw, repo, make_backend(backend, model), sys.stdin.isatty() and not headless
+            raw, repo, _backend(backend, model, repo), sys.stdin.isatty() and not headless
         )
     except BackendError as e:
         err.print(f"[red]backend failed:[/red] {e}")
@@ -224,9 +263,18 @@ def run(
         limits = loop.Limits(
             max_rounds=max_rounds, max_tokens=max_tokens, max_usd=max_usd, level=level
         )
+        reviewer = config.resolve("review", repo.root)
         try:
             state = loop.start(
-                compiled.spec, compile_id, repo, agent, agent_model, limits, user_tools
+                compiled.spec,
+                compile_id,
+                repo,
+                agent,
+                agent_model,
+                limits,
+                user_tools,
+                effort,
+                None if reviewer.scope is config.Scope.DEFAULT else reviewer.choice,
             )
         except (ValueError, subprocess.CalledProcessError) as e:
             err.print(f"[red]cannot start a headless run:[/red] {e}")
@@ -241,7 +289,14 @@ def run(
     if not yes and not Confirm.ask(f"Start {agent} with this spec?", console=err, default=True):
         raise typer.Exit(1)
     os.chdir(repo.root)
-    os.execvp(agent, [agent, text])
+    options = ["--model", agent_model] if agent_model else []
+    if effort:
+        options += (
+            ["--effort", effort]
+            if agent == "claude"
+            else ["-c", f"model_reasoning_effort={json.dumps(effort)}"]
+        )
+    os.execvp(agent, [agent, *options, text])
 
 
 def _resume_headless(repo: Repo, run_id: int, review: bool) -> None:
@@ -259,11 +314,22 @@ def _resume_headless(repo: Repo, run_id: int, review: bool) -> None:
 
 
 def _drive(state: loop.RunState, spec: TaskSpec, review: bool) -> None:
-    reviewer = make_backend(state.agent, state.model) if review else None
+    # A parent that ignores SIGINT (a shell's background job) passes that on, and `runs.cancel`
+    # would then do nothing.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    who = state.reviewer
+    reviewer = None
+    if review and who:
+        reviewer = make_backend(who.provider, who.model, who.effort)
+    elif review:
+        reviewer = make_backend(state.agent, state.model, state.effort)
     try:
         with err.status(f"run #{state.id}: {state.agent} working in {state.worktree}..."):
             state = loop.drive(
-                state, spec, make_agent(state.agent, state.model, state.user_tools), reviewer
+                state,
+                spec,
+                make_agent(state.agent, state.model, state.user_tools, state.effort),
+                reviewer,
             )
     except loop.RunBusy as e:
         err.print(f"[red]{e}[/red]")
@@ -299,6 +365,9 @@ def _report_run(state: loop.RunState) -> None:
         err.print(f"[yellow]failed before the run too: {', '.join(state.preexisting)}[/yellow]")
     if state.bundle:
         _print_confinement(state.bundle.runs)
+    asked = " ".join(p for p in (state.agent, state.model or "default model", state.effort) if p)
+    used = f"; it reported {', '.join(state.models)}" if state.models else ""
+    err.print(f"[dim]ran on {asked}{used}[/dim]")
     style = RUN_STYLE[state.status]
     cost = f", ${state.cost_usd:.4f}" if state.cost_usd else ""
     err.print(
@@ -767,6 +836,132 @@ DOCTOR_STYLE = {
     doctor.Level.WARN: "yellow",
     doctor.Level.FAIL: "red",
 }
+
+
+def _choice_text(choice: config.Choice | None) -> str:
+    if choice is None:
+        return "not set"
+    if choice.provider == "offline":
+        return "offline (no model call)"
+    return " ".join(p for p in (choice.provider, choice.model or "default", choice.effort) if p)
+
+
+@app.command("models")
+def models_cmd() -> None:
+    """List the installed agent CLIs, their models, and reasoning efforts. No model call."""
+    for p in catalog.providers():
+        if not p.installed:
+            typer.echo(f"{p.label}: not installed")
+            continue
+        state = "sign-in unknown"
+        if p.signed_in is not None:
+            state = "signed in" if p.signed_in else f"signed out: run `{p.login_command}`"
+        typer.echo(f"{p.label} {p.version or ''}: {state}")
+        for m in p.models:
+            efforts = ", ".join(f"{e.id}*" if e.id == m.default_effort else e.id for e in m.efforts)
+            typer.echo(f"  {m.id}{' (default)' if m.is_default else ''}   {efforts}")
+        typer.echo(f"  from: {p.source}")
+        for note in p.notes:
+            typer.echo(f"  {note}")
+
+
+@app.command("usage")
+def usage_cmd(
+    days: Annotated[int, typer.Option(min=1, help="How far back to look")] = 30,
+    everywhere: Annotated[
+        bool, typer.Option("--all", help="Every repository, not only this one")
+    ] = False,
+    limits: Annotated[
+        bool, typer.Option("--limits", help="Also ask the CLIs for your plan's limits")
+    ] = False,
+    export: Annotated[
+        Path | None, typer.Option(help="Write the recorded calls to a .csv or .json file")
+    ] = None,
+    repo_root: RepoOpt = Path("."),
+) -> None:
+    """Tokens, time, and cost of the model calls JAMNIK started, from local records."""
+    if export and export.suffix not in {".csv", ".json"}:
+        raise typer.BadParameter("export to a .csv or .json file")
+    repo = None if everywhere else str(scan(repo_root).root)
+    f = usage.UsageFilter(since=datetime.now().timestamp() - days * 86400, repo=repo)
+    r = usage.report(f)
+    typer.echo(f"last {days} days, {'every repository' if everywhere else 'this repository'}")
+    typer.echo(f"total      {_usage_text(r.totals)}")
+    for role in r.by_role:
+        whose = "JAMNIK" if role.own else "agent"
+        typer.echo(f"{role.role:<10} {_usage_text(role.totals)}   ({whose})")
+    for m in r.by_model:
+        name = f"{m.provider} {m.model or 'default model'}"
+        source = "" if m.confirmed else "   (requested; the CLI did not report a model)"
+        typer.echo(f"{name}: {_usage_text(m.totals)}{source}")
+    d = r.delivery
+    typer.echo(f"runs {d.runs}: verified {d.verified}, taken {d.taken}, dropped {d.dropped}")
+    if d.tokens_per_taken is not None:
+        typer.echo(f"per taken change: {d.tokens_per_taken:,} tokens, failed work included")
+    if limits:
+        for p in catalog.limits():
+            for w in p.windows:
+                resets = (
+                    f", resets {datetime.fromtimestamp(w.resets_at):%b %d %H:%M}"
+                    if w.resets_at
+                    else ""
+                )
+                window = f"{w.minutes / 60:g} h window" if w.minutes else "limit"
+                typer.echo(f"{p.label} {window}: {w.used_percent:.0f}% used{resets}")
+            if not p.windows:
+                typer.echo(f"{p.label} limits: {p.reason}")
+    if export:
+        export.write_text(usage.export(f, export.suffix))
+        err.print(f"wrote {export}")
+
+
+def _usage_text(t: usage.Totals) -> str:
+    cost = ""
+    if t.cost_usd is not None:
+        partial = f", {t.calls_without_cost} calls without one" if t.calls_without_cost else ""
+        cost = f", ${t.cost_usd:.2f} estimated by the CLI{partial}"
+    calls = "1 call" if t.calls == 1 else f"{t.calls} calls"
+    return f"{t.tokens:,} tokens, {calls}, {t.seconds:.0f} s{cost}"
+
+
+@app.command("config")
+def config_cmd(
+    role: Annotated[str | None, typer.Argument(help="compile, implement, or review")] = None,
+    provider: Annotated[
+        str | None, typer.Argument(help="claude, codex, offline (compile only), or unset")
+    ] = None,
+    model: Annotated[str | None, typer.Option("--model", "-m")] = None,
+    effort: Annotated[str | None, typer.Option()] = None,
+    project: Annotated[
+        bool, typer.Option("--project", help="Only for this repository, instead of everywhere")
+    ] = False,
+    repo_root: RepoOpt = Path("."),
+) -> None:
+    """Show or set which provider, model, and effort each kind of work uses.
+
+    `jamnik config` shows what applies here. `jamnik config implement codex -m <model>
+    --effort high` sets it; `unset` in place of the provider removes it.
+    """
+    root = scan(repo_root).root
+    if role is not None:
+        if role not in config.ModelSettings.model_fields or provider is None:
+            raise typer.BadParameter("give a role (compile, implement, review) and a provider")
+        scope = root if project else None
+        try:
+            choice = (
+                None
+                if provider == "unset"
+                else config.Choice.model_validate(
+                    {"provider": provider, "model": model, "effort": effort}
+                )
+            )
+            config.save(scope, config.load(scope).model_copy(update={role: choice}))
+        except ValueError as e:
+            raise typer.BadParameter(str(e)) from e
+    view = config.view(root)
+    for name in config.ModelSettings.model_fields:
+        resolved: config.Resolved = getattr(view, name)
+        typer.echo(f"{name:<10} {_choice_text(resolved.choice)}   ({resolved.scope})")
 
 
 @app.command("doctor")

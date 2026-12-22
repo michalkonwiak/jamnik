@@ -18,6 +18,7 @@ class FakeBackend:
     draft: dict[str, Any]
     name: str = "fake"
     model: str | None = None
+    reasoning_effort: str | None = None
     prompts: list[str] = field(default_factory=list[str])
 
     def complete(

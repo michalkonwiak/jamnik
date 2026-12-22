@@ -20,14 +20,16 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Literal, TextIO, cast
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from jamnik import core_version, doctor, loop, memory, report, store, trust
+from jamnik import catalog, config, core_version, doctor, loop, memory, report, store, trust, usage
 from jamnik.backends import BackendError, make_backend
 from jamnik.compiler import compile_task
+from jamnik.config import Choice
 from jamnik.failures import Failure, classify
 from jamnik.ir import Model, TaskSpec
 from jamnik.render import Target, estimate_tokens, render
@@ -36,7 +38,7 @@ from jamnik.report import Report
 from jamnik.trust import TrustLevel
 from jamnik.verify import VerifyLevel
 
-PROTOCOL = "1.2"
+PROTOCOL = "1.3"
 PARSE_ERROR, INVALID_REQUEST, NO_METHOD, INVALID_PARAMS, INTERNAL = (
     -32700,
     -32600,
@@ -66,8 +68,11 @@ class RepoParams(Model):
 
 class CompileParams(RepoParams):
     request: str = Field(min_length=1)
-    backend: Literal["offline", "claude", "codex"] = "offline"
+    backend: Literal["offline", "claude", "codex"] | None = Field(
+        default=None, description="null: what the settings say for compile"
+    )
     model: str | None = None
+    effort: str | None = None
     answers: dict[str, str] = Field(
         default_factory=dict[str, str], description="Question text to the user's answer"
     )
@@ -75,8 +80,14 @@ class CompileParams(RepoParams):
 
 class StartParams(RepoParams):
     compile_id: int
-    agent: Literal["claude", "codex"] = "claude"
+    agent: config.ProviderName | None = Field(
+        default=None, description="null: what the settings say for implement"
+    )
     agent_model: str | None = None
+    effort: str | None = None
+    reviewer: Choice | None = Field(
+        default=None, description="Who reviews at the deep level; null: what the settings say"
+    )
     max_rounds: int = Field(default=2, ge=0, le=5)
     max_tokens: int = Field(default=loop.Limits().max_tokens, gt=0)
     max_usd: float | None = Field(default=None, gt=0)
@@ -93,6 +104,29 @@ class RunParams(RepoParams):
 
 class ResumeParams(RunParams):
     review: bool = True
+
+
+class SettingsParams(Model):
+    repo: str | None = Field(default=None, description="null: the global settings")
+
+
+class SettingsSetParams(SettingsParams):
+    settings: config.ModelSettings
+
+
+class UsageParams(Model):
+    filter: usage.UsageFilter = Field(default_factory=usage.UsageFilter)
+    bucket: usage.Bucket = usage.Bucket.DAY
+
+
+class UsageCallsParams(RepoParams):
+    run_id: int | None = None
+    compile_id: int | None = None
+
+
+class UsageExportParams(Model):
+    filter: usage.UsageFilter = Field(default_factory=usage.UsageFilter)
+    path: str = Field(description="Where the user chose to save: a .csv or .json file")
 
 
 class MemoryParams(RepoParams):
@@ -185,11 +219,22 @@ METHODS: dict[str, tuple[type[BaseModel], Any]] = {
     "trust.show": (RepoParams, trust.Trust),
     "trust.grant": (RepoParams, trust.Trust),
     "trust.revoke": (RepoParams, trust.Trust),
+    "providers.list": (NoParams, list[catalog.Provider]),
+    "settings.get": (SettingsParams, config.SettingsView),
+    "settings.set": (SettingsSetParams, config.SettingsView),
+    "usage.report": (UsageParams, usage.UsageReport),
+    "usage.calls": (UsageCallsParams, list[usage.ModelCall]),
+    "usage.limits": (NoParams, list[catalog.ProviderLimits]),
+    "usage.export": (UsageExportParams, Ok),
     "memory.list": (RepoParams, list[memory.Memory]),
     "memory.confirm": (MemoryParams, memory.Memory),
     "memory.reject": (MemoryParams, memory.Memory),
     "memory.forget": (MemoryParams, memory.Memory),
 }
+
+# Methods that wait for another program. They answer from their own thread, so a slow CLI does
+# not hold up the rest of the app.
+SLOW = frozenset({"doctor", "providers.list", "usage.limits"})
 
 
 # Server ----------------------------------------------------------------------------------
@@ -217,6 +262,22 @@ def _project(repo: Repo) -> Project:
     )
 
 
+def _method(line: str) -> str | None:
+    """The method a request names, or None when it is malformed; `handle` says what is wrong."""
+    try:
+        message: object = json.loads(line)
+    except json.JSONDecodeError:
+        return None
+    return str(cast(dict[str, Any], message).get("method")) if isinstance(message, dict) else None
+
+
+def _choice(provider: str, model: str | None, effort: str | None) -> Choice:
+    try:
+        return Choice.model_validate({"provider": provider, "model": model, "effort": effort})
+    except ValidationError as e:
+        raise RpcError(INVALID_PARAMS, str(e)) from e
+
+
 class Server:
     def __init__(self, out: TextIO, poll: float = 0.3) -> None:
         self._out = out
@@ -225,6 +286,7 @@ class Server:
         self._watched: dict[int, tuple[str, tuple[object, ...] | None]] = {}
         self._watch_lock = threading.Lock()
         self._stop = threading.Event()
+        self._pool = ThreadPoolExecutor(4, thread_name_prefix="jamnik-slow")
         self._poll = poll
         self._thread = threading.Thread(target=self._watch, daemon=True)
         self._thread.start()
@@ -237,13 +299,18 @@ class Server:
 
     def serve(self, lines: TextIO) -> None:
         for line in lines:
-            if line.strip():
+            if not line.strip():
+                continue
+            if _method(line) in SLOW:
+                self._pool.submit(self.handle, line)
+            else:
                 self.handle(line)
         self.close()
 
     def close(self) -> None:
         """Stop watching. Runs keep going in their own processes."""
         self._stop.set()
+        self._pool.shutdown(wait=False, cancel_futures=True)
         self._thread.join(timeout=2)
 
     def _send(self, message: dict[str, Any]) -> None:
@@ -387,11 +454,20 @@ class Server:
 
     def compile(self, p: CompileParams) -> CompileResult:
         repo = _repo(p)
+        choice = (
+            _choice(p.backend, p.model, p.effort)
+            if p.backend
+            else config.resolve("compile", repo.root).choice
+        )
         try:
-            compiled = compile_task(p.request, repo, make_backend(p.backend, p.model), p.answers)
+            backend = make_backend(choice.provider, choice.model, choice.effort)
+            compiled = compile_task(p.request, repo, backend, p.answers)
         except BackendError as e:
-            raise RpcError(REFUSED, f"{p.backend} compile failed: {e}") from e
-        compile_id = store.record(repo.root, p.backend, p.model, compiled.spec, compiled.usage)
+            raise RpcError(REFUSED, f"{choice.provider} compile failed: {e}") from e
+        model = backend.model if backend else None
+        compile_id = store.record(
+            repo.root, choice.provider, model, compiled.spec, compiled.usage, choice.effort
+        )
         prompt = render(compiled.spec, Target.MARKDOWN)
         return CompileResult(
             compile_id=compile_id,
@@ -412,9 +488,25 @@ class Server:
         limits = loop.Limits(
             max_rounds=p.max_rounds, max_tokens=p.max_tokens, max_usd=p.max_usd, level=p.level
         )
+        agent = (
+            _choice(p.agent, p.agent_model, p.effort)
+            if p.agent
+            else config.resolve("implement", repo.root).choice
+        )
+        reviewer = config.resolve("review", repo.root, p.reviewer)
+        if reviewer.choice.provider == "offline":
+            raise RpcError(INVALID_PARAMS, "a review needs an agent CLI: claude or codex")
         try:
             state = loop.start(
-                entry.spec, p.compile_id, repo, p.agent, p.agent_model, limits, p.user_tools
+                entry.spec,
+                p.compile_id,
+                repo,
+                agent.provider,
+                agent.model,
+                limits,
+                p.user_tools,
+                agent.effort,
+                None if reviewer.scope is config.Scope.DEFAULT else reviewer.choice,
             )
         except trust.Untrusted as e:
             raise RpcError(REFUSED, str(e)) from e
@@ -512,6 +604,40 @@ class Server:
         except loop.RunBusy as e:
             raise RpcError(REFUSED, str(e)) from e
 
+    def providers_list(self, _: NoParams) -> list[catalog.Provider]:
+        return catalog.providers()
+
+    def settings_get(self, p: SettingsParams) -> config.SettingsView:
+        return config.view(_repo(RepoParams(repo=p.repo)).root if p.repo else None)
+
+    def settings_set(self, p: SettingsSetParams) -> config.SettingsView:
+        root = _repo(RepoParams(repo=p.repo)).root if p.repo else None
+        try:
+            config.save(root, p.settings)
+        except config.BadSettings as e:
+            raise RpcError(INVALID_PARAMS, str(e)) from e
+        return config.view(root)
+
+    def usage_report(self, p: UsageParams) -> usage.UsageReport:
+        return usage.report(p.filter, p.bucket)
+
+    def usage_calls(self, p: UsageCallsParams) -> list[usage.ModelCall]:
+        root = str(_repo(p).root)
+        return [c for c in usage.task_calls(p.run_id, p.compile_id) if c.repo == root]
+
+    def usage_limits(self, _: NoParams) -> list[catalog.ProviderLimits]:
+        return catalog.limits()
+
+    def usage_export(self, p: UsageExportParams) -> Ok:
+        path = Path(p.path)
+        if not path.is_absolute() or path.suffix not in {".csv", ".json"}:
+            raise RpcError(INVALID_PARAMS, "export to a .csv or .json file")
+        try:
+            path.write_text(usage.export(p.filter, path.suffix))
+        except OSError as e:
+            raise RpcError(REFUSED, f"cannot write {path}: {e.strerror}") from e
+        return Ok()
+
     def memory_list(self, p: RepoParams) -> list[memory.Memory]:
         return memory.listing(_repo(p))
 
@@ -550,29 +676,56 @@ def _present(node: Any) -> None:
 
 
 def _contract() -> tuple[dict[str, Any], dict[str, tuple[Any, Any]], Any]:
-    """Every definition, and each method's params and result schema, sharing one $defs."""
+    """Every definition, and each method's params and result schema, sharing one $defs.
+
+    A type used in both directions is two types on the wire: a request may leave out defaults, a
+    result never does. The request form is then named `<Type>Input`."""
     defs: dict[str, Any] = {}
+
+    def add(found: dict[str, Any]) -> None:
+        for name, definition in found.items():
+            # Two Core types with one name would silently become one type in the contract.
+            if defs.setdefault(name, definition) != definition:
+                raise ValueError(f"two different types are named {name} in the protocol")
 
     def schema(t: Any, mode: Literal["validation", "serialization"]) -> Any:
         s = TypeAdapter(t).json_schema(mode=mode, ref_template="#/$defs/{model}")
         if mode == "serialization":
             _present(s)
         found = dict(s.pop("$defs", {}))
+        out = s
         if isinstance(t, type) and issubclass(t, BaseModel):
             found[t.__name__] = s
-        for name, definition in found.items():
-            # Two Core types with one name would silently become one type in the contract.
-            if defs.setdefault(name, definition) != definition:
-                raise ValueError(f"two different types are named {name} in the protocol")
-        if isinstance(t, type) and issubclass(t, BaseModel):
-            return {"$ref": f"#/$defs/{t.__name__}"}
-        return s
+            out = {"$ref": f"#/$defs/{t.__name__}"}
+        if mode == "validation":
+            found, out = _as_input(found, out, defs)
+        add(found)
+        return out
 
+    event = schema(RunEvent, "serialization")
+    results = {name: schema(result, "serialization") for name, (_, result) in METHODS.items()}
     methods = {
-        name: (schema(params, "validation"), schema(result, "serialization"))
-        for name, (params, result) in METHODS.items()
+        name: (schema(params, "validation"), results[name]) for name, (params, _) in METHODS.items()
     }
-    return defs, methods, schema(RunEvent, "serialization")
+    return defs, methods, event
+
+
+def _as_input(found: dict[str, Any], out: Any, defs: dict[str, Any]) -> tuple[dict[str, Any], Any]:
+    """`found` with `Input` added to the name of every type that differs from the result type of
+    that name, or that refers to one that does."""
+    renamed: set[str] = set()
+
+    def rename(node: Any) -> Any:
+        text = json.dumps(node)
+        for name in renamed:
+            text = text.replace(f'"#/$defs/{name}"', f'"#/$defs/{name}Input"')
+        return json.loads(text)
+
+    while clash := {
+        n for n, d in found.items() if n in defs and n not in renamed and rename(d) != defs[n]
+    }:
+        renamed |= clash
+    return {f"{n}Input" if n in renamed else n: rename(d) for n, d in found.items()}, rename(out)
 
 
 def schema() -> dict[str, Any]:

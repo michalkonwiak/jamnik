@@ -30,6 +30,7 @@ Out of scope: an attacker who already runs code as the user, a compromised provi
 | `jamnik verify`, MCP `verify` | Yes: the repository's check commands | Yes |
 | Headless run (`jamnik run --headless`, `runs.start`), resume | Yes: agent sessions, then the check commands | Yes |
 | Interactive `jamnik run` | The agent CLI opens in your terminal and applies its own trust prompt | No (the CLI decides) |
+| Model list and plan limits (`providers.list`, `usage.limits`) | No. Runs the user's agent CLIs (`--help`, sign-in status, and two read-only `codex app-server` methods) outside the repository. | No |
 | `jamnik runs take` | No. Applies a diff with git hooks and filters off. | No |
 
 ## Workspace trust
@@ -66,6 +67,8 @@ Granting trust:
 - The desktop app shows the same list in the inspector and in a failed run, with a Trust button.
 - Trust is refused for a repository owned by another user.
 - `jamnik trust --revoke` and the desktop app's Revoke button remove the record.
+
+The choice of provider, model, and effort is stored in JAMNIK's own database, never read from the repository, so a cloned repository cannot decide what the user's account pays for ([ADR 0025](adr/0025-model-choice-and-call-ledger.md)). A model or effort name cannot start with a dash, so it cannot become a CLI option (`tests/test_models.py`).
 
 Tests: `tests/test_trust.py`. Mutation checks on 2026-12-21, each run against the test file: removing the check in `verify.run_command` failed 3 tests; removing the worktree configuration check failed 1; removing the git hardening failed 1; removing the argument check failed 9; hashing only top-level files instead of whole directories failed 6; allowing other `--dangerously-*` flags failed 1.
 
