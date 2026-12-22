@@ -412,6 +412,31 @@ export interface Initialized {
   data_dir: string;
 }
 
+export interface Insight {
+  kind: InsightKind;
+  text: string;
+  /** Which record it comes from, and what it cannot tell */
+  rests_on: string;
+  /** Something in JAMNIK that acts on it, if there is */
+  try_this: string | null;
+  /** How many tokens it is about */
+  tokens: number;
+  /** Whether that figure is worked out from sizes */
+  estimate: boolean;
+  /** The runs it rests on, largest first */
+  runs: RunRef[];
+}
+
+export type InsightKind = "costly" | "no_result" | "stalled" | "repeated" | "source" | "cache" | "overhead";
+
+export interface Insights {
+  found: Insight[];
+  /** Runs in this period */
+  runs: number;
+  /** Of them, runs whose record lists what the agent did */
+  itemised: number;
+}
+
 export type Kind = "feature" | "bugfix" | "refactor" | "performance" | "migration" | "test" | "docs" | "review" | "investigate" | "chore";
 
 export type Level = "ok" | "warn" | "fail";
@@ -931,6 +956,11 @@ export interface RunParams {
   run_id: number;
 }
 
+export interface RunRef {
+  id: number;
+  repo: string;
+}
+
 export interface RunSearchParams {
   query: string;
   /** null: every listed project */
@@ -1282,6 +1312,10 @@ export interface UsageFilter {
   role?: CallRole | null;
 }
 
+export interface UsageInsightsParams {
+  filter?: UsageFilter;
+}
+
 export interface UsageParams {
   filter?: UsageFilter;
   bucket?: Bucket;
@@ -1358,6 +1392,7 @@ export interface Methods {
   "settings.get": { params: SettingsParams; result: SettingsView };
   "settings.set": { params: SettingsSetParams; result: SettingsView };
   "usage.report": { params: UsageParams; result: UsageReport };
+  "usage.insights": { params: UsageInsightsParams; result: Insights };
   "usage.calls": { params: UsageCallsParams; result: ModelCall[] };
   "usage.limits": { params: NoParams; result: ProviderLimits[] };
   "usage.export": { params: UsageExportParams; result: Ok };

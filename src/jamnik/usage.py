@@ -28,7 +28,7 @@ from typing import Any
 from pydantic import Field
 
 from jamnik import store
-from jamnik.backends import TOKEN_FIELDS, Step
+from jamnik.backends import TOKEN_FIELDS, Source, Step
 from jamnik.ir import Model
 from jamnik.loop import RunState
 
@@ -260,16 +260,46 @@ def total(group: Iterable[ModelCall]) -> Totals:
     )
 
 
-def _short(tokens: int) -> str:
+CHARS_PER_TOKEN = 4  # the usual estimate for English and code; every figure from it says "about"
+
+
+class Repeat(Model):
+    """Content an agent received more than once in one conversation, unchanged."""
+
+    label: str
+    times: int
+    extra_tokens: int = Field(description="About what the later copies added")
+
+
+def repeats(actions: Iterable[Source]) -> list[Repeat]:
+    """Told by equal content, not by an equal name: a file read again after an edit differs."""
+    seen: dict[str, list[Source]] = {}
+    for a in actions:
+        if a.digest:
+            seen.setdefault(a.digest, []).append(a)
+    found = [
+        Repeat(
+            label=group[0].label,
+            times=len(group),
+            extra_tokens=sum(a.chars for a in group[1:]) // CHARS_PER_TOKEN,
+        )
+        for group in seen.values()
+        if len(group) > 1
+    ]
+    return sorted(found, key=lambda r: -r.extra_tokens)
+
+
+def short(tokens: int) -> str:
     return f"{tokens / 1_000_000:.1f}M" if tokens >= 1_000_000 else f"{round(tokens / 1000)}k"
 
 
 # Below this nothing needs explaining: an agent CLI's own instructions and tools, read a few
 # times, come to about as much.
 NOTABLE = 100_000
+NOTABLE_STEP = 2_000
 
 
-def _causes(steps: Sequence[Step], spent: Totals) -> list[str]:
+def _causes(steps: Sequence[Step], actions: Sequence[Source], spent: Totals) -> list[str]:
     if spent.tokens < NOTABLE:
         return []
     out: list[str] = []
@@ -294,14 +324,26 @@ def _causes(steps: Sequence[Step], spent: Totals) -> list[str]:
         named = lead.label + (f" and {others} more" if others else "")
         images = sum(s.images for s in step.added)
         pictures = f", {images} image{'s' if images > 1 else ''} among them" if images else ""
-        out.append(f"{named}{pictures}: about {_short(growth)} tokens added to the conversation.")
+        out.append(f"{named}{pictures}: about {short(growth)} tokens added to the conversation.")
     if steps and steps[0].context * len(steps) * 4 >= spent.tokens:
         out.append(
-            f"The agent starts at about {_short(steps[0].context)} tokens before it does anything: "
+            f"The agent starts at about {short(steps[0].context)} tokens before it does anything: "
             "its own instructions and tools, your project's agent instructions, and the request."
         )
     if not steps:
-        out.append("The agent CLI reported only the totals, so the largest step is not known.")
+        for a in sorted(actions, key=lambda a: -a.chars)[:2]:
+            if (size := a.chars // CHARS_PER_TOKEN) >= NOTABLE_STEP:
+                out.append(f"{a.label}: its output is about {short(size)} tokens.")
+        out.append(
+            "The agent CLI reported only the totals, so how often each part was read again is not "
+            "known."
+        )
+    if (again_read := repeats(actions)) and again_read[0].extra_tokens >= NOTABLE_STEP:
+        first = again_read[0]
+        out.append(
+            f"{first.label} came back {first.times} times with the same content: about "
+            f"{short(first.extra_tokens)} tokens more than once would have taken."
+        )
     return out
 
 
@@ -329,7 +371,7 @@ def of_run(state: RunState) -> RunUsage | None:
         cost_usd=spent.cost_usd,
         budget=state.limits.max_tokens,
         budget_spent=state.budget_spent,
-        causes=_causes(state.steps, spent),
+        causes=_causes(state.steps, state.actions, spent),
     )
 
 

@@ -45,6 +45,7 @@ const METHODS: &[&str] = &[
     "settings.get",
     "settings.set",
     "usage.report",
+    "usage.insights",
     "usage.calls",
     "usage.limits",
     "usage.export",

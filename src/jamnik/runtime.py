@@ -33,6 +33,7 @@ from jamnik import (
     core_version,
     doctor,
     forge,
+    insights,
     intent,
     loop,
     memory,
@@ -178,6 +179,10 @@ class SettingsParams(Model):
 
 class SettingsSetParams(SettingsParams):
     settings: config.ModelSettings
+
+
+class UsageInsightsParams(Model):
+    filter: usage.UsageFilter = Field(default_factory=usage.UsageFilter)
 
 
 class UsageParams(Model):
@@ -409,6 +414,7 @@ METHODS: dict[str, tuple[type[BaseModel], Any]] = {
     "settings.get": (SettingsParams, config.SettingsView),
     "settings.set": (SettingsSetParams, config.SettingsView),
     "usage.report": (UsageParams, usage.UsageReport),
+    "usage.insights": (UsageInsightsParams, insights.Insights),
     "usage.calls": (UsageCallsParams, list[usage.ModelCall]),
     "usage.limits": (NoParams, list[catalog.ProviderLimits]),
     "usage.export": (UsageExportParams, Ok),
@@ -969,6 +975,9 @@ class Server:
 
     def usage_report(self, p: UsageParams) -> usage.UsageReport:
         return usage.report(p.filter, p.bucket)
+
+    def usage_insights(self, p: UsageInsightsParams) -> insights.Insights:
+        return insights.find(p.filter)
 
     def usage_calls(self, p: UsageCallsParams) -> list[usage.ModelCall]:
         root = str(_repo(p).root)

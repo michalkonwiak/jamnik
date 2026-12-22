@@ -882,15 +882,22 @@ def _failures(bundle: Bundle) -> set[tuple[str, str]]:
     }
 
 
+STALLED = (
+    "the fix turn changed nothing; another turn is unlikely to help",
+    "the fix turn left the same checks failing with the same output; another turn is unlikely "
+    "to help",
+)
+
+
 def _no_progress(state: RunState, bundle: Bundle, tree: str) -> str | None:
     """Why the fix turn just taken made no progress, if it made none: it left the tree as the
     last verification saw it, or the same checks fail with the same output."""
     if state.rounds == 0 or state.bundle is None:
         return None
     if tree == state.verified_tree:
-        return "the fix turn changed nothing; another turn is unlikely to help"
+        return STALLED[0]
     if _failures(bundle) == _failures(state.bundle):
-        return "the fix turn left the same checks failing with the same output; another turn is unlikely to help"
+        return STALLED[1]
     return None
 
 

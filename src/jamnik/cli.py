@@ -22,6 +22,7 @@ from jamnik import (
     core_version,
     doctor,
     guard,
+    insights,
     loop,
     memory,
     outcomes,
@@ -1169,6 +1170,18 @@ def usage_cmd(
     typer.echo(f"runs {d.runs}: verified {d.verified}, taken {d.taken}, dropped {d.dropped}")
     if d.tokens_per_taken is not None:
         typer.echo(f"per taken change: {d.tokens_per_taken:,} tokens, failed work included")
+    seen = insights.find(f)
+    if r.totals.calls:
+        typer.echo("\nwhat stands out")
+    for i in seen.found if r.totals.calls else []:
+        where = f" (run {', '.join(f'#{x.id}' for x in i.runs)})" if i.runs else ""
+        typer.echo(f"- {i.text}{where}")
+        if i.try_this:
+            typer.echo(f"  {i.try_this}")
+    if seen.runs > seen.itemised:
+        typer.echo(
+            f"{seen.runs - seen.itemised} of {seen.runs} runs have no list of what the agent read."
+        )
     if limits:
         for p in catalog.limits():
             for w in p.windows:

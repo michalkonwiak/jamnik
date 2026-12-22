@@ -6,6 +6,7 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 ### Added
 
+- `jamnik usage` and Usage in the app say what stands out: costly runs, tokens without a result, fix turns that got nowhere, content read more than once, the largest outputs, the cache, and JAMNIK's own calls. Rules over the record, each with the runs it rests on (ADR 0036).
 - A change starts from your files as they are, uncommitted work included, and every run says which code it works on. `--at <branch or commit>` works on another version. Files that look like secrets stay out of the copy and are named (ADR 0032).
 - Budgets proposed per run, with their reasons: from the task and the project at first, then from the runs recorded there. New limits for the cost and the size of the conversation, your own ceilings with `jamnik limits`, and a plain statement of what each agent CLI can hold to (ADR 0034).
 - `jamnik run --from-run <id>` carries out an answer. With Codex the change goes on from the same conversation instead of exploring again. A follow-up can change the mode (`runs reply --mode`), and a first turn that was cut off goes on in its session (ADR 0035).

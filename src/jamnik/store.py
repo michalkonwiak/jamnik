@@ -456,6 +456,32 @@ def run_facts(ids: set[int]) -> dict[int, RunFacts]:
     return {r[0]: RunFacts(r[1], r[2], r[3] or 0, r[4]) for r in rows}
 
 
+@dataclass(frozen=True)
+class RunDetail:
+    """What `insights` needs of a run, without its evidence."""
+
+    id: int
+    repo: str
+    mode: str
+    agent: str
+    status: str
+    closed: str | None
+    note: str | None
+    actions: list[dict[str, Any]]
+
+
+def run_details(ids: set[int]) -> list[RunDetail]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT id, repo, COALESCE(json_extract(state, '$.mode'), 'implement'),"
+            " json_extract(state, '$.agent'), status, json_extract(state, '$.closed'),"
+            " json_extract(state, '$.note'), json_extract(state, '$.actions')"
+            " FROM runs WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id",
+            (json.dumps(sorted(ids)),),
+        ).fetchall()
+    return [RunDetail(*r[:7], actions=json.loads(r[7] or "[]")) for r in rows]
+
+
 def run_tokens(mode: str, provider: str, repo: Path, limit: int = 30) -> list[int]:
     """Tokens of the latest finished runs in this repository with this mode and provider. A run
     that failed says how far it got, not what the work takes."""
