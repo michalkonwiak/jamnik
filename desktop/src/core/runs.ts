@@ -26,7 +26,9 @@ const ORDER: Phase[] = ["baseline", "execute", "verify", "fix", "review", "finis
 export function timeline(run: RunView): Step[] {
   const at = ORDER.indexOf(run.phase);
   const halted = run.interrupted || (run.status !== "running" && run.phase !== "done");
-  return STEPS.map(({ phase, label }) => {
+  // Only a specification comes with fix rounds and a review.
+  const steps = run.help === "spec" ? STEPS : STEPS.filter((s) => s.phase !== "fix" && s.phase !== "review");
+  return steps.map(({ phase, label }) => {
     const i = ORDER.indexOf(phase);
     let state: StepState;
     if (i < at) state = "done";

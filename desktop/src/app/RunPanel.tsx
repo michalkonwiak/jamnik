@@ -395,7 +395,7 @@ function Trace({ run }: { run: RunView }) {
         />
       )}
       {work && width > 0 && <Working key={active} says={work.says} doing={run.live?.doing ?? null} reach={reach} width={width} since={run.since} />}
-      <ol ref={track} aria-label="Run phases" className="grid grid-cols-5 border-t border-line-strong">
+      <ol ref={track} aria-label="Run phases" className="grid auto-cols-fr grid-flow-col border-t border-line-strong">
         {steps.map((s) => (
           <li
             key={s.phase}
