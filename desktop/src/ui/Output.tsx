@@ -1,5 +1,6 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { PreferencesContext } from "../app/preferences";
+import { useContext, type ReactNode, useMemo, useRef, useState } from "react";
 
 interface OutputProps<T> {
   label: string;
@@ -62,10 +63,13 @@ export function OutputRows<T>({ label, rows, render, follow = false }: OutputPro
 }
 
 export function OutputText({ text, label, prose = false }: { text: string; label: string; prose?: boolean }) {
+  const { wrap } = useContext(PreferencesContext);
   const lines = useMemo(() => text.split(/\r?\n/), [text]);
   return (
     <div className={prose ? "text-[14px]" : "rounded-md bg-sunken p-3 font-mono text-[12px]"}>
-      <div className="selectable leading-[21px] whitespace-pre-wrap [overflow-wrap:anywhere]">
+      <div
+        className={`output-text selectable leading-[21px] ${wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre"}`}
+      >
         <OutputRows label={label} rows={lines} follow render={(line) => line || <br />} />
       </div>
     </div>

@@ -1,4 +1,5 @@
-import { motion, useReducedMotion } from "motion/react";
+import { useMotionPreference } from "../app/preferences";
+import { motion } from "motion/react";
 // Design-system primitives. Every screen builds on these and the tokens in styles.css.
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import type { Tone } from "../core/runs";
@@ -162,7 +163,7 @@ export function Segmented<T extends string>({
   label: string;
 }) {
   const index = options.findIndex((o) => o.value === value);
-  const reduced = useReducedMotion();
+  const reduced = useMotionPreference();
   const available = options.filter((o) => !o.disabled);
   const selected = available.find((o) => o.value === value) ?? available[0];
   return (

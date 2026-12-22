@@ -1,6 +1,14 @@
-import { LockKeyhole, ChevronRight } from "lucide-react";
+import {
+  LockKeyhole,
+  ChevronRight,
+  ArrowUpRight,
+  ArrowRight,
+  LoaderCircle,
+  SlidersHorizontal,
+} from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { PreferencesContext } from "./preferences";
+import { useRef, useContext, useState } from "react";
 import { call } from "../core/client";
 import type { CompileResult, DoctorFinding, Project } from "../core/protocol";
 import { type AgentName, installedAgents } from "../core/runs";
@@ -11,6 +19,8 @@ import { SpecView } from "./SpecView";
 import { TrustReview, TrustStatus, useTrust } from "./TrustPanel";
 
 export function Composer({
+  onGuide,
+  drafts,
   project,
   wide,
   inspectorOpen,
@@ -18,6 +28,8 @@ export function Composer({
   onOpenInspector,
   onStarted,
 }: {
+  onGuide: () => void;
+  drafts: Map<string, string>;
   project: Project;
   wide: boolean;
   inspectorOpen: boolean;
@@ -25,18 +37,29 @@ export function Composer({
   onOpenInspector: () => void;
   onStarted: (runId: number) => void;
 }) {
+  const editor = useRef<HTMLTextAreaElement>(null);
   const client = useQueryClient();
   const doctor = useDoctor(project.root);
+  const passed = doctor.data?.filter((f) => f.level === "ok") ?? [];
+  const attention = doctor.data?.filter((f) => f.level !== "ok") ?? [];
   const agents = installedAgents(doctor.data ?? []);
   const trust = useTrust(project.root);
   const trusted = trust.data?.level === "trusted";
 
-  const [request, setRequest] = useState("");
+  const prefs = useContext(PreferencesContext);
+  const [request, setText] = useState(() => drafts.get(project.root) ?? "");
+  function setRequest(text: string) {
+    setText(text);
+    if (text) drafts.set(project.root, text);
+    else drafts.delete(project.root);
+  }
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [compiled, setCompiled] = useState<CompileResult | null>(null);
   const [agent, setAgent] = useState<AgentName | null>(null);
-  const [review, setReview] = useState(true);
-  const chosen = agent && agents.includes(agent) ? agent : (agents[0] ?? null);
+  const [reviewOverride, setReview] = useState<boolean | null>(null);
+  const review = reviewOverride ?? prefs.review;
+  const preferred = agent ?? prefs.agent;
+  const chosen = preferred === "auto" ? (agents[0] ?? null) : agents.includes(preferred) ? preferred : null;
 
   const compile = useMutation({
     mutationFn: (withAnswers: Record<string, string>) =>
@@ -45,8 +68,15 @@ export function Composer({
   });
   const start = useMutation({
     mutationFn: (compileId: number) =>
-      call("runs.start", { repo: project.root, compile_id: compileId, agent: chosen!, review }),
+      call("runs.start", {
+        repo: project.root,
+        compile_id: compileId,
+        agent: chosen!,
+        review,
+        max_rounds: prefs.rounds,
+      }),
     onSuccess: ({ run_id }) => {
+      if (drafts.get(project.root) === request) drafts.delete(project.root);
       void client.invalidateQueries({ queryKey: keys.runs(project.root) });
       onStarted(run_id);
     },
@@ -54,9 +84,15 @@ export function Composer({
 
   // A spec describes the request it was compiled from; editing the request makes it stale.
   const stale = compiled !== null && compiled.spec.raw !== request.trim();
-  const canCompile = request.trim().length > 0 && !compile.isPending;
+  const canCompile = request.trim().length > 0 && !compile.isPending && !start.isPending;
   const canStart =
-    compiled !== null && compiled.ready && !stale && chosen !== null && trusted && !start.isPending;
+    compiled !== null &&
+    compiled.ready &&
+    !stale &&
+    chosen !== null &&
+    trusted &&
+    !compile.isPending &&
+    !start.isPending;
 
   const runCompile = () => {
     setAnswers({});
@@ -77,6 +113,8 @@ export function Composer({
         <h1 className="display text-[clamp(28px,4.6cqw,40px)]">What should change?</h1>
         <div className="editor group flex flex-col rounded-[12px] border border-line-strong bg-raised shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-colors focus-within:border-accent/70">
           <textarea
+            ref={editor}
+            readOnly={start.isPending}
             autoFocus
             aria-label="Task request"
             value={request}
@@ -87,13 +125,13 @@ export function Composer({
               if (e.shiftKey) runStart();
               else if (canCompile) runCompile();
             }}
-            placeholder="Describe the change, constraints, and expected result…"
+            placeholder="Describe the outcome and anything to leave unchanged…"
             rows={4}
             className="field-sizing-content max-h-[40vh] min-h-[clamp(116px,19vh,220px)] resize-none bg-transparent px-4 pt-3.5 pb-2 text-[16px] leading-relaxed outline-none placeholder:text-faint"
           />
           <div className="flex items-center gap-3 px-3 pb-3">
             <span className="flex items-center gap-2 text-xs text-faint">
-              <LockKeyhole size={13} /> Compiles locally
+              <LockKeyhole size={13} /> Local planning
             </span>
             <Button
               className="ml-auto"
@@ -102,6 +140,7 @@ export function Composer({
               shortcut="⌘↵"
               onClick={runCompile}
             >
+              {compile.isPending && <LoaderCircle className="animate-spin" size={14} />}
               {compile.isPending ? "Compiling…" : compiled ? "Recompile" : "Compile"}
             </Button>
           </div>
@@ -111,15 +150,24 @@ export function Composer({
 
       {compiled ? (
         <div key={compiled.compile_id} className="rise" aria-busy={compile.isPending}>
+          <span role="status" className="sr-only">
+            {compiled.ready ? "Plan ready for review" : "The plan needs input"}
+          </span>
           {stale && (
-            <p className="mb-4 font-mono text-[11px] text-running">
+            <p role="status" className="mb-4 text-[13px] text-running">
               The request changed since this spec was compiled. Recompile with ⌘↵.
             </p>
           )}
-          {!inspectorOpen && (
+          {!inspectorOpen && compiled.ready && !stale && (
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
-              <span className="text-xs text-muted">Review agent settings and repository trust.</span>
-              <Button onClick={onOpenInspector}>Run settings</Button>
+              <span className="text-xs text-muted">
+                {!trusted
+                  ? "Review repository permissions before starting."
+                  : "Choose an agent and start from the inspector."}
+              </span>
+              <Button onClick={onOpenInspector}>
+                Run settings <ArrowRight size={14} />
+              </Button>
             </div>
           )}
           <div className={stale ? "opacity-70" : ""}>
@@ -127,7 +175,30 @@ export function Composer({
           </div>
         </div>
       ) : (
-        <Hints onUse={!request.trim() ? setRequest : undefined} />
+        <div className="flex flex-col gap-4">
+          <p className="max-w-[58ch] text-[13px] leading-relaxed text-muted">
+            Compile turns your request into a plan you can review. It won’t edit files or start an agent.
+          </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <Hints
+              onUse={
+                !request.trim()
+                  ? (text) => {
+                      setRequest(text);
+                      editor.current?.focus();
+                    }
+                  : undefined
+              }
+            />
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink"
+              onClick={onGuide}
+            >
+              How it works <ArrowUpRight size={14} />
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -135,7 +206,10 @@ export function Composer({
   const inspector = (
     <div className="flex flex-col gap-7 p-5">
       <section className="flex flex-col gap-4">
-        <div className="eyebrow">Run</div>
+        <h2 className="flex items-center gap-2 text-sm font-semibold">
+          <SlidersHorizontal size={15} />
+          Run settings
+        </h2>
         <div className="flex flex-col gap-2">
           <span className="text-[12px] text-muted">Agent</span>
           <Segmented
@@ -150,13 +224,30 @@ export function Composer({
             }))}
           />
         </div>
+        {preferred !== "auto" && !chosen && !doctor.isPending && (
+          <p className="text-xs text-running">
+            {preferred === "claude" ? "Claude Code" : "Codex"} unavailable. Check Settings or select an
+            available agent.
+          </p>
+        )}
         <Switch checked={review} onChange={setReview} label="Review the diff afterwards" />
-        <TrustReview root={project.root} />
+        <div className="flex justify-between text-xs text-muted">
+          Maximum fix rounds <span className="font-mono">{prefs.rounds}</span>
+        </div>
+        {trust.isError && (
+          <div>
+            <ErrorNote error={trust.error} />
+            <Button onClick={() => void trust.refetch()}>Retry trust check</Button>
+          </div>
+        )}
+        <TrustReview root={project.root} expanded={!!compiled?.ready} />
         <Button variant="primary" size="lg" disabled={!canStart} onClick={runStart} shortcut="⌘⇧↵">
           {start.isPending ? "Starting…" : "Start run"}
         </Button>
         <p className="text-[11.5px] leading-relaxed text-faint">
-          {startHint(compiled, stale, chosen, doctor.isPending, trusted)}
+          {preferred !== "auto" && !chosen && !doctor.isPending
+            ? null
+            : startHint(compiled, stale, chosen, doctor.isPending, trusted)}
         </p>
         <ErrorNote error={start.error} />
       </section>
@@ -166,11 +257,28 @@ export function Composer({
       <Clause title="Readiness" aside={doctor.data ? summary(doctor.data) : undefined}>
         {doctor.isPending && <Empty>Checking this repository…</Empty>}
         <ErrorNote error={doctor.error} />
-        <ul className="flex flex-col gap-3">
-          {doctor.data?.map((f) => (
-            <Finding key={f.name} finding={f} />
-          ))}
-        </ul>
+        {doctor.isError && <Button onClick={() => void doctor.refetch()}>Check again</Button>}
+        {doctor.data && (
+          <>
+            <ul className="flex flex-col gap-3">
+              {attention.map((f) => (
+                <Finding key={f.name} finding={f} />
+              ))}
+            </ul>
+            {passed.length > 0 && (
+              <details>
+                <summary className="cursor-pointer text-xs font-medium text-muted">
+                  Passed checks ({passed.length})
+                </summary>
+                <ul className="mt-3 flex flex-col gap-3">
+                  {passed.map((f) => (
+                    <Finding key={f.name} finding={f} />
+                  ))}
+                </ul>
+              </details>
+            )}
+          </>
+        )}
       </Clause>
     </div>
   );
@@ -243,6 +351,6 @@ function startHint(
   if (compiled === null) return "Compile a task to enable the run. Runs use your agent account and quota.";
   if (stale) return "The request changed. Recompile before starting.";
   if (!compiled.ready) return "Answer the open questions and resolve errors first.";
-  if (!trusted) return "Trust the repository first: a run executes its checks and agent configuration.";
-  return "The agent works in a new git worktree. Your checkout stays untouched until you take the change.";
+  if (!trusted) return "Review and trust the listed commands before starting.";
+  return "The agent edits a separate copy. Review the result before applying it to your checkout.";
 }

@@ -1,11 +1,11 @@
 import { FolderGit2, FolderPlus } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { View } from "../App";
 import type { CoreStatus } from "../core/client";
 import { tildify } from "../core/paths";
 import type { Initialized, Project, RunView } from "../core/protocol";
 import { statusLabel, statusTone } from "../core/runs";
-import { Dot, Kbd, Sygnet } from "../ui/kit";
+import { Button, ErrorNote, Dot, Kbd, Sygnet } from "../ui/kit";
 
 export function Sidebar({
   connected,
@@ -14,6 +14,8 @@ export function Sidebar({
   projects,
   project,
   runs,
+  runError,
+  retryRuns,
   onProject,
   onAdd,
   addError,
@@ -26,12 +28,21 @@ export function Sidebar({
   projects: Project[] | undefined;
   project: Project | null;
   runs: RunView[] | undefined;
+  runError: Error | null;
+  retryRuns: () => void;
   onProject: (p: Project) => void;
   onAdd: () => void;
   addError: Error | null;
   view: View;
   onView: (v: View) => void;
 }) {
+  const [filter, setFilter] = useState("");
+  const term = filter.trim().toLowerCase();
+  const matches = term
+    ? runs?.filter((r) =>
+        [`#${r.id}`, r.intent, r.agent, statusLabel(r)].join(" ").toLowerCase().includes(term),
+      )
+    : runs;
   return (
     <aside className="flex h-full min-h-0 shrink-0 flex-col border-r border-line bg-canvas">
       <div data-tauri-drag-region className="h-12 shrink-0" />
@@ -102,7 +113,29 @@ export function Sidebar({
               )}
             </div>
             <div className="flex flex-col gap-px px-2">
-              {runs?.map((r) => (
+              {runError && (
+                <div className="px-2">
+                  <ErrorNote error={runError} />
+                  <Button onClick={retryRuns}>Retry loading runs</Button>
+                </div>
+              )}
+              {!runs && !runError && connected && (
+                <span role="status" className="px-2 text-xs text-faint">
+                  Loading runs…
+                </span>
+              )}
+              {runs && runs.length > 0 && (
+                <input
+                  type="search"
+                  aria-label="Filter runs"
+                  placeholder="Filter runs…"
+                  className="mx-1 mb-2 min-w-0 rounded-md border border-line bg-surface px-2 py-1.5 text-xs"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                />
+              )}
+              {term && !matches?.length && <span className="px-2 text-xs text-faint">No matching runs</span>}
+              {matches?.map((r) => (
                 <Row
                   key={r.id}
                   tall

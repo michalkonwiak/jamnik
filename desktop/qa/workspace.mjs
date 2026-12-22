@@ -116,6 +116,46 @@ try {
   await page.goto("https://workspace.invalid");
   await button("Open repository").waitFor();
   await shot("welcome");
+  await button("How it works").click();
+  await page.getByRole("dialog", { name: "How JAMNIK works" }).waitFor();
+  await shot("guide");
+  await page.keyboard.press("Escape");
+  await button("Settings").click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.waitFor();
+  await shot("settings");
+  await settings.getByRole("button", { name: "Dark", exact: true }).click();
+  await page.waitForSelector('html[data-theme="dark"]');
+  await radio("Large").click();
+  await page.getByRole("switch", { name: "Reduce motion" }).click();
+  await settings.getByRole("button", { name: "Runs", exact: true }).click();
+  await radio("Codex").click();
+  await radio(/^3$/).click();
+  await shot("settings-runs");
+  await page.reload();
+  await button("Open repository").waitFor();
+  await page.keyboard.press("Meta+,");
+  await settings.waitFor();
+  assert.equal(await radio("Large").getAttribute("aria-checked"), "true");
+  assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+  await page.setViewportSize({ width: 540, height: 420 });
+  await shot("settings-compact");
+  await page.getByRole("switch", { name: "Wrap long lines in output" }).click();
+  await shot("settings-nowrap");
+  await settings.getByRole("button", { name: "Light", exact: true }).click();
+  await page.waitForSelector('html[data-theme="light"]');
+  await button("Reset appearance").click();
+  await settings.getByRole("button", { name: "Shortcuts" }).click();
+  await shot("settings-keys");
+  await settings.getByRole("button", { name: "Runs", exact: true }).click();
+  assert.equal(await radio(/^3$/).getAttribute("aria-checked"), "true");
+  await button("Reset run defaults").click();
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await button("Switch light and dark themes").click();
+  await page.waitForSelector('html[data-theme="dark"]');
+  await button("Commands").click();
+  await page.getByText("Match the system").click();
   await page.emulateMedia({ colorScheme: "dark" });
   await page.waitForSelector('html[data-theme="dark"]');
   await shot("welcome-dark");
@@ -124,14 +164,45 @@ try {
   const field = page.getByLabel("Task request");
   await field.fill("Reject discounts above 100% in cart.py. Keep existing APIs unchanged.");
   await page.getByText("Readiness", { exact: true }).waitFor();
+  await page.getByText("Passed checks", { exact: false }).first().waitFor();
   await shot("compose");
+  await button("Review repository permissions").click();
+  await button("Trust repository").waitFor();
+  await shot("permissions");
+  await button("Commands").click();
+  await page.getByRole("option", { name: /Settings/ }).click();
+  await settings.getByRole("navigation").getByRole("button", { name: "System" }).click();
+  await button("Check again").waitFor();
+  await shot("settings-system");
+  await settings.getByRole("navigation").getByRole("button", { name: "Runs" }).click();
+  await settings.getByRole("radio", { name: "Claude Code" }).click();
+  await button("Close Settings").click();
+  await page.getByText(/Claude Code unavailable/).waitFor();
+  await button("Settings").click();
+  await settings.getByRole("navigation").getByRole("button", { name: "Runs" }).click();
+  await button("Reset run defaults").click();
+  await settings.getByRole("navigation").getByRole("button", { name: "System" }).click();
+  await button("Check again").click();
+  await button("Close Settings").click();
   await field.press("Meta+Enter");
   await radio("Agent prompt").waitFor();
   await shot("spec");
-  await page.getByText("ready to run", { exact: true }).first().scrollIntoViewIfNeeded();
+  await page.getByText("plan ready", { exact: true }).first().scrollIntoViewIfNeeded();
   await shot("spec-detail");
   await radio("Agent prompt").click();
   await shot("prompt");
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (text) => {
+          window.copied = text;
+        },
+      },
+    }),
+  );
+  await button("Copy prompt").click();
+  await page.getByText("Copied", { exact: true }).waitFor();
+  assert.match(await page.evaluate(() => window.copied), /Reject discounts/);
   await field.fill("Reject discounts above 100% in cart.py. Preserve the public API.");
   await page.getByText(/The request changed since/).waitFor();
   await button("Recompile").click();
@@ -204,10 +275,16 @@ try {
   await page.getByText("Updated cart.py.").waitFor();
   await shot("agent");
   await button("Take changes").click();
+  await shot("confirm-take");
+  await button("Apply to checkout").click();
   await page.getByText("Applied 1 file", { exact: true }).waitFor();
   await shot("taken");
   await page.locator("nav[aria-label=Workspace] button").filter({ hasText: "#1" }).click();
   await button("Drop run").click();
+  await shot("confirm-drop");
+  await page.keyboard.press("Escape");
+  await button("Drop run").click();
+  await button("Delete worktree").click();
   await page.getByText("Dropped", { exact: true }).first().waitFor();
   await shot("dropped");
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -222,6 +299,19 @@ try {
   await page.getByText("Example task", { exact: true }).click();
   await button("Use example").click();
   assert.match(await field.inputValue(), /100%/);
+  await field.press("Meta+Enter");
+  await page.getByText("plan ready", { exact: true }).first().waitFor();
+  await button("Run settings").click();
+  await page.getByRole("dialog").getByText("Start run").waitFor();
+  await shot("compact-start");
+  await page.keyboard.press("Escape");
+  const savedText = await field.inputValue();
+  await button("Toggle navigation").click();
+  await page.getByLabel("Filter runs").fill("#2");
+  await page.locator("nav[aria-label=Workspace] button").filter({ hasText: "#2" }).click();
+  await page.getByLabel("Run phases").waitFor();
+  await page.keyboard.press("Meta+n");
+  assert.equal(await field.inputValue(), savedText);
   for (const state of ["starting", "missing", "outdated", "stopped"]) {
     await page.evaluate((value) => (location.hash = value), state);
     await page.reload();
@@ -229,6 +319,19 @@ try {
     if (state !== "starting") await button("Retry").waitFor();
     await shot("core-" + state);
   }
+  await page.addInitScript(() =>
+    Object.defineProperty(window, "localStorage", {
+      get() {
+        throw new Error("storage disabled");
+      },
+    }),
+  );
+  await page.reload();
+  await button("Settings").click();
+  await settings.getByRole("button", { name: "Dark", exact: true }).click();
+  await page.waitForSelector('html[data-theme="dark"]');
+  await page.getByText(/Could not save preferences/).waitFor();
+  await shot("storage-unavailable");
   assert.deepEqual(errors, []);
 } finally {
   core.stdin.end();

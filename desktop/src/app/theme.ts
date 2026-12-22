@@ -1,3 +1,4 @@
+import { readLocal, saveLocal } from "./storage";
 // Light, dark, or follow the system. The choice is applied to the page and to the native
 // window chrome, and remembered.
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -14,11 +15,14 @@ function systemDark(): boolean {
 function apply(pref: ThemePref) {
   const dark = pref === "dark" || (pref === "system" && systemDark());
   document.documentElement.dataset.theme = dark ? "dark" : "light";
-  if (inDesktop) void getCurrentWindow().setTheme(pref === "system" ? null : pref);
+  if (inDesktop)
+    void getCurrentWindow()
+      .setTheme(pref === "system" ? null : pref)
+      .catch(() => console.warn("Window theme unavailable"));
 }
 
 export function readTheme(): ThemePref {
-  const saved = localStorage.getItem(KEY);
+  const saved = readLocal(KEY);
   return saved === "light" || saved === "dark" ? saved : "system";
 }
 
@@ -27,7 +31,8 @@ export function applySavedTheme() {
   apply(readTheme());
 }
 
-export function useTheme(): [ThemePref, (pref: ThemePref) => void] {
+export function useTheme(): [ThemePref, (pref: ThemePref) => void, boolean] {
+  const [saveError, setSaveError] = useState(false);
   const [pref, setPref] = useState<ThemePref>(readTheme);
   useEffect(() => {
     apply(pref);
@@ -40,8 +45,9 @@ export function useTheme(): [ThemePref, (pref: ThemePref) => void] {
   return [
     pref,
     (next) => {
-      localStorage.setItem(KEY, next);
+      setSaveError(!saveLocal(KEY, next));
       setPref(next);
     },
+    saveError,
   ];
 }

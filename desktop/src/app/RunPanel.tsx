@@ -1,3 +1,4 @@
+import { Modal } from "../ui/Modal";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { call } from "../core/client";
@@ -32,7 +33,12 @@ interface Props {
 export function RunPanel(props: Props) {
   const runs = useRuns(props.project.root);
   const run = runs.data?.find((r) => r.id === props.runId);
-  if (runs.isPending) return <div role="status" className="m-auto text-muted">Loading run…</div>;
+  if (runs.isPending)
+    return (
+      <div role="status" className="m-auto text-muted">
+        Loading run…
+      </div>
+    );
   if (!run)
     return (
       <div className="mx-auto w-full max-w-[860px] px-10 pt-10">
@@ -46,8 +52,10 @@ type Tab = "evidence" | "changes" | "agent";
 
 function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted }: Props & { run: RunView }) {
   const client = useQueryClient();
-  const [tab, setTab] = useState<Tab>("evidence");
+  const [selectedTab, setTab] = useState<Tab>("evidence");
+  const tab = selectedTab === "changes" && run.closed ? "evidence" : selectedTab;
   const [taken, setTaken] = useState<string[] | null>(null);
+  const [confirm, setConfirm] = useState<"drop" | "take" | null>(null);
   const can = actions(run);
   const params = { repo: project.root, run_id: run.id };
   const refresh = () => client.invalidateQueries({ queryKey: keys.runs(project.root) });
@@ -123,18 +131,64 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted }:
             </Button>
           )}
           {can.take && (
-            <Button variant="primary" onClick={() => act.mutate("take")} disabled={act.isPending}>
+            <Button variant="primary" onClick={() => setConfirm("take")} disabled={act.isPending}>
               Take changes
             </Button>
           )}
           {can.drop && (
-            <Button onClick={() => act.mutate("drop")} disabled={act.isPending}>
+            <Button onClick={() => setConfirm("drop")} disabled={act.isPending}>
               Drop run
             </Button>
           )}
         </div>
       </header>
 
+      {confirm && (
+        <Modal
+          title={confirm === "drop" ? "Drop this run?" : "Apply changes?"}
+          className="confirmation"
+          onClose={() => setConfirm(null)}
+        >
+          <div className="overflow-auto p-5">
+            <p className="text-sm font-medium wrap-anywhere">
+              {project.name} · Run #{run.id}
+            </p>
+            <p className="mt-2 text-muted">
+              {confirm === "drop"
+                ? "This permanently removes the run’s worktree and branch. Unapplied changes will be lost."
+                : "Apply this run’s changes to your checkout. They will remain uncommitted."}
+            </p>
+            <p className="selectable mt-3 break-all font-mono text-xs text-faint">
+              {tildify(confirm === "drop" ? run.worktree : project.root)}
+            </p>
+            <div className="mt-6 flex justify-end gap-2">
+              <Button onClick={() => setConfirm(null)}>Cancel</Button>
+              <Button
+                variant={confirm === "drop" ? "danger" : "primary"}
+                disabled={!can[confirm] || act.isPending}
+                onClick={() => {
+                  act.mutate(confirm);
+                  setConfirm(null);
+                }}
+              >
+                {confirm === "drop" ? "Delete worktree" : "Apply to checkout"}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {act.isPending && (
+        <div role="status" className="text-muted">
+          Updating run…
+        </div>
+      )}
+      {can.take && (
+        <p className="text-[13px] leading-relaxed text-muted">
+          {run.status === "verified"
+            ? "Checks passed. Review the changes before applying them to your checkout."
+            : "Verification is incomplete or some checks failed. Review the evidence and changes before applying them."}
+        </p>
+      )}
       <Trace run={run} />
 
       <ErrorNote error={act.error} />
@@ -149,14 +203,14 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted }:
       {run.failure?.kind === "untrusted" && <TrustReview root={run.repo} />}
       {run.interrupted && !run.closed && (
         <Callout title="Interrupted">
-          No process is driving this run. Resume continues from the last checkpoint ({run.phase});
-          Drop deletes its worktree and branch.
+          No process is driving this run. Resume continues from the last checkpoint ({run.phase}); Drop
+          deletes its worktree and branch.
         </Callout>
       )}
       {taken && (
         <Callout tone="confirmed" title={`Applied ${taken.length} file${taken.length === 1 ? "" : "s"}`}>
-          The change is in your checkout, uncommitted. Review it with <Mono>git diff</Mono> and
-          commit when you are happy.
+          The change is in your checkout, uncommitted. Review it with <Mono>git diff</Mono> and commit when
+          you are happy.
         </Callout>
       )}
       {run.closed === "dropped" && !taken && (
@@ -193,14 +247,20 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted }:
                         <summary className="cursor-pointer text-muted hover:text-ink">
                           <span className="mr-3 font-mono text-[12px] break-all">{check.command}</span>
                           <span className={check.exit_code === 0 ? "text-confirmed" : "text-refuted"}>
-                            {check.timed_out ? "Timed out" : check.exit_code == null ? "Failed to start" : `Exit ${check.exit_code}`}
+                            {check.timed_out
+                              ? "Timed out"
+                              : check.exit_code == null
+                                ? "Failed to start"
+                                : `Exit ${check.exit_code}`}
                           </span>
                           <span className="ml-2 text-faint">{formatSeconds(check.seconds)}</span>
                         </summary>
                         <div className="mt-2">
                           {check.tail ? (
                             <OutputText label={`Output tail for ${check.command}`} text={check.tail} />
-                          ) : <Empty>No output.</Empty>}
+                          ) : (
+                            <Empty>No output.</Empty>
+                          )}
                         </div>
                       </details>
                     ))}
@@ -220,7 +280,10 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted }:
           (diff.isPending ? (
             <Empty>Reading the worktree…</Empty>
           ) : diff.error ? (
-            <ErrorNote error={diff.error} />
+            <div>
+              <ErrorNote error={diff.error} />
+              <Button onClick={() => void diff.refetch()}>Retry loading changes</Button>
+            </div>
           ) : (
             <DiffView text={diff.data.text} truncated={diff.data.truncated} />
           ))}
@@ -259,7 +322,13 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted }:
   );
 
   return (
-    <Workspace main={main} inspector={inspector} wide={wide} open={inspectorOpen} onClose={onCloseInspector} />
+    <Workspace
+      main={main}
+      inspector={inspector}
+      wide={wide}
+      open={inspectorOpen}
+      onClose={onCloseInspector}
+    />
   );
 }
 
@@ -279,12 +348,18 @@ function Trace({ run }: { run: RunView }) {
       {steps.map((s, i) => {
         const reached = s.state === "done" || s.state === "active" || s.state === "stopped";
         return (
-          <li key={s.phase} className="relative flex flex-col gap-2.5" aria-current={s.state === "active" ? "step" : undefined}>
+          <li
+            key={s.phase}
+            className="relative flex flex-col gap-2.5"
+            aria-current={s.state === "active" ? "step" : undefined}
+          >
             <div className="relative flex h-3 items-center">
               {i > 0 && (
                 <span
                   className={`absolute right-1/2 left-[-50%] h-px ${reached ? "bg-confirmed/60" : "bg-line-strong"} ${
-                    s.state === "skipped" ? "bg-[repeating-linear-gradient(90deg,var(--line-strong)_0_3px,transparent_3px_6px)]" : ""
+                    s.state === "skipped"
+                      ? "bg-[repeating-linear-gradient(90deg,var(--line-strong)_0_3px,transparent_3px_6px)]"
+                      : ""
                   }`}
                 />
               )}
@@ -439,7 +514,10 @@ function Tally({ label, n, tone }: { label: string; n: number; tone: string }) {
 function Budget({ used, cap }: { used: number; cap: number }) {
   const share = Math.min(1, used / cap);
   return (
-    <div className="flex flex-col gap-1.5" aria-label={`Token budget: ${formatTokens(used)} of ${formatTokens(cap)}`}>
+    <div
+      className="flex flex-col gap-1.5"
+      aria-label={`Token budget: ${formatTokens(used)} of ${formatTokens(cap)}`}
+    >
       <div className="h-1.5 overflow-hidden rounded-full bg-sunken">
         <div
           className={`h-full rounded-full ${share > 0.85 ? "bg-refuted" : "bg-accent"}`}

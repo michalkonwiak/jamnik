@@ -1,4 +1,14 @@
-import { Search, SquarePen, FolderOpen, PanelRight, Moon, Sun, Monitor } from "lucide-react";
+import {
+  BookOpen,
+  Settings2,
+  Search,
+  SquarePen,
+  FolderOpen,
+  PanelRight,
+  Moon,
+  Sun,
+  Monitor,
+} from "lucide-react";
 import { Command } from "cmdk";
 import type { ReactNode } from "react";
 import { tildify } from "../core/paths";
@@ -8,6 +18,8 @@ import { Dot, Kbd } from "../ui/kit";
 import type { ThemePref } from "./theme";
 
 export interface PaletteActions {
+  guide: () => void;
+  settings: () => void;
   newTask: () => void;
   openRepository: () => void;
   toggleInspector: () => void;
@@ -45,8 +57,8 @@ export default function Palette({
       open={open}
       onOpenChange={onOpenChange}
       label="Command menu"
-      overlayClassName="fixed inset-0 z-40 bg-black/30"
-      contentClassName="rise fixed top-[14vh] left-1/2 z-50 w-[min(600px,92vw)] -translate-x-1/2 overflow-hidden rounded-[11px] border border-line bg-raised shadow-pop"
+      overlayClassName="veil fixed inset-0 z-40"
+      contentClassName="command-surface rise fixed top-[14vh] left-1/2 z-50 w-[min(600px,92vw)] -translate-x-1/2 overflow-hidden rounded-[11px] border border-line bg-raised shadow-pop"
     >
       <div className="flex items-center gap-3 border-b border-line px-4">
         <Search size={17} className="text-faint" />
@@ -108,7 +120,15 @@ export default function Palette({
             ))}
           </Command.Group>
         )}
-        <Command.Group heading="Appearance">
+        <Command.Group heading="JAMNIK">
+          <Item onSelect={run(actions.guide)}>
+            <BookOpen size={16} />
+            How JAMNIK works
+          </Item>
+          <Item onSelect={run(actions.settings)} shortcut="⌘,">
+            <Settings2 size={16} />
+            Settings
+          </Item>
           {(["system", "light", "dark"] as const).map((t) => (
             <Item key={t} value={`theme ${t}`} onSelect={run(() => actions.setTheme(t))}>
               {t === "system" ? <Monitor size={16} /> : t === "dark" ? <Moon size={16} /> : <Sun size={16} />}

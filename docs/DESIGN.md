@@ -20,6 +20,16 @@ Use color for outcomes and operational state. Pair green, red, and muted yellow 
 
 Use the system sans at 13 px for controls and 16 px for task input. Headings use weight 600 and scale with the reading column. Use monospace for commands, paths, identifiers, and aligned values.
 
+## First task and settings
+
+Offer **How it works** on demand. An example fills the editor and returns focus to it. Keep the request in memory per project until the run starts or the window closes. A plan describes the last compiled text. Editing that text blocks Start until the user compiles again. Show **Run settings** alongside a ready plan when the inspector is hidden.
+
+Keep permissions visible before trust. Collapse passed checks and surface problems first. An unavailable preferred agent requires an explicit alternative. Ask for confirmation before applying or discarding changes.
+
+Open [Settings](../assets/screenshots/settings.png) with ⌘, and toggle navigation with ⌘B. Store appearance and new-run defaults locally. If saving fails, keep the current selection and explain its lifetime. System appearance follows macOS. Reading size changes the editor, spec, and output independently of toolbar density.
+
+Keep reading surfaces opaque. Reserve blur for the command menu, drawers and dialogs. Use a solid surface with reduced transparency or forced colors. Respect both the system and local motion preference.
+
 ## Window behavior
 
 The minimum window is 540 × 420 px. The 48 px toolbar reserves space for the macOS window controls when navigation closes.

@@ -15,7 +15,7 @@
 JAMNIK sits between you and the coding agent you already use. You write a short request, in any language. JAMNIK reads the repository and turns the request into a spec: the files to read, the facts it relied on, and the checks that will decide whether the work is done. Then it runs Claude Code or Codex on that spec in a separate git worktree, runs your own tests and linters before and after, and shows each criterion as **confirmed**, **refuted**, or **inconclusive**, with the evidence. Nothing reaches your branch until you take it.
 
 <p align="center">
-  <img alt="The JAMNIK desktop app: a compiled Python task with its agent prompt and repository permissions" src="assets/screenshots/new-task-dark.png?v=6ecc111" width="900">
+  <img alt="The JAMNIK desktop app: a compiled Python task with its agent prompt and repository permissions" src="assets/screenshots/new-task-dark.png?v=e0a5fb55" width="900">
 </p>
 
 ## Why
@@ -59,6 +59,15 @@ pnpm tauri build     # the app is in src-tauri/target/release/bundle/macos/
 ```
 
 The app runs the `jamnik` command installed above and talks to it over a local pipe; it opens no network port. See [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
+
+Open a repository and choose **Example task** to try local planning. Press **⌘Enter** to compile. Review the plan and the repository commands before you start an agent.
+
+Open **Settings** with **⌘,** to choose System, Light, or Dark, adjust text and motion, set run defaults, or check your setup. **⌘K** opens the command menu.
+
+<p align="center">
+  <a href="assets/screenshots/welcome-dark.png"><img alt="Open a project in dark mode with the first-run guide available" src="assets/screenshots/welcome-dark.png?v=78da9650" width="48%"></a>
+  <a href="assets/screenshots/settings.png"><img alt="Appearance settings in light mode with theme, reading size, motion and line wrapping controls" src="assets/screenshots/settings.png?v=75a22035" width="48%"></a>
+</p>
 
 ## Quick start from the terminal
 

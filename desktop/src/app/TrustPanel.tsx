@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { ShieldCheck } from "lucide-react";
 // Workspace trust: what JAMNIK would execute in this repository, and the user's decision.
 // Core enforces trust; this panel only shows Core's inventory and asks.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -36,11 +38,22 @@ function useTrustAction(root: string) {
 }
 
 /** The review card shown while a repository is untrusted or changed, before anything runs. */
-export function TrustReview({ root }: { root: string }) {
+export function TrustReview({ root, expanded = true }: { root: string; expanded?: boolean }) {
+  const [disclosed, setDisclosed] = useState(false);
   const trust = useTrust(root);
   const act = useTrustAction(root);
   const t = trust.data;
   if (!t || t.level === "trusted") return null;
+  if (!disclosed && !expanded && t.level !== "changed")
+    return (
+      <button
+        className="flex items-center gap-2 border-y border-line py-3 text-left text-xs font-medium text-muted hover:text-ink"
+        onClick={() => setDisclosed(true)}
+      >
+        <ShieldCheck size={16} />
+        Review repository permissions
+      </button>
+    );
   const runs = t.surfaces.filter((s) => s.runs);
   const idle = t.surfaces.filter((s) => !s.runs);
   return (
@@ -50,10 +63,13 @@ export function TrustReview({ root }: { root: string }) {
     >
       <div className="flex flex-col gap-1.5">
         <h2 id="trust-title" className="text-[13.5px] font-medium">
-          {t.level === "changed" ? "This repository changed since you trusted it" : "Trust this repository to run it"}
+          {t.level === "changed"
+            ? "This repository changed since you trusted it"
+            : "Review repository permissions"}
         </h2>
         <p className="text-[12px] leading-relaxed text-muted">
-          Compilation runs no commands. Agents and checks can execute repository code with your permissions. Review it before granting trust.
+          Agents and checks can run code with your permissions. Trust this project only if you recognize the
+          commands and files below.
         </p>
       </div>
       {t.changes.length > 0 && (
@@ -87,9 +103,9 @@ function Surfaces({ title, items }: { title: string; items: Surface[] }) {
     <div className="flex flex-col gap-2">
       <span className="eyebrow">{title}</span>
       <ul className="flex flex-col gap-1.5">
-        {items.map((s,i) => (
+        {items.map((s, i) => (
           <li key={`${s.kind}:${s.source}:${s.detail}`} className="flex flex-col gap-0.5">
-            {(items[i-1]?.kind !== s.kind || items[i-1]?.source !== s.source) && (
+            {(items[i - 1]?.kind !== s.kind || items[i - 1]?.source !== s.source) && (
               <span className="text-[11.5px] text-faint">
                 {KIND[s.kind]} · <span className="font-mono text-[10.5px]">{s.source}</span>
               </span>
@@ -112,8 +128,8 @@ export function TrustStatus({ root }: { root: string }) {
   return (
     <Clause title="Workspace trust" aside="trusted">
       <p className="text-[11.5px] leading-relaxed text-faint">
-        JAMNIK may run {checks} check command{checks === 1 ? "" : "s"} and start agents here. A
-        new check command or changed agent configuration asks again.
+        JAMNIK may run {checks} check command{checks === 1 ? "" : "s"} and start agents here. A new check
+        command or changed agent configuration asks again.
       </p>
       <div>
         <Button variant="ghost" onClick={() => act.mutate("revoke")} disabled={act.isPending}>

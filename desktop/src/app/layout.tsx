@@ -1,5 +1,7 @@
+import { readLocal, saveLocal } from "./storage";
+import { useMotionPreference } from "../app/preferences";
 import { X } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 export function useWide(min = 1120) {
@@ -34,11 +36,11 @@ export function Panel({
 }) {
   const { min, initial, max, fraction, direction } = panels[side];
   const key = "jamnik.width." + side;
-  const [preferred, setPreferred] = useState(() => Number(localStorage.getItem(key)) || initial);
+  const [preferred, setPreferred] = useState(() => Number(readLocal(key)) || initial);
   const [viewport, setViewport] = useState(innerWidth);
   const dialog = useRef<HTMLDialogElement>(null);
   const [dragging, setDragging] = useState(false);
-  const reduce = useReducedMotion();
+  const reduce = useMotionPreference();
   const limit = Math.max(min, Math.min(max, Math.floor(viewport * fraction)));
   const width = Math.min(limit, Math.max(min, preferred));
   useEffect(() => {
@@ -54,7 +56,7 @@ export function Panel({
   const resize = (value: number) => {
     const size = Math.min(limit, Math.max(min, value));
     setPreferred(size);
-    localStorage.setItem(key, String(size));
+    saveLocal(key, String(size));
   };
 
   if (!docked)

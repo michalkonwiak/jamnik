@@ -31,4 +31,11 @@ The workspace test loads the production bundle in Chrome. It replaces the native
 5. Check interruption, resume, failure, retry, take, and drop with a test agent. Record which provider and shell you used. A scripted run does not verify a provider login.
 6. For artwork changes, regenerate the assets and inspect the icon at 32 px. Refresh both README screenshots from the test project. Keep private repository details out of the images.
 
+## Settings and first-run regression checks
+
+- From a fresh profile, open the guide, dismiss it, then use an example at 540 × 420. Compile with the keyboard and reach Start through the inspector. Switch between a run and the editor to check draft recovery.
+- Change the theme, reading size, motion and run defaults. Reload, verify persistence and reset each group independently. With storage blocked, change the theme and check the warning.
+- Choose an unavailable agent and verify that the app asks for another choice. Check diagnostics again. Cancel each confirmation before testing its effect in the disposable repository.
+- Capture the workspace with `SHOTS=/tmp/jamnik-shots pnpm test:workspace` after building the frontend. Review the screenshots alongside keyboard and pointer checks in the macOS window.
+
 CI runs the workspace and output checks in the desktop job. Review the [design system](DESIGN.md) when a test fails. Fix the behavior or document the new interaction and update its test together.

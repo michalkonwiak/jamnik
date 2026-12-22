@@ -1,3 +1,4 @@
+import { CopyButton } from "../ui/CopyButton";
 import { type ReactNode, useState } from "react";
 import type { CompileResult, Criterion, Requirement } from "../core/protocol";
 import { formatTokens } from "../core/runs";
@@ -20,15 +21,9 @@ export function SpecView({
   return (
     <article className="flex flex-col gap-6">
       <header className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <Stamp tone={result.ready ? "confirmed" : "refuted"}>
-            {result.ready ? "ready to run" : "needs input"}
-          </Stamp>
-          <Stamp>{spec.kind}</Stamp>
-          <Stamp tone={spec.risk === "high" ? "refuted" : spec.risk === "medium" ? "running" : "neutral"}>
-            {spec.risk} risk
-          </Stamp>
-          <div className="ml-auto w-[200px]">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-[17px] font-semibold tracking-tight">Review the plan</h2>
+          <div className="w-[200px]">
             <Segmented
               label="View"
               value={tab}
@@ -40,24 +35,33 @@ export function SpecView({
             />
           </div>
         </div>
-        <dl className="grid grid-cols-3 divide-x divide-line border-y border-line py-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Stamp tone={result.ready ? "confirmed" : "refuted"}>
+            {result.ready ? "plan ready" : "needs input"}
+          </Stamp>
+          <Stamp>{spec.kind}</Stamp>
+          <Stamp tone={spec.risk === "high" ? "refuted" : spec.risk === "medium" ? "running" : "neutral"}>
+            {spec.risk} risk
+          </Stamp>
+        </div>
+        <dl className="grid grid-cols-[.8fr_1fr_1.7fr] divide-x divide-line border-y border-line py-3">
           <Meta label="Compile" value={`#${result.compile_id}`} />
           <Meta label="Prompt" value={`≈ ${formatTokens(result.tokens)} tokens`} />
-          <Meta
-            label="Checks"
-            value={`${spec.criteria.length} criteria · ${spec.done.length} DoD`}
-          />
+          <Meta label="Checks" value={`${spec.criteria.length} criteria · ${spec.done.length} checks`} />
         </dl>
       </header>
 
       {tab === "prompt" ? (
-        <OutputText label="Agent prompt" text={result.prompt} />
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="self-end">
+            <CopyButton label="Copy prompt" text={result.prompt} />
+          </div>
+          <OutputText label="Agent prompt" text={result.prompt} />
+        </div>
       ) : (
         <>
           {spec.intent && (
-            <p className="selectable display text-[22px] leading-snug text-ink">
-              {spec.intent}
-            </p>
+            <p className="selectable display text-[22px] leading-snug text-ink">{spec.intent}</p>
           )}
 
           {spec.questions.length > 0 && (
@@ -223,8 +227,7 @@ export function Line({
   children: ReactNode;
   trailing?: ReactNode;
 }) {
-  const tone =
-    idTone === "error" ? "text-refuted" : idTone === "warning" ? "text-running" : "text-faint";
+  const tone = idTone === "error" ? "text-refuted" : idTone === "warning" ? "text-running" : "text-faint";
   return (
     <li className="grid grid-cols-[64px_1fr_auto] gap-x-3 border-b border-line/70 py-2.5 last:border-b-0">
       <span className={`pt-px font-mono text-[11px] ${tone}`}>{id}</span>
