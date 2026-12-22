@@ -1,7 +1,7 @@
 """The headless loop: execute a spec in a worktree, verify, fix what failed, review if risky.
 
     compile -> worktree -> execute -> verify --refuted--> fix (same session) -> verify ...
-                                         \\--passed, high risk--> review -> fix -> verify
+                                         \\--passed, high risk--> review (findings to the user)
                                           \\--passed--> commit to the run's branch
 
 The orchestrator owns proof. The agent edits; `verify` decides from exit codes, and only a
@@ -453,19 +453,10 @@ def _review(state: RunState, spec: TaskSpec, reviewer: Backend | None) -> RunSta
         "tokens": state.tokens + (usage.input_tokens or 0) + (usage.output_tokens or 0),
         "cost_usd": state.cost_usd + (usage.cost_usd or 0.0),
     }
-    if review.approve or not review.findings:
-        return state.model_copy(update=update | {"phase": Phase.FINISH})
-    if state.rounds >= state.limits.max_rounds:
-        return state.model_copy(
-            update=update | {"phase": Phase.FINISH, "note": "review findings left unfixed"}
-        )
-    findings = "\n".join(f"- {f.file}: {f.problem}" for f in review.findings)
-    feedback = (
-        "A reviewer with a fresh context read your diff against the spec and found:\n"
-        f"{findings}\n\nFix these within the task's scope, or explain in one line why one "
-        "is wrong. Reply in a few lines; the checks are re-run independently."
-    )
-    return state.model_copy(update=update | {"phase": Phase.FIX, "feedback": feedback})
+    # Findings go to the user, not back to the agent: in the 2026-12-22 measurement the review
+    # flagged 2 of 4 correct changes, and a fix turn on a false alarm degrades correct code
+    # (ADR 0022). The checks' verdict stands; the findings are risks for the user to weigh.
+    return state.model_copy(update=update | {"phase": Phase.FINISH})
 
 
 def _stage(state: RunState, *flags: str) -> None:

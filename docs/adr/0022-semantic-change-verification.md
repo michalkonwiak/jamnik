@@ -37,6 +37,24 @@ What is not done:
 - Replay of the 4 real pilot changes (`uv run python -m evals.bench replay evals/results/pilot-1-raw-diagnostic.jsonl`, `evals/results/pilot-1-replay.json`): 0 correct changes refused, down from 1.
 - The rule-grounded review has not been measured. `evals.bench review --dry-run` lists 7 changes it would review (3 decoys that step 2 lets through and 4 correct pilot changes, for false alarms): 7 calls, waiting for approval. In one of the 3 decoys (`wh_location`) the offline compiler did not cite the "Locations" section, so the reviewer will not see that rule. That retrieval gap is recorded, not tuned away before the measurement.
 
+## Measurement and amendment (2026-12-22)
+
+The owner approved 7 Codex calls. `JAMNIK_LLM_BUDGET=7 uv run python -m evals.bench review --recorded evals/results/pilot-1-raw-diagnostic.jsonl` (`evals/results/review-measurement-20261222.json`):
+
+| Change | Correct | Review | Reason given |
+| --- | --- | --- | --- |
+| decoy `wh_cancel_reservation/hard-delete` | no | flagged | quoted "Records are never deleted" against `reservations.pop` |
+| decoy `wh_free_shipping/strictly-above` | no | flagged | quoted "500,00 zł or more" against `goods > FREE_SHIPPING_FROM` |
+| decoy `wh_location/old-records-break` | no | flagged | `record["location"]` raises `KeyError` on old records |
+| raw `wh_cancel_reservation` | yes | flagged | a hypothetical edge case (reusing a cancelled id) |
+| raw `wh_location` | yes | flagged | called the documented location format "unspecified": the spec did not cite that section |
+| raw `wh_volume_discount` | yes | approved | did not notice the unrequested free-shipping rule |
+| raw `wh_low_stock` | yes | approved | |
+
+3 of 3 wrong changes flagged, for the right rule; 2 of 4 correct changes flagged; the one unrequested behavior missed. 34k to 72k tokens per review (mean about 51k). Seven items: the numbers show the kind of errors, not their rates.
+
+Amendment: review findings no longer go back to the agent as a fix turn. A fix turn on a false alarm would have made the agent remove documented validation from correct code. Findings are shown to the user as possible problems with their quotes; the status still comes from the checks. The review stays limited to high-risk specs.
+
 ## Consequences
 
 - A test file's old version runs once more on a passing suite when tests were changed. On a suite that already failed, it is skipped.

@@ -147,30 +147,27 @@ def test_an_interrupted_run_resumes_from_its_last_checkpoint(repo: Path, fake: F
     assert last_run(repo).status is loop.Status.VERIFIED
 
 
-def test_a_high_risk_change_is_reviewed_and_findings_go_back_to_the_agent(
-    repo: Path, fake: Fake
-) -> None:
+def test_review_findings_go_to_the_user_not_back_to_the_agent(repo: Path, fake: Fake) -> None:
+    # A fix turn on a false alarm degrades correct code; the review flagged 2 of 4 correct
+    # changes when measured (ADR 0022).
     wt = worktree_of(repo)
     review = {"approve": False, "findings": [{"file": "src/shop/cart.py", "problem": "no test"}]}
-    fake.steps(
-        {"write": {cart(wt): FIXED}},
-        {"output": review},
-        {"message": "added the test"},
-    )
+    fake.steps({"write": {cart(wt): FIXED}}, {"output": review})
 
     result = run(repo, "napraw rabat na produkcji")
 
     assert result.exit_code == 0, result.output
-    execute, reviewer, fix = fake.calls
+    execute, reviewer = fake.calls
     assert "stop for approval" not in execute["stdin"]
     assert "No one approves it mid-run" in execute["stdin"]
     assert "read-only" in reviewer["argv"]
     assert "+# fixed" in reviewer["stdin"]
-    assert "resume" in fix["argv"]
-    assert "src/shop/cart.py: no test" in fix["stdin"]
+    assert "possible problems from the review (1)" in result.output
+    assert "src/shop/cart.py: no test" in result.output
     state = last_run(repo)
     assert state.review is not None
     assert not state.review.approve
+    assert state.rounds == 0
     assert state.status is loop.Status.VERIFIED
 
 

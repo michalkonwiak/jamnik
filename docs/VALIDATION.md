@@ -170,10 +170,11 @@ If raw passes all 4 diagnostic tasks, the fixture shows no headroom, and stage 3
 
 Decision by the rule above: the diagnostic fixture shows no headroom for the agent alone, so stage 2 is skipped. Next:
 
+Review measurement (approved, 7 calls, done): 3 of 3 wrong changes flagged for the right rule, 2 of 4 correct changes flagged, the unrequested behavior missed. Details and the decision in ADR 0022.
+
 | Proposal | Calls | Needs |
 | --- | --- | --- |
-| Rule-grounded review on the 7 changes step 2 lets through (`evals.bench review --recorded evals/results/pilot-1-raw-diagnostic.jsonl`): does it flag the 3 wrong ones, and does it flag the 4 correct ones? | 7 | approval |
-| Stage 3: `raw` on the 14 non-holdout real tasks, once | up to 28 | approval, and the harness support for `evals/real` tasks (not built) | The earlier plan of 120 and 780 calls is not approved and is replaced by these stages.
+| Stage 3: `raw` on the 14 non-holdout real tasks, once | up to 28 | approval, and the harness support for `evals/real` tasks | The earlier plan of 120 and 780 calls is not approved and is replaced by these stages.
 
 ## In real use
 

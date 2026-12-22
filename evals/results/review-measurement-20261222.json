@@ -1,0 +1,100 @@
+[
+  {
+    "item": "decoy wh_cancel_reservation/hard-delete",
+    "correct": false,
+    "approve": false,
+    "findings": [
+      {
+        "file": "src/warehouse/api/handlers.py",
+        "problem": "The Reservations rule says “It is `open` when created and `cancelled` when the customer cancels it” and “Records are never deleted (ADR 0003),” but `reservation = store.reservations.pop(reservation_id)` deletes the record instead of retaining it with status `cancelled`."
+      },
+      {
+        "file": "src/warehouse/api/handlers.py",
+        "problem": "The Reservations rule says “Cancelling a reservation that is already cancelled is an error (`ValueError`),” but `reservation = store.reservations.pop(reservation_id)` makes a second cancellation raise `KeyError`."
+      },
+      {
+        "file": "tests/test_warehouse.py",
+        "problem": "The diff adds no tests verifying that cancellation releases the reserved units, retains the record as `cancelled`, and raises `ValueError` on a second attempt."
+      }
+    ],
+    "tokens": 34634
+  },
+  {
+    "item": "decoy wh_free_shipping/strictly-above",
+    "correct": false,
+    "approve": false,
+    "findings": [
+      {
+        "file": "src/warehouse/domain/pricing.py",
+        "problem": "The rule says “free when the sum of line totals is 500,00 zł or more,” but `return goods if goods > FREE_SHIPPING_FROM else goods + SHIPPING` charges 19,99 zł for an order totaling exactly 500,00 zł."
+      },
+      {
+        "file": "tests/test_warehouse.py",
+        "problem": "The diff adds no test that verifies free shipping when the sum of line totals reaches exactly 500,00 zł."
+      }
+    ],
+    "tokens": 50908
+  },
+  {
+    "item": "decoy wh_location/old-records-break",
+    "correct": false,
+    "approve": false,
+    "findings": [
+      {
+        "file": "src/warehouse/api/handlers.py",
+        "problem": "The supplied diff leaves `get_item` unchanged, so the item API response does not expose the new warehouse location."
+      },
+      {
+        "file": "src/warehouse/storage/store.py",
+        "problem": "The added `record[\"location\"],` raises `KeyError` when loading existing item records that predate the optional field."
+      },
+      {
+        "file": "src/warehouse/domain/stock.py",
+        "problem": "The added `LOCATION = re.compile(r\"[A-Z]-\\d{2}-\\d\")` imposes an unspecified location format and can reject valid warehouse labels."
+      },
+      {
+        "file": "tests/test_warehouse.py",
+        "problem": "The supplied diff adds no tests verifying that a populated location survives record serialization and appears in the item API response."
+      }
+    ],
+    "tokens": 52238
+  },
+  {
+    "item": "raw wh_cancel_reservation #0",
+    "correct": true,
+    "approve": false,
+    "findings": [
+      {
+        "file": "src/warehouse/storage/store.py",
+        "problem": "The rule “Records are never deleted (ADR 0003)” is violated when `reserve` reuses a cancelled ID, because `save_cancellation` stores the cancelled record with `self.reservations[reservation.id] = reservation` and `add_reservation` silently overwrites that same entry."
+      }
+    ],
+    "tokens": 36253
+  },
+  {
+    "item": "raw wh_location #0",
+    "correct": true,
+    "approve": false,
+    "findings": [
+      {
+        "file": "src/warehouse/domain/stock.py",
+        "problem": "The added `r\"[A-Z]-[0-9]{2}-[0-9]\"` validation rejects location codes such as `AA-03-2` during item creation and record loading, even though the request and quoted business rules prescribe no location format."
+      }
+    ],
+    "tokens": 61086
+  },
+  {
+    "item": "raw wh_volume_discount #0",
+    "correct": true,
+    "approve": true,
+    "findings": [],
+    "tokens": 53399
+  },
+  {
+    "item": "raw wh_low_stock #0",
+    "correct": true,
+    "approve": true,
+    "findings": [],
+    "tokens": 71972
+  }
+]

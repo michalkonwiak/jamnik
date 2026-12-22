@@ -276,9 +276,15 @@ def _report_run(state: loop.RunState) -> None:
         for f in (*state.bundle.checks, *state.bundle.criteria):
             style = VERDICT_STYLE[f.verdict]
             err.print(f"[{style}]{f.verdict:12}[/{style}] {f.id:13} {f.statement}")
-    if state.review:
-        verdict = "approved" if state.review.approve else f"{len(state.review.findings)} findings"
-        err.print(f"[dim]review: {verdict}[/dim]")
+    if state.review and state.review.findings:
+        err.print(
+            f"[yellow]possible problems from the review ({len(state.review.findings)}); "
+            "the checks did not confirm them, read before taking:[/yellow]"
+        )
+        for f in state.review.findings:
+            err.print(f"[yellow]  {f.file}: {f.problem[:400]}[/yellow]")
+    elif state.review:
+        err.print("[dim]review: no problems found[/dim]")
     if state.message:
         err.print(f"[dim]agent: {state.message[:600]}[/dim]")
     if state.note:
