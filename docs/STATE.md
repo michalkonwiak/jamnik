@@ -105,6 +105,7 @@ Start a session here. Update this file after each finished stage. Rules for mode
   - Changes (`⌘2`): stage by file or part, commit, history, branches, fetch, pull, confirmed push (ADR 0026). Real git, remote on disk; no network push from the app.
   - Pull requests (`⌘3`) through the user's `gh` (ADR 0027). Fake `gh` only: `gh` is not signed in on the maintainer's machine. First real check: `gh auth login`, then open the view on this repository and compare it with GitHub. The model review of a pull request has not run in a real session.
   - Project (`⌘5`): memory, permissions, setup. Search over all runs, activity of other projects, Dock bounce at the end of a run (the bounce itself not seen in the packaged app).
+  - Read from the real GitHub on 2026-12-22 through `jamnik serve` and a signed-in `gh`: state, list, details, and diff of a public pull request. Creating, commenting on, and reviewing a pull request are still checked only with a scripted `gh`.
   - Redesign (ADR 0028, `docs/DESIGN.md`): new shell, identity, themes, and motion; protocol and Core unchanged. Checked in Chrome with `qa/workspace.mjs` (three parallel parts, light and dark, 540 to 1920 px, scripted agent and `gh`), a contrast and accessible-name audit of the five views in both themes, and frame timing on the production build (no frame over 17 ms while switching views, toggling panes, typing, and opening a run).
   - Fixed on the way: `runs.cancel` did nothing when the app started Core with SIGINT ignored; an event for a project not opened yet left its run list with one run.
 
