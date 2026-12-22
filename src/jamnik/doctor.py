@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
+import shutil
+import sys
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -137,6 +140,24 @@ def _hook_installed(repo: Repo) -> Path | None:
     return None
 
 
+def _command_finding() -> Finding | None:
+    """Whether the fixes doctor prints can be typed: they start with `jamnik`. The desktop app's
+    bundled Core ships a launcher next to its interpreter but cannot put it on PATH itself."""
+    found = shutil.which("jamnik")
+    if found:
+        return Finding("jamnik command", Level.OK, tildify(Path(found)))
+    launcher = Path(sys.executable).parent / "jamnik"
+    if not launcher.is_file():
+        return None
+    return Finding(
+        "jamnik command",
+        Level.WARN,
+        "not on PATH: the fixes below that start with `jamnik` need it in a terminal",
+        f"mkdir -p ~/.local/bin && ln -sf {shlex.quote(str(launcher))} ~/.local/bin/jamnik"
+        "   (and add ~/.local/bin to PATH if it is not there)",
+    )
+
+
 def tildify(path: Path) -> str:
     """A path for display, with the home directory as `~`."""
     home = Path.home()
@@ -161,6 +182,9 @@ def checks(repo: Repo) -> list[Finding]:
             "set JAMNIK_HOME to a writable directory",
         )
     )
+
+    if command := _command_finding():
+        found.append(command)
 
     if not repo.is_git or not repo.git("rev-parse", "HEAD"):
         found.append(

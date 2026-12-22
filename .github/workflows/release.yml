@@ -1,9 +1,12 @@
 name: release
 # Push a tag v<version> to build the Core wheel and the macOS app and open a draft release.
-# Signing and notarization run only when the Apple secrets are set (docs/DISTRIBUTION.md).
+# Run it by hand (workflow_dispatch) to build the same artifacts without a tag or a release:
+# they are uploaded to the run instead. Signing and notarization run only when the Apple
+# secrets are set (docs/DISTRIBUTION.md).
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -15,6 +18,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Check that every manifest carries the tag's version
+        if: startsWith(github.ref, 'refs/tags/')
         run: |
           want="${GITHUB_REF_NAME#v}"
           py=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)
@@ -33,6 +37,12 @@ jobs:
       - run: uv run pytest
       - name: Build Core
         run: uv build --out-dir artifacts
+      # The app carries its own Python and Core (ADR 0019). The script fails when a bundled
+      # component's license is not allowed by ADR 0013.
+      - name: Bundle Core for the app
+        run: |
+          command -v zstd >/dev/null || brew install zstd
+          uv run python scripts/bundle_core.py
 
       - uses: pnpm/action-setup@v4
         with:
@@ -61,18 +71,26 @@ jobs:
           for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
             [ -n "${!name}" ] || unset "$name"
           done
-          pnpm tauri build --bundles dmg
+          pnpm tauri build --bundles dmg --config src-tauri/tauri.bundle-core.conf.json
           cp src-tauri/target/release/bundle/dmg/*.dmg ../artifacts/
 
       - name: Checksums
         working-directory: artifacts
         run: shasum -a 256 * > SHA256SUMS && cat SHA256SUMS
 
+      - name: Keep the artifacts of a run without a tag
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: jamnik-${{ github.sha }}
+          path: artifacts/
+
       - name: Draft the release
+        if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           signed="unsigned"
           [ -n "${{ secrets.APPLE_SIGNING_IDENTITY }}" ] && signed="signed and notarized"
           gh release create "$GITHUB_REF_NAME" artifacts/* --draft --title "JAMNIK ${GITHUB_REF_NAME#v}" \
-            --notes "See CHANGELOG.md for what changed. The macOS app in this build is ${signed}. Install Core with \`uv tool install\` and the wheel below, or from source as the README describes."
+            --notes "See CHANGELOG.md for what changed. The macOS app in this build is ${signed} and includes JAMNIK Core; the wheel below is for the command line without the app."

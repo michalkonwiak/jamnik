@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, Command};
 use tokio::sync::{oneshot, Mutex};
@@ -112,13 +112,23 @@ async fn login_path() -> Option<String> {
 }
 
 /// How to start Core: `JAMNIK_CORE` (a command line, e.g. `uv run --project ~/jamnik jamnik`),
-/// then the usual install locations, then whatever the login shell finds.
-async fn resolve(path: Option<&str>) -> Result<Vec<String>, Vec<String>> {
+/// then the Core bundled in the app, then the usual install locations, then whatever the login
+/// shell finds. The bundled Core matches the app's version, so it comes before any install.
+/// It starts isolated (`-I`), so `PYTHONPATH` and user site-packages cannot change it.
+async fn resolve(path: Option<&str>, bundled: Option<PathBuf>) -> Result<Vec<String>, Vec<String>> {
     if let Ok(command) = std::env::var("JAMNIK_CORE") {
         let parts: Vec<String> = command.split_whitespace().map(String::from).collect();
         if !parts.is_empty() {
             return Ok(parts);
         }
+    }
+    if let Some(python) = bundled.filter(|p| p.is_file()) {
+        return Ok(vec![
+            python.to_string_lossy().into_owned(),
+            "-I".into(),
+            "-m".into(),
+            "jamnik".into(),
+        ]);
     }
     let home = std::env::var("HOME").map(PathBuf::from).unwrap_or_default();
     let mut tried = Vec::new();
@@ -176,7 +186,12 @@ async fn supervise(app: AppHandle, core: Arc<Core>) {
 /// so retrying would not help.
 async fn run_core(app: &AppHandle, core: &Core) -> bool {
     let path = login_path().await;
-    let command = match resolve(path.as_deref()).await {
+    let bundled = app
+        .path()
+        .resource_dir()
+        .ok()
+        .map(|dir| dir.join("core/python/bin/python3"));
+    let command = match resolve(path.as_deref(), bundled).await {
         Ok(command) => command,
         Err(tried) => {
             let tried = tried.iter().map(|t| tildify(t)).collect();

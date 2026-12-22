@@ -50,15 +50,17 @@ jamnik doctor        # run inside a repository: checks git, agent CLIs, test com
 
 ### Desktop app (macOS on Apple Silicon)
 
-No signed build is published yet. Build it from source; it needs Node 22.12 or newer, pnpm, and Rust.
+No signed build is published yet. Build it from source; it needs uv, Node 22.12 or newer, pnpm, Rust, and `zstd` (`brew install zstd`).
 
 ```sh
-git clone https://github.com/michalkonwiak/jamnik && cd jamnik/desktop
-pnpm install
-pnpm tauri build     # the app is in src-tauri/target/release/bundle/macos/
+git clone https://github.com/michalkonwiak/jamnik && cd jamnik
+uv run python scripts/bundle_core.py      # Python and Core for the app, in build/core/
+cd desktop && pnpm install
+pnpm tauri build --config src-tauri/tauri.bundle-core.conf.json
+# the app is in src-tauri/target/release/bundle/macos/
 ```
 
-The app runs the `jamnik` command installed above and talks to it over a local pipe; it opens no network port. See [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
+This app carries its own Core, so it needs no separate install. It talks to Core over a local pipe and opens no network port. To use the same Core from a terminal, copy the command that the setup check in Settings shows under **jamnik command**, or link the launcher yourself: `ln -sf /Applications/JAMNIK.app/Contents/Resources/core/python/bin/jamnik ~/.local/bin/jamnik`. A plain `pnpm tauri build` makes a smaller app that runs the `jamnik` installed above. See [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
 
 Open a repository and choose **Example task** to try local planning. Press **⌘Enter** to compile. Review the plan and the repository commands before you start an agent.
 

@@ -422,7 +422,9 @@ class Server:
     def _spawn(self, state: loop.RunState, review: bool) -> None:
         logs = store.db_path().parent / "logs"
         logs.mkdir(parents=True, exist_ok=True)
-        cmd = [sys.executable, "-m", "jamnik", "run", "--resume", str(state.id)]
+        # Isolated (-I), like the bundled Core: PYTHONPATH and user site-packages cannot change
+        # the code a run executes.
+        cmd = [sys.executable, "-I", "-m", "jamnik", "run", "--resume", str(state.id)]
         cmd += ["-C", state.repo, "--review" if review else "--no-review"]
         with (logs / f"run-{state.id}.log").open("ab") as log:
             child = subprocess.Popen(  # fixed argv, no shell

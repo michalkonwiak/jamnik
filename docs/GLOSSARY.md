@@ -59,3 +59,5 @@ Each term has one meaning in code and docs.
 **Verified tree.** The git tree of a run's worktree right after its last verification. A run commits, and `take` applies, only that tree.
 
 **Test selection.** The test files that depend on a change, found through imports. `verify` runs them first when the full suite is slow; only their failure is final, and a pass still needs the full suite (ADR 0018).
+
+**Bundled Core.** The Python runtime and JAMNIK Core inside the macOS app (`Resources/core`), built by `scripts/bundle_core.py`. The app uses it unless `JAMNIK_CORE` names another Core (ADR 0019).

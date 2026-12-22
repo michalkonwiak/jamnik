@@ -7,3 +7,4 @@ dist/
 evals/outcome/repos/*/.venv/
 evals/outcome/repos/*/uv.lock
 evals/outcome/runs/
+build/

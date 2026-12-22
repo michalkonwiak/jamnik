@@ -41,6 +41,11 @@ ALLOWED = {
     "CC0-1.0",
     "BSL-1.0",
     "PSF-2.0",
+    # The CPython license stack and bzip2, for the Python runtime in the desktop bundle
+    # (scripts/bundle_core.py): permissive, OSI-approved, notices kept in core/NOTICES.md.
+    "Python-2.0",
+    "CNRI-Python",
+    "bzip2-1.0.6",
     "MPL-2.0",
     "OFL-1.1",
 }

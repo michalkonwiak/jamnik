@@ -28,3 +28,12 @@ Most permissive licenses, MIT and BSD for example, require their notice to trave
 - The notices file is large, about 1 MB, because many crates ship their own copy of the Apache and MIT texts with their own copyright lines. It is generated, so contributors only rerun the script.
 - For 16 crates that publish no license file, the notices give the license expression from the crate metadata. The script has no copyright line to copy for them.
 - No machine-readable SBOM yet (CycloneDX or SPDX). A commercial release under the Cyber Resilience Act would need one (P-24).
+
+## Amendment, 2026-12-22: the bundled Python runtime
+
+The desktop app now carries its own Python runtime and Core ([ADR 0019](0019-bundled-core.md)). Three licenses join the allow list, all permissive and without copyleft:
+
+- **Python-2.0** and **CNRI-Python** cover CPython itself.
+- **bzip2-1.0.6** covers libbz2, which is linked into the `_bz2` module.
+
+A library that python-build-standalone marks as public domain passes as `public domain`. `scripts/bundle_core.py` applies the same check to every component of the bundle and writes `build/core/NOTICES.md`, which the app carries as `Resources/core/NOTICES.md`. That script runs in the release workflow, not on every push, because it downloads about 85 MB of archives.
