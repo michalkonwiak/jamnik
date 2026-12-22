@@ -70,6 +70,7 @@ export function FollowUp({
         compile_id,
         help,
         images,
+        user_tools: run.user_tools,
         agent: run.agent as "claude" | "codex",
         agent_model: run.model,
         effort: run.effort,

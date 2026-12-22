@@ -749,6 +749,8 @@ export interface Provider {
   sees_images: boolean;
   /** What an agent of this provider can read here */
   reach: Reach;
+  /** The same in a run with `user_tools` */
+  reach_with_own: Reach;
   models: ModelInfo[];
   /** For a model that is not in the list */
   efforts: Effort[];

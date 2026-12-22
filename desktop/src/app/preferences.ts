@@ -14,6 +14,8 @@ export const defaults = {
   editor: null as string | null,
   /** How much JAMNIK does with a request; the last choice made in the composer. */
   level: "enhance" as Level,
+  /** Projects whose runs get the user's own MCP servers and CLI settings, by root. */
+  ownTools: [] as string[],
 };
 export type Preferences = typeof defaults;
 const key = "jamnik.preferences.v1";
@@ -34,6 +36,9 @@ export function parsePreferences(raw: string | null): Preferences {
       wrap: value.wrap !== false,
       attention: value.attention !== false,
       editor: typeof value.editor === "string" ? value.editor : null,
+      ownTools: Array.isArray(value.ownTools)
+        ? value.ownTools.filter((root: unknown) => typeof root === "string")
+        : defaults.ownTools,
       level: isLevel(value.level) ? value.level : defaults.level,
     };
   } catch {

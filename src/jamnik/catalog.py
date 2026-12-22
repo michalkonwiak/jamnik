@@ -52,6 +52,7 @@ class Provider(Model):
     can_fork: bool = Field(description="A change can go on from the conversation of an answer")
     sees_images: bool = Field(description="Pictures can go with a message to it")
     reach: guard.Reach = Field(description="What an agent of this provider can read here")
+    reach_with_own: guard.Reach = Field(description="The same in a run with `user_tools`")
     models: list[ModelInfo]
     efforts: list[Effort] = Field(description="For a model that is not in the list")
     source: str = Field(description="Where the model list comes from")
@@ -156,6 +157,7 @@ def _describe(name: ProviderName) -> Provider:
         can_fork=AGENTS[name].can_fork,
         sees_images=AGENTS[name].sees_images,
         reach=guard.reach(name),
+        reach_with_own=guard.reach(name, user_tools=True),
         models=models,
         efforts=efforts,
         source=source,

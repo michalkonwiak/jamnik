@@ -13,7 +13,7 @@ it("recovers from damaged or unsupported settings", () => {
   }
 });
 it("restores supported options independently, including zero automatic fixes", () => {
-  const saved = { review: false, rounds: 0, text: "large", wrap: false, reducedMotion: true, attention: false, editor: "zed", level: "direct" };
+  const saved = { review: false, rounds: 0, text: "large", wrap: false, reducedMotion: true, attention: false, editor: "zed", level: "direct", ownTools: ["/tmp/shop"] };
   expect(parsePreferences(JSON.stringify(saved))).toEqual(saved);
   expect(parsePreferences('{"agent":"claude","rounds":6}')).toEqual(defaults);
 });

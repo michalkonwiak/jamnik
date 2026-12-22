@@ -10,9 +10,10 @@ import { Modal } from "../ui/Modal";
 import { keys, useDoctor } from "./core";
 import { Findings, findingsSummary } from "./Findings";
 import { DOCKED, useWide } from "./layout";
+import { Tools } from "./ToolsPanel";
 import { Permissions } from "./TrustPanel";
 
-type Tab = "memory" | "permissions" | "setup";
+type Tab = "memory" | "tools" | "permissions" | "setup";
 
 /** What JAMNIK knows about the repository, what may run in it, and whether it is set up. */
 export function ProjectView({ project, onRemoved }: { project: Project; onRemoved: () => void }) {
@@ -32,6 +33,7 @@ export function ProjectView({ project, onRemoved }: { project: Project; onRemove
       onChange={setTab}
       options={[
         { value: "memory", label: "Memory" },
+        { value: "tools", label: "Tools" },
         { value: "permissions", label: "Permissions" },
         { value: "setup", label: "Setup" },
       ]}
@@ -67,6 +69,7 @@ export function ProjectView({ project, onRemoved }: { project: Project; onRemove
           )}
           <div key={tab} className="rise flex min-w-0 flex-col gap-8">
             {tab === "memory" && <Memory project={project} />}
+            {tab === "tools" && <Tools project={project} />}
             {tab === "permissions" && <Permissions root={project.root} />}
             {tab === "setup" && (
               <Clause

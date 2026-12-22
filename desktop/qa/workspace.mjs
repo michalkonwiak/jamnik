@@ -659,6 +659,16 @@ try {
     await button(/^Forget: Prices/).click();
     await button("Undo: Forgotten").click();
     await button("Undo: Undone").waitFor();
+    await radio("Tools").click();
+    const own = page.getByRole("switch", { name: /my MCP servers/ });
+    await own.click();
+    await page.getByText("New runs here use your own tools").waitFor();
+    await shot("project-tools");
+    await page.keyboard.press("Meta+n");
+    await page.getByText("This run gets your MCP servers").waitFor();
+    await shot("own-tools");
+    await page.keyboard.press("Meta+5");
+    await own.click();
     await radio("Permissions").click();
     await button("Revoke trust").waitFor();
     await shot("project-permissions");

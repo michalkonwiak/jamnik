@@ -72,6 +72,7 @@ export function Composer({
   const prefs = useContext(PreferencesContext);
   const updatePrefs = useContext(UpdatePreferences);
   const level = prefs.level;
+  const ownTools = prefs.ownTools.includes(project.root);
   const [draft, setDraft] = useState<Draft>(() => drafts.get(project.root) ?? { text: "", mode: null });
   const { text: request, mode: pickedMode, code = null, basis, images = [] } = draft;
   function keep(change: Partial<Draft>) {
@@ -127,6 +128,7 @@ export function Composer({
         review,
         help: asked(level, null, null).help,
         images,
+        user_tools: ownTools,
         max_rounds: spec.mode === "autopilot" ? null : prefs.rounds,
         max_tokens: limits.max_tokens,
         max_context: limits.max_context,
@@ -323,7 +325,12 @@ export function Composer({
       <div className="mt-4 flex flex-col gap-4 empty:hidden">
         <ErrorNote error={compile.error ?? (direct ? start.error : null) ?? tree.error} />
         {mode && tree.data && !tree.isError && <Code tree={tree.data} />}
-        {maker?.installed && maker.reach.protection === "none" && (
+        {maker?.installed && ownTools && (
+          <Callout tone="refuted" title="This run gets your MCP servers and CLI settings">
+            {maker.reach_with_own.says} Project, Tools turns this off.
+          </Callout>
+        )}
+        {maker?.installed && !ownTools && maker.reach.protection === "none" && (
           <Callout tone="refuted" title="The agent is not kept away from your secrets">
             {maker.reach.says}
           </Callout>
@@ -411,7 +418,7 @@ export function Composer({
           </div>
         )}
         {mode !== "verify" && <RunLimits budget={proposed.data} value={limits} onChange={setLimits} />}
-        {maker?.installed && (
+        {maker?.installed && !ownTools && (
           <section className="flex flex-col gap-1.5">
             <h3 className="text-[13px] font-semibold">What the agent can read</h3>
             <p className="selectable text-[12.5px] leading-relaxed text-muted">{maker.reach.says}</p>
