@@ -4,7 +4,7 @@ The dachshund faces right. Its stepped pixel tail, long body, rounded paws, and 
 
 The body may be longer than on the mark, because length is the idea of the brand. Cut it behind the prompt and add a plain bar. Never make it shorter, and never stretch the head or the paws.
 
-The custom uppercase wordmark uses paths on a 290 by 56 grid. Both the wordmark and the dog work as one-color CSS masks. Use the same color for both: ink `#141416` on light backgrounds and `#f3f3f6` on dark ones. The app icon and the social preview use white on cobalt `#1448ff`. Do not use other colors.
+The custom uppercase wordmark uses paths on a 290 by 56 grid. Both the wordmark and the dog work as one-color CSS masks. Use the same color for both: ink `#141416` on light backgrounds and `#f3f3f6` on dark ones. The social preview uses white on cobalt `#1448ff`. The app icon adds a lighter sky and a darker ground: with dark icons, macOS turns a plain or graded background black and leaves this one blue. Do not use other colors.
 
 | Asset | Use |
 | --- | --- |
@@ -32,4 +32,4 @@ for file in $(git ls-files src-tauri/icons); do
 done
 ```
 
-Check both README headers and the 32 px icon before committing. The white border on the dog in `character.svg` separates its back from the gray circle. Keep that border out of the standalone mark.
+Check both README headers and the 32 px icon before committing. Look at the built app in the Dock with System Settings, Appearance, set to dark icons. The white border on the dog in `character.svg` separates its back from the gray circle. Keep that border out of the standalone mark.

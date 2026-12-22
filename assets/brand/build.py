@@ -7,6 +7,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 APP = HERE.parent.parent / "desktop/src/ui/dog-shape.ts"
 INK, PAPER, COBALT = "#141416", "#f4f4f6", "#1448ff"
+SKY, GROUND = "#4d7dff", "#0a2fd0"
 
 # The head from the withers to the chest, as absolute points. The third number says how far a
 # point follows the head when it bends: 0 stays with the body, 1 goes all the way.
@@ -112,7 +113,11 @@ def lockup(ink: str) -> str:
 
 
 def tile(size: int, margin: int) -> str:
-    """The head, the chest, and a body that runs out of the tile: it is longer than the icon."""
+    """The head, the chest, and a body that runs out of the tile: it is longer than the icon.
+
+    With dark icons, macOS paints a plain or a graded background black. It keeps this one,
+    because the sky and the ground are two different fills.
+    """
     side = size - 2 * margin
     scale = side / 78
     body = bent(NECK, 0)
@@ -126,7 +131,10 @@ def tile(size: int, margin: int) -> str:
         size,
         f'<clipPath id="tile"><rect x="{margin}" y="{margin}" width="{side}" height="{side}" '
         f'rx="{side * 0.225:g}"/></clipPath><g clip-path="url(#tile)">'
-        f'<rect width="{size}" height="{size}" fill="{COBALT}"/>'
+        '<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" '
+        f'stop-color="{SKY}"/><stop offset="1" stop-color="{COBALT}"/></linearGradient>'
+        f'<rect width="{size}" height="{size}" fill="url(#sky)"/>'
+        f'<rect y="{margin + 67.5 * scale:g}" width="{size}" height="{size}" fill="{GROUND}"/>'
         f'<g transform="translate({margin} {margin}) scale({scale:.5g}) translate(-57.5 8.5)">'
         + path(bust, "#ffffff")
         + path(PROMPT, COBALT, "translate(26 0)")
