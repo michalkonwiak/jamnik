@@ -26,6 +26,11 @@ NAME_WEIGHT = 3
 IDENTIFIER_BONUS = 0.3
 
 
+_CALL = re.compile(r"\b([A-Za-z_]\w+)\(")
+CALLERS = 6
+CALLED = 4
+
+
 @dataclass(frozen=True)
 class Part:
     path: str
@@ -152,3 +157,39 @@ def find(repo: Repo, request: str, files: int = FILES, symbols: int = SYMBOLS) -
             )
         )
     return out
+
+
+def called(repo: Repo, places: list[Place]) -> list[Place]:
+    """The project's own functions and classes that the best of `places` call and that are not
+    among them. A change has to fit what these do, and the request rarely names them. A name
+    defined in more than one place is left out: which one is called is not known."""
+    shown: dict[str, list[tuple[int, int]]] = {}
+    calls = Counter[str]()
+    texts = {p.path: (repo.text(p.path) or "").splitlines() for p in places}
+    labels = [(p.path, label) for p in places for label in p.symbols]
+    for path, label in labels:
+        first, last = map(int, label.rsplit(":", 1)[1].split("-"))
+        shown.setdefault(path, []).append((first, last))
+    for rank, (path, _) in enumerate(labels[:CALLERS]):
+        first, last = shown[path][sum(p == path for p, _ in labels[:rank])]
+        for name in set(_CALL.findall("\n".join(texts[path][first - 1 : last]))):
+            calls[name] += 1 / (1 + rank)  # pyright: ignore[reportArgumentType]
+    at: dict[str, list[str]] = {}
+    for path in repo.files:
+        if Path(path).suffix in LANG and not SIDE_DIRS.search(path) and not is_test(path):
+            for name in {m[1] for m in SYMBOL.finditer(repo.text(path) or "")} & calls.keys():
+                at.setdefault(name, []).append(path)
+    found: dict[str, list[str]] = {}
+    count = 0
+    for name, _ in calls.most_common():
+        if count == CALLED:
+            break
+        if len(paths := at.get(name, [])) != 1:
+            continue
+        path = paths[0]
+        here = [p for p in parts(path, repo.text(path) or "") if p.name.rsplit(".", 1)[-1] == name]
+        if len(here) != 1 or any(a <= here[0].first <= b for a, b in shown.get(path, [])):
+            continue
+        found.setdefault(path, []).append(here[0].label)
+        count += 1
+    return [Place(path, tuple(labels), ()) for path, labels in found.items()]

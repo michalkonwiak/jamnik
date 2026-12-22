@@ -202,7 +202,7 @@ def sections(spec: TaskSpec, outline_lines: int, max_files: int) -> list[Section
 def render(spec: TaskSpec, target: Target = Target.MARKDOWN, budget: int | None = None) -> str:
     profile = PROFILES[target]
     limit = budget or profile.budget_tokens
-    attempts = [(12, 8), (6, 8), (3, 6), (0, 6), (0, 3), (0, 0)]
+    attempts = [(12, 10), (6, 8), (3, 6), (0, 6), (0, 3), (0, 0)]
     text = ""
     for outline_lines, max_files in attempts:
         text = "\n\n".join(profile.wrap(s) for s in sections(spec, outline_lines, max_files))

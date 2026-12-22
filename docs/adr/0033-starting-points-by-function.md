@@ -33,3 +33,31 @@ The ranking was chosen on 74 other pull requests of the same two projects, then 
 - Both projects are Python. Other languages are split by a pattern and were not measured.
 - A model compile still gets its repository map from the older file ranking. Changing it changes a model's input, which needs a model eval.
 - Requests that share no word with the code still find nothing.
+
+## Amendment, 2026-12-22: what else makes a context good, and calls
+
+Whether the right file is in the list is one question of several. `evals/pointer_eval.py` now also asks whether nothing is left to look for, how much of the changed code lies in the listed ranges, whether the functions the fix depends on are listed, how much of the listed code is in neither, and what reading it costs. On the 20 pull requests:
+
+| Measured without a model | Before | With calls |
+| --- | --- | --- |
+| Files the fix changed | 0.81 | 0.82 |
+| Functions it changed | 0.54 | 0.55 |
+| All of them, so nothing is left to look for | 0.40 | 0.40 |
+| Changed lines inside a listed range | 0.53 | 0.53 |
+| Project functions the fix calls | 0.11 | 0.28 |
+| Listed lines that are in neither | 0.71 | 0.73 |
+| Tokens of the list, median | 462 | 546 |
+| Tokens to read the listed ranges, median | 3,074 | 3,989 |
+| Tokens to read the listed files instead, median | 50,216 | 58,100 |
+| Time to make it, median | 256 ms | 271 ms |
+
+The gap was in what the changed code depends on. So the list now ends with up to four functions or classes of the project that its six best functions call (`locate.called`). They are found by name in the text at the moment of the request; a name defined twice is left out. They are marked as called, and they do not count toward the risk of the task.
+
+Tried on the 74 other pull requests (`--dev`) and not taken:
+
+- More calls (8, from 14 functions): 0.47 instead of 0.37 of what a fix depends on, for 33 more tokens, but five of six entries are then not needed.
+- Dropping functions that score under a quarter, 0.4, or 0.55 of the best one: less to read, and in each case fewer of the functions to change.
+
+This is a reference graph of one step, made on demand, which decision 6 left open for evidence. It stays without an index and without embeddings.
+
+What this does not show: that the agent reads less or writes better code. In 60% of the tasks it still has to look for a place to change. Both need runs with a model.

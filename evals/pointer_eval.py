@@ -1,11 +1,22 @@
 """Score the starting points JAMNIK gives an agent against what real fixes changed. No model.
 
-    uv run python -m evals.pointer_eval
+    uv run python -m evals.pointer_eval          # the 20 measured tasks
+    uv run python -m evals.pointer_eval --dev    # other pull requests, for trying ideas on
 
-The tasks are the 20 in `evals/real/tasks.json`: requests from real pull requests, with the commit
-that answered them. A prompt lists files and, under each, some of its symbols. This asks how often
-those are the files and the functions the real fix changed, outside tests and docs, and how many
-tokens the list takes. It says nothing about whether an agent then does better.
+The tasks are requests from real pull requests, with the commit that answered them. A prompt lists
+files and, under each, some of its functions by line range. For each task this asks:
+
+- `files`, `symbols`: how many of the files and functions the fix changed, outside tests and docs,
+  are listed.
+- `complete`: whether all of those functions are, so that nothing is left to look for.
+- `lines`: how many of the changed lines are inside a listed range.
+- `needs`: of the project's own functions that the fixed code calls and that lie elsewhere, how
+  many are listed. An agent has to know what they do to write the fix.
+- `excess`: the share of the listed lines that are in neither.
+- `ranges`, `whole`: tokens to read the listed ranges, and to read the listed files.
+- `list`: tokens of the list itself. `ms`: time to make it.
+
+It says nothing about whether an agent then does better: that takes runs with a model.
 """
 
 from __future__ import annotations
@@ -15,8 +26,9 @@ import json
 import re
 import subprocess
 import tempfile
+import time
 from pathlib import Path
-from statistics import mean
+from statistics import mean, median
 from typing import Any
 
 import typer
@@ -27,6 +39,7 @@ from jamnik.ir import Mode
 from jamnik.render import estimate_tokens
 from jamnik.repo import is_test, scan
 
+RANGE = re.compile(r":(\d+)-(\d+)")
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? ")
 
 
@@ -72,31 +85,102 @@ def symbols(text: str, lines: set[int]) -> set[str]:
     return found
 
 
+def defined(root: Path) -> dict[str, list[tuple[str, int, int]]]:
+    """Where each function and class of the project is defined, by name; tests and docs aside."""
+    out: dict[str, list[tuple[str, int, int]]] = {}
+    for path in root.rglob("*.py"):
+        name = path.relative_to(root).as_posix()
+        if is_test(name) or name.startswith(("docs/", "examples/")):
+            continue
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+                out.setdefault(node.name, []).append((name, node.lineno, node.end_lineno or 0))
+    return out
+
+
+def called(clone: Path, fix: str, path: str, wanted: set[str]) -> set[str]:
+    """Names the changed functions use once they are fixed."""
+    try:
+        tree = ast.parse(_git(clone, "show", f"{fix}:{path}"))
+    except subprocess.CalledProcessError:
+        return set()
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name in wanted:
+            calls = (n.func for n in ast.walk(node) if isinstance(n, ast.Call))
+            found |= {f.id for f in calls if isinstance(f, ast.Name)}
+    return found - wanted
+
+
+def share(part: int, whole: int) -> float | None:
+    return part / whole if whole else None
+
+
 def score(task: dict[str, Any], root: Path, clone: Path) -> dict[str, Any]:
+    start = time.perf_counter()
     spec = compile_task(task["request"], scan(root), None, mode=Mode.IMPLEMENT).spec
+    took = time.perf_counter() - start
     gold = changed_lines(clone, task["base"], task["fix"])
-    shown = {f.path: " ".join(f.outline[:12]) for f in spec.files[:8]}
-    names = {
-        (path, name)
-        for path, lines in gold.items()
-        if (root / path).is_file()
-        for name in symbols((root / path).read_text(), lines)
+    shown = {f.path: " ".join(f.outline[:12]) for f in spec.files[:10]}
+    ranges = {
+        path: {n for a, b in RANGE.findall(text) for n in range(int(a), int(b) + 1)}
+        for path, text in shown.items()
     }
+    texts = {p: (root / p).read_text() for p in gold.keys() | shown.keys() if (root / p).is_file()}
+    names = {(p, n) for p, held in gold.items() if p in texts for n in symbols(texts[p], held)}
     hit = {(p, n) for p, n in names if re.search(rf"\b{re.escape(n)}\b", shown.get(p, ""))}
-    text = "\n".join(f"- {f.path}: {f.why}\n" + "\n".join(f.outline[:12]) for f in spec.files[:8])
+    where = defined(root)
+    needed: set[tuple[str, int, int]] = set()
+    for path in gold:
+        for name in called(clone, task["fix"], path, {n for p, n in names if p == path}):
+            if len(places := where.get(name, [])) == 1:  # more than one: which is not known
+                needed.add(places[0])
+    useful = {(p, n) for p, a, b in needed for n in range(a, b + 1)} | {
+        (p, n)
+        for p, name in names
+        for q, a, b in where.get(name, [])
+        if q == p
+        for n in range(a, b + 1)
+    }
+    listed = {(p, n) for p, held in ranges.items() for n in held}
+    text = "\n".join(f"- {f.path}: {f.why}\n" + "\n".join(f.outline[:12]) for f in spec.files[:10])
+    read = "\n".join(
+        "\n".join(line for n, line in enumerate(texts[p].splitlines(), 1) if n in held)
+        for p, held in ranges.items()
+        if p in texts
+    )
+    lines = {(p, n) for p, held in gold.items() for n in held}
     return {
         "id": task["id"],
-        "files": len(gold.keys() & shown.keys()) / len(gold) if gold else None,
-        "symbols": len(hit) / len(names) if names else None,
+        "files": share(len(gold.keys() & shown.keys()), len(gold)),
+        "symbols": share(len(hit), len(names)),
+        "complete": float(hit == names) if names else None,
+        "lines": share(len(lines & listed), len(lines)),
+        "needs": share(sum(a in ranges.get(p, set()) for p, a, _ in needed), len(needed)),
+        "excess": share(len(listed - useful), len(listed)),
+        "ranges": estimate_tokens(read),
+        "whole": sum(estimate_tokens(texts[p]) for p in shown if p in texts),
+        "list": estimate_tokens(text),
+        "ms": took * 1000,
         "missed": sorted(f"{p}:{n}" for p, n in names - hit),
-        "tokens": estimate_tokens(text),
     }
 
 
-def main(verbose: bool = False) -> None:
+def development() -> list[dict[str, Any]]:
+    """Pull requests of the same projects outside the measured tasks, maintenance aside."""
+    measured = {t["fix"] for t in harness.load()}
+    rows = json.loads((harness.HERE / "candidates.json").read_text())
+    return [
+        row | {"id": row["fix"][:8], "request": re.sub(r"\s*\(#\d+\)$", "", row["subject"])}
+        for row in rows
+        if row["fix"] not in measured and "maintenance" not in row["verdict"]
+    ]
+
+
+def main(verbose: bool = False, dev: bool = False) -> None:
     rows: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory() as tmp:
-        for task in harness.load():
+        for task in development() if dev else harness.load():
             clone = harness.CACHE / task["repo"]
             if not clone.is_dir():
                 typer.echo(
@@ -112,12 +196,11 @@ def main(verbose: bool = False) -> None:
     for r in rows:
         if verbose:
             typer.echo(json.dumps(r))
-    summary = {
-        "tasks": len(rows),
-        "file_recall": round(mean(r["files"] for r in rows if r["files"] is not None), 3),
-        "symbol_recall": round(mean(r["symbols"] for r in rows if r["symbols"] is not None), 3),
-        "tokens": round(mean(r["tokens"] for r in rows)),
-    }
+    summary: dict[str, float] = {"tasks": len(rows)}
+    for key in ("files", "symbols", "complete", "lines", "needs", "excess"):
+        summary[key] = round(mean(r[key] for r in rows if r[key] is not None), 3)
+    for key in ("ranges", "whole", "list", "ms"):
+        summary[key] = round(median(r[key] for r in rows))
     typer.echo(json.dumps(summary))
 
 

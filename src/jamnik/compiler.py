@@ -452,6 +452,9 @@ def ground(
     )
 
 
+CALLED = "called by the above"
+
+
 def _named(repo: Repo, text: str) -> list[locate.Place]:
     """The files an earlier answer names, in its order, with the functions it names in them."""
     at = {
@@ -486,7 +489,8 @@ def _offline(
     for place in built_on:
         files.append(FileRef(path=place.path, why="named in the answer", outline=place.symbols))
     # What the answer names beats what the words of "do that" happen to match.
-    for place in [] if built_on else locate.find(repo, f"{raw}\n{basis}"):
+    places = [] if built_on else locate.find(repo, f"{raw}\n{basis}")
+    for place in places:
         named = [
             i for i in idents if re.search(rf"\b{re.escape(i)}\b", repo.text(place.path) or "")
         ]
@@ -502,6 +506,13 @@ def _offline(
                         path=test, why=f"tests {src}", outline=repo.outline(test)[:OUTLINE_LINES]
                     )
                 )
+    at = {f.path: i for i, f in enumerate(files)}
+    for place in locate.called(repo, built_on or places):
+        if (i := at.get(place.path)) is None:
+            files.append(FileRef(path=place.path, why=CALLED, outline=place.symbols))
+        else:
+            more = (*files[i].outline, *(f"{s} (called)" for s in place.symbols))
+            files[i] = files[i].model_copy(update={"outline": more})
     rules = _rules(raw, repo)
     reqs = [Requirement(id="R1", text=raw, origin=Stated(quote=raw))]
     diag = Diagnostic(
@@ -560,7 +571,8 @@ def _assemble(
     diags: list[Diagnostic],
     basis: str = "",
 ) -> TaskSpec:
-    paths = [f.path for f in files]
+    # What is only called is there to be read: it says nothing about what the change touches.
+    paths = [f.path for f in files if f.why != CALLED]
     risk, reasons = policy.assess_risk(f"{raw}\n{basis}", kind, paths, repo)
     if (limit := policy.scope(raw, repo)) and not policy.is_read_only(kind):
         scoped = Criterion(id="Scope", statement=policy.describe(limit), covers=(), check=limit)
