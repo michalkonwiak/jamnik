@@ -386,6 +386,43 @@ def runs(repo: Path, limit: int = 10) -> list[str]:
     return [r[0] for r in rows]
 
 
+def open_runs(limit: int = 100) -> list[str]:
+    """Checkpoints of the runs in listed projects that nobody took or dropped, newest first."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT state FROM runs WHERE state != '{}' AND json_extract(state, '$.closed') IS NULL"
+            " AND repo IN (SELECT root FROM projects) ORDER BY at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return [r[0] for r in rows]
+
+
+def search_runs(query: str, repo: Path | None, limit: int) -> list[str]:
+    """Checkpoints of runs, newest first, where every word of `query` appears in the request,
+    the spec's intent, the id, the status, the agent, or a model. Without `repo`, every listed
+    project is searched. Matching is in Python: SQLite folds case for ASCII only."""
+    words = query.casefold().split()
+    found: list[str] = []
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT r.state, '#' || r.id, replace(r.status, '_', ' '), c.raw, json_extract(c.spec, '$.intent'),"
+            " json_extract(r.state, '$.closed'), json_extract(r.state, '$.agent'),"
+            " json_extract(r.state, '$.model'), json_extract(r.state, '$.models')"
+            " FROM runs r LEFT JOIN compiles c ON c.id = json_extract(r.state, '$.compile_id')"
+            " WHERE r.state != '{}' AND"
+            + (" r.repo = ?" if repo else " r.repo IN (SELECT root FROM projects)")
+            + " ORDER BY r.at DESC",
+            (str(repo),) if repo else (),
+        )
+        for state, *texts in rows:
+            text = " ".join(str(t) for t in texts if t is not None).casefold()
+            if all(w in text for w in words):
+                found.append(state)
+                if len(found) == limit:
+                    break
+    return found
+
+
 @dataclass(frozen=True)
 class RunFacts:
     """How a run ended, without loading its evidence."""

@@ -91,8 +91,12 @@ def _stale_knowledge(repo: Repo) -> list[Finding]:
             Finding(
                 "memory",
                 Level.WARN,
-                f"{len(stale)} remembered facts are stale and kept from agents, e.g. #{first.id}: "
-                f"{why}",
+                (
+                    "1 remembered fact is"
+                    if len(stale) == 1
+                    else f"{len(stale)} remembered facts are"
+                )
+                + f" stale and kept from agents, e.g. #{first.id}: {why}",
                 "jamnik memory   (then `repin <id>` if still true, or `forget <id>`)",
             )
         )

@@ -26,6 +26,8 @@ const METHODS: &[&str] = &[
     "compile",
     "runs.start",
     "runs.list",
+    "runs.open",
+    "runs.search",
     "runs.show",
     "runs.cancel",
     "runs.resume",
@@ -67,9 +69,13 @@ const METHODS: &[&str] = &[
     "pulls.review",
     "pulls.open",
     "memory.list",
+    "memory.add",
     "memory.confirm",
     "memory.reject",
     "memory.forget",
+    "memory.repin",
+    "memory.events",
+    "memory.revert",
 ];
 /// A model-backed compile or a slow repository scan can take minutes; a stuck Core cannot
 /// hold a call forever.

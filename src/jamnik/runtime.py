@@ -19,7 +19,7 @@ import signal
 import subprocess
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Literal, TextIO, cast
@@ -51,7 +51,7 @@ from jamnik.report import Report
 from jamnik.trust import TrustLevel
 from jamnik.verify import VerifyLevel
 
-PROTOCOL = "1.5"
+PROTOCOL = "1.6"
 PARSE_ERROR, INVALID_REQUEST, NO_METHOD, INVALID_PARAMS, INTERNAL = (
     -32700,
     -32600,
@@ -142,8 +142,24 @@ class UsageExportParams(Model):
     path: str = Field(description="Where the user chose to save: a .csv or .json file")
 
 
+class RunSearchParams(Model):
+    query: str = Field(min_length=1, max_length=200)
+    repo: str | None = Field(default=None, description="null: every listed project")
+    limit: int = Field(default=30, ge=1, le=100)
+
+
 class MemoryParams(RepoParams):
     memory_id: int
+
+
+class MemoryAddParams(RepoParams):
+    claim: str = Field(min_length=1, max_length=1000)
+    source: str | None = Field(default=None, description="The file the fact rests on")
+    user: bool = Field(default=False, description="Applies to every repository")
+
+
+class MemoryRevertParams(RepoParams):
+    event_id: int
 
 
 # Results ---------------------------------------------------------------------------------
@@ -154,6 +170,7 @@ class Initialized(Model):
     core_version: str
     methods: list[str]
     home: str = Field(description="The user's home directory, for showing paths as ~/...")
+    data_dir: str = Field(description="Where JAMNIK keeps its database and worktrees")
 
 
 class Project(Model):
@@ -184,6 +201,23 @@ class RunView(loop.RunState):
     intent: str | None = Field(description="What the run's spec asks for")
     report: Report | None = Field(
         default=None, description="What verification found, most urgent first (ADR 0023)"
+    )
+
+
+class RunBrief(Model):
+    """A run without its evidence, for lists that span projects."""
+
+    id: int
+    repo: str
+    intent: str | None
+    status: loop.Status
+    closed: loop.Closed | None
+    interrupted: bool
+
+
+class MemoryView(memory.Memory):
+    stale: str | None = Field(
+        description="Why the fact no longer matches the repository; such a fact is not used"
     )
 
 
@@ -300,6 +334,8 @@ METHODS: dict[str, tuple[type[BaseModel], Any]] = {
     "compile": (CompileParams, CompileResult),
     "runs.start": (StartParams, Started),
     "runs.list": (RepoParams, list[RunView]),
+    "runs.open": (NoParams, list[RunBrief]),
+    "runs.search": (RunSearchParams, list[RunBrief]),
     "runs.show": (RunParams, RunView),
     "runs.cancel": (RunParams, Ok),
     "runs.resume": (ResumeParams, RunView),
@@ -340,10 +376,14 @@ METHODS: dict[str, tuple[type[BaseModel], Any]] = {
     "pulls.comment": (CommentParams, Ok),
     "pulls.review": (ReviewParams, loop.Review),
     "pulls.open": (PullParams, Ok),
-    "memory.list": (RepoParams, list[memory.Memory]),
+    "memory.list": (RepoParams, list[MemoryView]),
+    "memory.add": (MemoryAddParams, memory.Memory),
     "memory.confirm": (MemoryParams, memory.Memory),
     "memory.reject": (MemoryParams, memory.Memory),
     "memory.forget": (MemoryParams, memory.Memory),
+    "memory.repin": (MemoryParams, memory.Memory),
+    "memory.events": (RepoParams, list[memory.Event]),
+    "memory.revert": (MemoryRevertParams, memory.Memory),
 }
 
 # Methods that wait for another program. They answer from their own thread, so a slow CLI does
@@ -501,12 +541,36 @@ class Server:
         child = self._children.get(run_id)
         return child is not None and child.poll() is None
 
-    def _view(self, state: loop.RunState) -> RunView:
-        interrupted = (
+    def _interrupted(self, state: loop.RunState) -> bool:
+        return (
             state.status is loop.Status.RUNNING
             and not self._alive(state.id)
             and loop.holder(state.id) is None
         )
+
+    def _briefs(self, checkpoints: list[str]) -> list[RunBrief]:
+        states = [loop.RunState.model_validate_json(c) for c in checkpoints]
+        intents = store.intents({s.compile_id for s in states})
+        return [
+            RunBrief(
+                id=s.id,
+                repo=s.repo,
+                intent=intents.get(s.compile_id),
+                status=s.status,
+                closed=s.closed,
+                interrupted=self._interrupted(s),
+            )
+            for s in states
+        ]
+
+    def _follow(self, runs: Sequence[RunView | RunBrief]) -> None:
+        """Send events for the runs that are still working."""
+        with self._watch_lock:
+            for r in runs:
+                if r.status is loop.Status.RUNNING and not r.interrupted:
+                    self._watched.setdefault(r.id, (r.repo, None))
+
+    def _view(self, state: loop.RunState) -> RunView:
         failure = None
         prefix = f"{state.agent} failed: "
         if state.status is loop.Status.FAILED and state.note:
@@ -515,7 +579,7 @@ class Server:
         intent = entry.spec.intent if entry else None
         return RunView(
             **state.model_dump(),
-            interrupted=interrupted,
+            interrupted=self._interrupted(state),
             failure=failure,
             intent=intent,
             report=report.of_run(state),
@@ -555,6 +619,7 @@ class Server:
             core_version=core,
             methods=sorted(self.methods),
             home=str(Path.home()),
+            data_dir=str(store.db_path().parent),
         )
 
     def doctor(self, p: RepoParams) -> list[DoctorFinding]:
@@ -686,11 +751,17 @@ class Server:
         views = [
             self._view(loop.RunState.model_validate_json(r)) for r in store.runs(repo.root, 50)
         ]
-        with self._watch_lock:
-            for v in views:
-                if v.status is loop.Status.RUNNING and not v.interrupted:
-                    self._watched.setdefault(v.id, (v.repo, None))
+        self._follow(views)
         return views
+
+    def runs_open(self, _: NoParams) -> list[RunBrief]:
+        briefs = self._briefs(store.open_runs())
+        self._follow(briefs)
+        return briefs
+
+    def runs_search(self, p: RunSearchParams) -> list[RunBrief]:
+        repo = _repo(RepoParams(repo=p.repo)).root if p.repo else None
+        return self._briefs(store.search_runs(p.query, repo, p.limit))
 
     def runs_show(self, p: RunParams) -> RunView:
         return self._view(self._load(p))
@@ -897,25 +968,44 @@ class Server:
         self._forge(p, lambda f: f.open(p.number))
         return Ok()
 
-    def memory_list(self, p: RepoParams) -> list[memory.Memory]:
-        return memory.listing(_repo(p))
+    def memory_list(self, p: RepoParams) -> list[MemoryView]:
+        repo = _repo(p)
+        return [
+            MemoryView(**m.model_dump(), stale=memory.staleness(repo, m))
+            for m in memory.listing(repo)
+        ]
+
+    def memory_events(self, p: RepoParams) -> list[memory.Event]:
+        return memory.events(_repo(p))
+
+    def memory_add(self, p: MemoryAddParams) -> memory.Memory:
+        def add(repo: Repo, _: int) -> memory.Memory:
+            return memory.add(repo, p.claim, p.source, p.user)
+
+        return self._memory(add, p, 0)
+
+    def memory_revert(self, p: MemoryRevertParams) -> memory.Memory:
+        return self._memory(memory.revert, p, p.event_id)
+
+    def memory_repin(self, p: MemoryParams) -> memory.Memory:
+        return self._memory(memory.repin, p, p.memory_id)
 
     def _memory(
-        self, action: Callable[[Repo, int], memory.Memory], p: MemoryParams
+        self, action: Callable[[Repo, int], memory.Memory], p: RepoParams, target: int
     ) -> memory.Memory:
         try:
-            return action(_repo(p), p.memory_id)
+            return action(_repo(p), target)
         except memory.MemoryRefused as e:
             raise RpcError(REFUSED, str(e)) from e
 
     def memory_confirm(self, p: MemoryParams) -> memory.Memory:
-        return self._memory(memory.confirm, p)
+        return self._memory(memory.confirm, p, p.memory_id)
 
     def memory_reject(self, p: MemoryParams) -> memory.Memory:
-        return self._memory(memory.reject, p)
+        return self._memory(memory.reject, p, p.memory_id)
 
     def memory_forget(self, p: MemoryParams) -> memory.Memory:
-        return self._memory(memory.forget, p)
+        return self._memory(memory.forget, p, p.memory_id)
 
 
 # Contract export -------------------------------------------------------------------------

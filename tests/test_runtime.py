@@ -184,3 +184,86 @@ def test_the_desktop_shell_forwards_exactly_the_core_methods() -> None:
     shell = (PROTOCOL_TS.parents[2] / "src-tauri" / "src" / "lib.rs").read_text()
     block = shell[shell.index("const METHODS") : shell.index("];", shell.index("const METHODS"))]
     assert set(re.findall(r'"([a-z._]+)"', block)) == set(runtime.METHODS)
+
+
+def _finished_run(client: Client, repo: Path, request: str) -> int:
+    compiled = client.call("compile", repo=str(repo), request=request)
+    run_id = client.call(
+        "runs.start", repo=str(repo), compile_id=compiled["compile_id"], agent="codex"
+    )["run_id"]
+    client.wait(
+        lambda: client.call("runs.show", repo=str(repo), run_id=run_id)["status"] != "running"
+    )
+    return run_id
+
+
+def test_history_search_matches_every_word_of_the_request(
+    client: Client, repo: Path, fake: Fake
+) -> None:
+    fake.steps({"write": {cart(worktree_of(repo)): FIXED}})
+    run_id = _finished_run(client, repo, "Popraw zaokrąglanie RABATU w koszyku")
+    client.call("projects.add", repo=str(repo))
+
+    def search(query: str) -> list[int]:
+        return [r["id"] for r in client.call("runs.search", query=query)]
+
+    assert search("rabatu ZAOKRĄGLANIE") == [run_id]
+    assert search(f"#{run_id} verified") == [run_id]
+    assert search("rabatu nieobecne") == []
+    client.call("projects.remove", repo=str(repo))
+    assert search("rabatu") == [], "a project the user removed stays out of a global search"
+    assert client.call("runs.search", query="rabatu", repo=str(repo))[0]["id"] == run_id
+
+
+def test_open_runs_are_the_undecided_ones_and_report_when_they_end(
+    client: Client, repo: Path, fake: Fake
+) -> None:
+    client.call("projects.add", repo=str(repo))
+    fake.steps({"sleep": 2, "write": {cart(worktree_of(repo)): FIXED}})
+    compiled = client.call("compile", repo=str(repo), request="napraw rabat")
+    run_id = client.call(
+        "runs.start", repo=str(repo), compile_id=compiled["compile_id"], agent="codex"
+    )["run_id"]
+    other = Client()
+    try:
+        # Until the run's process holds its lock, another Core sees nobody driving it.
+        client.wait(lambda: not other.call("runs.open")[0]["interrupted"])
+        other.wait(lambda: any(e["run"]["status"] == "verified" for e in other.events()))
+        assert [r["id"] for r in other.call("runs.open")] == [run_id]
+    finally:
+        other.server.close()
+
+    client.call("runs.drop", repo=str(repo), run_id=run_id)
+    assert client.call("runs.open") == []
+
+
+def test_a_fact_is_added_goes_stale_is_confirmed_again_and_undone(
+    client: Client, shop: Path
+) -> None:
+    repo = str(shop)
+    fact = client.call(
+        "memory.add", repo=repo, claim="Discounts are percentages.", source="src/shop/cart.py"
+    )
+    assert client.call("memory.list", repo=repo)[0]["stale"] is None
+
+    source = shop / "src" / "shop" / "cart.py"
+    source.write_text(source.read_text() + "\n# edited\n")
+    assert "changed" in client.call("memory.list", repo=repo)[0]["stale"]
+    client.call("memory.repin", repo=repo, memory_id=fact["id"])
+    assert client.call("memory.list", repo=repo)[0]["stale"] is None
+
+    client.call("memory.forget", repo=repo, memory_id=fact["id"])
+    assert client.call("memory.list", repo=repo) == []
+    last = client.call("memory.events", repo=repo)[0]
+    assert last["action"] == "forgotten"
+    client.call("memory.revert", repo=repo, event_id=last["id"])
+    assert [m["id"] for m in client.call("memory.list", repo=repo)] == [fact["id"]]
+
+
+def test_memory_refuses_a_credential_and_a_file_that_is_not_there(
+    client: Client, shop: Path
+) -> None:
+    secret = client.reply("memory.add", repo=str(shop), claim="key ghp_abcdefghijkl123")
+    assert secret["error"]["code"] == -32001
+    missing = client.reply("memory.add", repo=str(shop), claim="x is y", source="nope.py")
+    assert missing["error"]["code"] == -32001

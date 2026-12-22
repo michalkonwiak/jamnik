@@ -130,7 +130,7 @@ Check commands run confined where the OS allows it ([ADR 0017](adr/0017-check-sa
 
 `jamnik serve` speaks JSON-RPC 2.0 over stdio, one JSON object per line ([ADR 0011](adr/0011-desktop-shell-over-a-local-core-protocol.md)). It opens no network port.
 
-1. `initialize` returns `protocol` (now `1.5`), `core_version`, and the method names. A client refuses a major version it does not know. Adding a method or an optional parameter is a minor version; removing or changing one is a major version.
+1. `initialize` returns `protocol` (now `1.6`), `core_version`, and the method names. A client refuses a major version it does not know. Adding a method or an optional parameter is a minor version; removing or changing one is a major version.
 2. Methods and their parameter and result types are `runtime.METHODS`. `jamnik serve --schema` prints them as JSON Schema; `jamnik serve --typescript` prints `desktop/src/core/protocol.ts`, and `tests/test_runtime.py` fails when that file is stale.
 3. Errors: `-32700` not JSON, `-32600` not a request, `-32601` unknown method, `-32602` invalid parameters, `-32001` Core refused (the message says why), `-32603` an internal error. An internal error never stops the server.
 4. `runs.start` creates the run, starts `jamnik run --resume <id>` in its own process group, and returns `run_id` at once. A run outlives the server.
@@ -148,6 +148,8 @@ Check commands run confined where the OS allows it ([ADR 0017](adr/0017-check-sa
 16. A type that differs between a request and a response (a default that is always present in a response) appears in the TypeScript as `<Type>` and `<Type>Input`.
 17. `git.*` methods work on the user's checkout ([ADR 0026](adr/0026-git-in-the-users-checkout.md)). Those that change it return the new `GitStatus`. `git.commit` takes `GitStatus.staged`, `git.stage_hunks` takes `FileDiff.digest`, and `git.push` takes `GitStatus.push` and `head`; Core refuses (`-32001`) when they no longer match. Paths must be in the current status; they are never read as patterns. `git.pull` only fast-forwards, and no method forces a push. A refusal changes nothing, except that a failed `git.pull` may have fetched.
 18. `pulls.*` methods work on the pull requests of the remote's forge ([ADR 0027](adr/0027-pull-requests-through-a-forge.md)). `pulls.state` says whether they can work, with `reason` and `fix` when not. Only `pulls.create` and `pulls.comment` publish, with exactly the text they were given. `readiness` lists what GitHub reports; `evidence` is what JAMNIK verified on this machine, null when no taken run matches the branch, and `exact` only when the verified tree equals the branch's tree. `pulls.review` makes one model call and is refused while another review runs.
+19. `runs.open` lists the runs in every listed project that nobody took or dropped, and starts their events. `runs.search` searches a project's whole history, or every listed project when `repo` is null; every word must match. Both return a `RunBrief`, without evidence. `runs.list` holds the latest 50.
+20. `memory.list` gives each fact `stale`: why Core stopped using it, or null. `memory.repin` says a stale fact still holds. `memory.revert` undoes one event of `memory.events`.
 
 ## Model output
 
