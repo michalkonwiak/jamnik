@@ -280,7 +280,10 @@ def holder(run_id: int) -> int | None:
             try:
                 fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
             except BlockingIOError:
-                return int(f.read())
+                for _ in range(100):  # locked, and its number about to be written
+                    if pid := f.read():
+                        return int(pid)
+                    time.sleep(0.001)
     except (OSError, ValueError):
         return None
     return None

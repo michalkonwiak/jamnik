@@ -665,6 +665,8 @@ class Server:
                 if state is None:
                     continue
                 view = self._view(state)
+                if view.interrupted and loop.load(Path(repo), run_id) != state:
+                    continue  # it ended between the two looks; the next round sees how
                 signature = (
                     view.phase,
                     view.status,

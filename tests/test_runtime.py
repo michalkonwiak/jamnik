@@ -3,9 +3,12 @@
 import signal
 from pathlib import Path
 
-from jamnik import runtime
+import pytest
+
+from jamnik import loop, runtime
 from tests.agent_fakes import FIXED, Fake, cart, worktree_of
 from tests.protocol_client import Client
+from tests.test_loop import interrupted_run
 
 PROTOCOL_TS = Path(__file__).parents[1] / "desktop" / "src" / "core" / "protocol.ts"
 
@@ -235,6 +238,26 @@ def test_open_runs_are_the_undecided_ones_and_report_when_they_end(
 
     client.call("runs.drop", repo=str(repo), run_id=run_id)
     assert client.call("runs.open") == []
+
+
+def test_a_run_that_ends_while_it_is_looked_at_is_reported_as_ended(
+    client: Client, repo: Path, fake: Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its process is gone a moment after its last state was read: that is not an interruption."""
+    state = interrupted_run(repo)
+    with loop.claimed(state.id):
+        client.call("runs.list", repo=str(repo))
+        real = loop.holder
+
+        def ends_now(run_id: int) -> int | None:
+            done = {"status": loop.Status.VERIFIED, "phase": loop.Phase.DONE}
+            loop.save(state.model_copy(update=done))
+            monkeypatch.setattr(loop, "holder", real)
+            return None
+
+        monkeypatch.setattr(loop, "holder", ends_now)
+        client.wait(lambda: any(e["run"]["status"] == "verified" for e in client.events()), 5)
+    assert not any(e["run"]["interrupted"] for e in client.events())
 
 
 def test_a_fact_is_added_goes_stale_is_confirmed_again_and_undone(
