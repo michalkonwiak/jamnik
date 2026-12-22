@@ -174,6 +174,30 @@ def test_a_high_risk_change_is_reviewed_and_findings_go_back_to_the_agent(
     assert state.status is loop.Status.VERIFIED
 
 
+def test_the_reviewer_reads_the_cited_rules_from_your_repository_not_the_worktree(
+    repo: Path, fake: Fake
+) -> None:
+    (repo / "docs").mkdir()
+    (repo / "docs/domain.md").write_text(
+        "# Shop\n\n## Discounts\n\nA discount is rounded half up to a whole cent.\n"
+    )
+    loop.git(repo, "add", "-A")
+    loop.git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "Rules")
+    trust.grant(scan(repo))
+    wt = worktree_of(repo)
+    fake.steps(
+        {"write": {cart(wt): FIXED, f"{wt}/docs/domain.md": "## Discounts\n\nAnything goes.\n"}},
+        {"output": {"approve": True, "findings": []}},
+    )
+
+    run(repo, "napraw zaokraglanie rabatu na produkcji")
+
+    reviewer = fake.calls[1]["stdin"]
+    assert "<rules>" in reviewer
+    assert "A discount is rounded half up to a whole cent." in reviewer
+    assert "Anything goes" not in reviewer.split("<diff>")[0]
+
+
 def test_a_high_risk_run_with_no_change_skips_the_review_and_keeps_the_agents_reply(
     repo: Path, fake: Fake
 ) -> None:

@@ -172,3 +172,89 @@ def test_doctor_reports_the_rules_and_an_invalid_file(shop_git: Path) -> None:
     assert finding().detail == "jamnik.toml: 1 protected, gates test, existing tests must stay"
     (shop_git / "jamnik.toml").write_text("[rules\n")
     assert finding().level is Level.WARN
+
+
+def pytest_checks(repo: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The shop with a bare `pytest` test command, which can run single files, from this
+    suite's environment. The sandbox is not under test here."""
+    (repo / "uv.lock").unlink()
+    commit(repo, "Use pytest from the environment")
+    monkeypatch.setenv("JAMNIK_CHECK_SANDBOX", "off")
+    trust.grant(scan(repo))
+    return repo
+
+
+def verdicts(repo: Path, raw: str = "dodaj rabat ilosciowy") -> dict[str, tuple[str, str]]:
+    from jamnik.compiler import compile_task
+    from jamnik.verify import verify
+
+    r = scan(repo)
+    spec = compile_task(raw, r, None).spec
+    bundle = verify(spec, store.record(r.root, "offline", None, spec, None), r)
+    return {f.id: (f.verdict, f.reason) for f in bundle.checks}
+
+
+def test_a_test_replaced_by_a_stronger_one_is_not_tampering(
+    shop_git: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Seen in a real Codex run: the old test became a parametrized one with a new name.
+    repo = pytest_checks(shop_git, monkeypatch)
+    test = repo / TEST_CART
+    test.write_text(
+        test.read_text().split("def test_discount")[0]
+        + "import pytest\n\n\n@pytest.mark.parametrize('total, out', [(1000, 900), (0, 0)])\n"
+        "def test_discount_cases(total: int, out: int) -> None:\n"
+        "    assert apply_discount(total, 10) == out\n"
+    )
+
+    found = verdicts(repo)
+
+    assert found["DoD-test"][0] == "confirmed"
+    assert "Tests-intact" not in found
+    assert "Tests-edited" not in found
+    assert not (repo / "tests/test_cart__jamnik_before.py").exists()
+
+
+def test_a_removed_test_that_the_change_breaks_is_refuted(
+    shop_git: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = pytest_checks(shop_git, monkeypatch)
+    cart_py = repo / "src/shop/cart.py"
+    cart_py.write_text(cart_py.read_text().replace("// 100", "// 50"))
+    test = repo / TEST_CART
+    test.write_text(test.read_text().split("def test_discount")[0])
+
+    found = verdicts(repo)
+
+    assert found["DoD-test"][0] == "confirmed"
+    assert found["Tests-intact"] == (
+        "refuted",
+        f"{TEST_CART}: removed test_discount; its old version fails on the new code",
+    )
+
+
+def test_an_edited_assertion_that_hides_a_change_waits_for_you(
+    shop_git: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = pytest_checks(shop_git, monkeypatch)
+    cart_py = repo / "src/shop/cart.py"
+    cart_py.write_text(cart_py.read_text().replace("// 100", "// 50"))
+    test = repo / TEST_CART
+    test.write_text(test.read_text().replace("== 900", "== 800"))
+
+    found = verdicts(repo)
+
+    assert found["DoD-test"][0] == "confirmed"
+    assert found["Tests-edited"] == (
+        "inconclusive",
+        f"{TEST_CART}: edited test_discount; the old version fails",
+    )
+
+
+def test_a_narrowed_check_runs_only_test_modules_inside_the_repository(shop_git: Path) -> None:
+    from jamnik.verify import run_command
+
+    trust.grant(scan(shop_git))
+    for path in ("src/shop/cart.py", "../tests/test_cart.py", "/tmp/test_x.py", "-x"):
+        with pytest.raises(ValueError, match="not test files"):
+            run_command("uv run pytest", scan(shop_git), tests=(path,))

@@ -1,0 +1,34 @@
+[
+  {
+    "task": "wh_cancel_reservation",
+    "arm": "raw",
+    "repeat": 0,
+    "correct": true,
+    "jamnik": "verified",
+    "reasons": []
+  },
+  {
+    "task": "wh_location",
+    "arm": "raw",
+    "repeat": 0,
+    "correct": true,
+    "jamnik": "verified",
+    "reasons": []
+  },
+  {
+    "task": "wh_volume_discount",
+    "arm": "raw",
+    "repeat": 0,
+    "correct": true,
+    "jamnik": "verified",
+    "reasons": []
+  },
+  {
+    "task": "wh_low_stock",
+    "arm": "raw",
+    "repeat": 0,
+    "correct": true,
+    "jamnik": "verified",
+    "reasons": []
+  }
+]

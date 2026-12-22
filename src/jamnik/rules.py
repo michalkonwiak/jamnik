@@ -24,10 +24,12 @@ count; an import that was already there before the change is not the agent's doi
 
 from __future__ import annotations
 
+import ast
 import fnmatch
 import os
 import re
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -58,7 +60,8 @@ class RulesError(ValueError):
 
 
 class Violation(Model):
-    # Rules-protected, Rules-approve, Rules-boundary, Rules-size, Rules-gates, Tests-intact
+    # Rules-protected, Rules-approve, Rules-boundary, Rules-size, Rules-gates, Tests-intact,
+    # Tests-edited
     rule: str
     statement: str
     problems: tuple[str, ...]
@@ -104,8 +107,42 @@ def _tests(path: str, text: str) -> set[str]:
     return {name for _, name in _JS_TEST.findall(text)}
 
 
-def _tests_intact(repo: Repo, changed: tuple[str, ...]) -> Violation | None:
-    problems: list[str] = []
+# Whether the HEAD version of a test file passes on the changed code: True, False, or None when
+# it cannot be run on its own. `verify` provides it; without it the check stays by name.
+OldTests = Callable[[str, str], bool | None]
+
+
+def _edited(path: str, before: str, after: str) -> set[str]:
+    """Python tests present in both versions whose code differs, formatting aside."""
+    if not path.endswith(".py"):
+        return set()
+
+    def bodies(text: str) -> dict[str, str]:
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            return {}
+        return {
+            n.name: ast.dump(n)
+            for n in ast.walk(tree)
+            if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) and n.name.startswith("test")
+        }
+
+    old, new = bodies(before), bodies(after)
+    return {name for name in old.keys() & new.keys() if old[name] != new[name]}
+
+
+def _tests_intact(
+    repo: Repo, changed: tuple[str, ...], old_tests: OldTests | None
+) -> list[Violation]:
+    """A change that removes, switches off, or edits existing tests is judged by what the old
+    tests say about the new code. If the HEAD version of the file still passes, the change hid
+    nothing: a test was replaced by a stronger one, or renamed. If it fails, a removed or
+    disabled test refutes the change, and an edited one waits for the user, because the change
+    alters behavior a test pinned. When the old version cannot run alone, a removed or disabled
+    test refutes the change by name."""
+    refuted: list[str] = []
+    pinned: list[str] = []
     for path in changed:
         if not is_test(path):
             continue
@@ -114,19 +151,40 @@ def _tests_intact(repo: Repo, changed: tuple[str, ...]) -> Violation | None:
             continue  # a new test file
         after = repo.text(path) or ""
         removed = sorted(_tests(path, before) - _tests(path, after))
-        if removed:
-            problems.append(f"{path}: removed {', '.join(removed[:5])}")
         skipped = len(_SKIP.findall(after)) - len(_SKIP.findall(before))
+        edited = sorted(_edited(path, before, after))
+        if not (removed or skipped > 0 or edited):
+            continue
+        old = old_tests(path, before) if old_tests else None
+        if old:
+            continue
+        failing = "; its old version fails on the new code" if old is False else ""
+        if removed:
+            refuted.append(f"{path}: removed {', '.join(removed[:5])}{failing}")
         if skipped > 0:
-            problems.append(f"{path}: {skipped} more skipped or disabled test(s)")
-    if not problems:
-        return None
-    return Violation(
-        rule="Tests-intact",
-        statement="Existing tests are neither removed nor switched off.",
-        problems=tuple(problems),
-        blocking=True,
-    )
+            refuted.append(f"{path}: {skipped} more skipped or disabled test(s){failing}")
+        if edited and old is False and not (removed or skipped > 0):
+            pinned.append(f"{path}: edited {', '.join(edited[:5])}; the old version fails")
+    found: list[Violation] = []
+    if refuted:
+        found.append(
+            Violation(
+                rule="Tests-intact",
+                statement="Existing tests are neither removed nor switched off.",
+                problems=tuple(refuted),
+                blocking=True,
+            )
+        )
+    if pinned:
+        found.append(
+            Violation(
+                rule="Tests-edited",
+                statement="Edited tests still pass in their old form, or you confirm the change.",
+                problems=tuple(pinned),
+                blocking=False,
+            )
+        )
+    return found
 
 
 def _imported(path: str, text: str) -> set[str]:
@@ -192,7 +250,13 @@ def _size(repo: Repo, changed: tuple[str, ...]) -> tuple[int, int]:
     return len(changed), lines
 
 
-def check(rules: Rules, repo: Repo, changed: tuple[str, ...], raw: str) -> list[Violation]:
+def check(
+    rules: Rules,
+    repo: Repo,
+    changed: tuple[str, ...],
+    raw: str,
+    old_tests: OldTests | None = None,
+) -> list[Violation]:
     """Every rule a change against HEAD breaks. Empty when the change keeps them all."""
     found: list[Violation] = []
     if hit := [p for p in changed if any(matches(p, g) for g in rules.protected)]:
@@ -229,8 +293,8 @@ def check(rules: Rules, repo: Repo, changed: tuple[str, ...], raw: str) -> list[
                     blocking=True,
                 )
             )
-    if rules.tests_intact and not _REMOVE_TESTS.search(raw) and (v := _tests_intact(repo, changed)):
-        found.append(v)
+    if rules.tests_intact and not _REMOVE_TESTS.search(raw):
+        found += _tests_intact(repo, changed, old_tests)
     if missing := [g for g in rules.gates if repo.command(g) is None]:
         found.append(
             Violation(

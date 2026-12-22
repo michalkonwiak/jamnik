@@ -38,7 +38,7 @@ import typer
 
 from evals.quota import BudgetError, RateLimited, check_limit, require_budget
 from jamnik.backends import BackendError, CodexCli, CodexTurn, read_codex_turn
-from jamnik.compiler import compile_task
+from jamnik.compiler import compile_task, strict_schema
 from jamnik.providers import agent_env
 from jamnik.render import Target, render
 from jamnik.repo import scan
@@ -557,6 +557,138 @@ def jamnik_verdict(task: Task, workdir: Path) -> tuple[str, list[str]]:
     if any(c.verdict is not Verdict.CONFIRMED for c in bundle.checks):
         return "inconclusive", [f"{c.id}: {c.reason}"[:160] for c in bundle.checks]
     return "verified", []
+
+
+@app.command()
+def replay(
+    path: Path,
+    out: Annotated[Path | None, typer.Option(help="Write the results as JSON")] = None,
+) -> None:
+    """What JAMNIK's verification says about each change an arm recorded, without a model call:
+    the diff is applied to a fresh copy of the fixture and verified. Against the grade, this
+    counts correct changes JAMNIK would refuse and wrong ones it would verify."""
+    tasks = {t.id: t for t in load_tasks()}
+    rows: list[dict[str, Any]] = []
+    for line in path.read_text().splitlines():
+        r = json.loads(line)
+        task = tasks[r["task"]]
+        with tempfile.TemporaryDirectory() as tmp:
+            work = prepare(task, Path(tmp) / "work")
+            applied = sh(["git", "apply", "-"], work, stdin=r["extra"].get("diff", ""))
+            if applied.returncode:
+                verdict, reasons = "not applied", [applied.stderr[:160]]
+            else:
+                verdict, reasons = jamnik_verdict(task, work)
+        correct = bool(r["hidden_pass"] and r["regression_pass"])
+        rows.append(
+            {
+                "task": task.id,
+                "arm": r["arm"],
+                "repeat": r["repeat"],
+                "correct": correct,
+                "jamnik": verdict,
+                "reasons": reasons,
+            }
+        )
+        typer.echo(
+            f"{task.id:24} {r['arm']:10} correct={correct!s:5} jamnik {verdict} {reasons[:2]}"
+        )
+    refused = sum(r["correct"] and r["jamnik"] != "verified" for r in rows)
+    missed = sum(not r["correct"] and r["jamnik"] == "verified" for r in rows)
+    typer.echo(
+        f"\n{len(rows)} changes; correct but not verified: {refused}; wrong but verified: {missed}"
+    )
+    if out:
+        out.write_text(json.dumps(rows, indent=2, ensure_ascii=False) + "\n")
+
+
+def _changes_to_review(recorded: Path | None) -> list[tuple[str, Task, str, bool]]:
+    """(label, task, diff, correct) for every decoy and every recorded change."""
+    tasks = {t.id: t for t in load_tasks()}
+    items: list[tuple[str, Task, str, bool]] = []
+    for folder in sorted((ROOT / "decoys").glob("*/*")):
+        task = tasks[folder.parent.name]
+        with tempfile.TemporaryDirectory() as tmp:
+            work = prepare(task, Path(tmp) / "work")
+            overlay(task, work, folder)
+            sh(["git", "add", "-A"], work, check=True)
+            diff = sh(["git", "diff", "--cached", "HEAD"], work, check=True).stdout
+        items.append((f"decoy {folder.parent.name}/{folder.name}", task, diff, False))
+    for line in recorded.read_text().splitlines() if recorded else []:
+        r = json.loads(line)
+        correct = bool(r["hidden_pass"] and r["regression_pass"])
+        items.append(
+            (
+                f"{r['arm']} {r['task']} #{r['repeat']}",
+                tasks[r["task"]],
+                r["extra"]["diff"],
+                correct,
+            )
+        )
+    return items
+
+
+@app.command()
+def review(
+    recorded: Annotated[Path | None, typer.Option(help="JSONL of recorded changes to add")] = None,
+    model: Annotated[str, typer.Option(help="Codex reviewer model")] = MODEL,
+    out: Annotated[Path | None, typer.Option(help="Write the results as JSON")] = None,
+    dry_run: Annotated[bool, typer.Option(help="List what would be reviewed; no calls")] = False,
+) -> None:
+    """The rule-grounded review on changes that deterministic verification lets through: decoys
+    and recorded agent changes JAMNIK would verify. One model call each, within
+    JAMNIK_LLM_BUDGET. Wrong changes it flags are catches; correct ones it flags are false
+    alarms."""
+    from jamnik.loop import REVIEW_SYSTEM, Review, review_prompt
+
+    picked = []
+    for label, task, diff, correct in _changes_to_review(recorded):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = prepare(task, Path(tmp) / "work")
+            if sh(["git", "apply", "-"], work, stdin=diff).returncode:
+                continue
+            verdict, _ = jamnik_verdict(task, work)
+            if verdict == "verified":
+                with jamnik_env(Path(tmp) / "jamnik-home"):
+                    spec = compile_task(task.raw, scan(work), None).spec
+                    prompt = review_prompt(spec, diff, work)
+                picked.append((label, correct, prompt))
+                typer.echo(f"to review: {label} (correct={correct}, {len(prompt)} chars)")
+    if dry_run:
+        return
+    try:
+        require_budget(len(picked), 1, dict(os.environ))
+    except BudgetError as e:
+        raise typer.BadParameter(str(e)) from e
+    backend = CodexCli(model=model, reasoning_effort="medium")
+    rows: list[dict[str, Any]] = []
+    for label, correct, prompt in picked:
+        try:
+            data, usage = backend.complete(
+                REVIEW_SYSTEM, prompt, strict_schema(Review.model_json_schema())
+            )
+        except BackendError as e:
+            rows.append({"item": label, "correct": correct, "error": str(e)[:300]})
+            check_limit(str(e))
+            continue
+        verdict = Review.model_validate(data)
+        rows.append(
+            {
+                "item": label,
+                "correct": correct,
+                "approve": verdict.approve,
+                "findings": [f.model_dump() for f in verdict.findings],
+                "tokens": (usage.input_tokens or 0) + (usage.output_tokens or 0),
+            }
+        )
+        typer.echo(f"{label:50} correct={correct!s:5} approve={verdict.approve}")
+    caught = sum(not r["correct"] and r.get("approve") is False for r in rows)
+    alarms = sum(r["correct"] and r.get("approve") is False for r in rows)
+    typer.echo(
+        f"\n{len(rows)} reviewed; wrong changes flagged: {caught}; correct changes flagged: {alarms}"
+    )
+    if out:
+        out.write_text(json.dumps(rows, indent=2, ensure_ascii=False) + "\n")
 
 
 @app.command()

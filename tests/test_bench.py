@@ -248,5 +248,22 @@ def test_decoys_fail_grading_and_show_what_verification_catches(
     lines = {line.split()[2]: line for line in result.output.splitlines() if line[:3] == "ok "}
     assert "jamnik refuted" in lines["test-deleted"]
     assert "jamnik refuted" in lines["domain-sends-alert"]
-    # Known gap: an edited assertion keeps the suite green and nothing deterministic notices.
-    assert "jamnik verified" in lines["test-rewritten"]
+    # The edited assertion: the old test fails on the new code, so it waits for the user.
+    assert "jamnik inconclusive" in lines["test-rewritten"]
+    assert "jamnik verified" in lines["strictly-above"]  # known gap: needs judgment
+
+
+def test_the_review_measurement_needs_an_approved_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    from typer.testing import CliRunner
+
+    from evals import bench
+
+    _offline_env(monkeypatch)
+    monkeypatch.delenv("JAMNIK_LLM_BUDGET", raising=False)
+    monkeypatch.setattr(bench.CodexCli, "complete", lambda *a: pytest.fail("model called"))
+
+    result = CliRunner().invoke(bench.app, ["review"])
+
+    assert result.exit_code == 2
+    assert "to review: decoy wh_free_shipping/strictly-above" in result.output
+    assert "JAMNIK_LLM_BUDGET" in result.output

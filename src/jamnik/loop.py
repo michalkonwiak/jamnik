@@ -114,7 +114,27 @@ REVIEW_SYSTEM = """You review a change made by a coding agent against its task s
 The repository's checks already passed; do not repeat them. Look for what checks miss:
 a requirement or business rule from the spec that the diff does not meet, a change outside
 the task's scope, a security or data-loss risk, or a missing test for new behavior.
+The project's business rules that the spec cites are quoted under <rules>. A diff that breaks
+one of them is a finding even when every check passed: quote the rule and the line of the diff.
 Approve when you find none. Each finding names the file and the problem in one sentence."""
+RULE_CHARS = 1500  # per cited rule section
+
+
+def review_prompt(spec: TaskSpec, diff: str, origin: Path) -> str:
+    """What the reviewer reads: the spec, the full text of the doc sections it cites, and the
+    diff. The rules come from the trusted origin repository, so an agent that edits the docs in
+    its worktree cannot change what its work is judged against."""
+    cited = {f.source for f in spec.facts if f.id.startswith("D")}
+    rules = [
+        f"### {s.heading} ({s.path}:{s.line})\n{(s.body or '')[:RULE_CHARS]}"
+        for s in scan(origin).doc_sections
+        if f"{s.path}:{s.line}" in cited
+    ]
+    parts = [f"<spec>\n{render(spec, Target.MARKDOWN)}\n</spec>"]
+    if rules:
+        parts.append("<rules>\n" + "\n\n".join(rules) + "\n</rules>")
+    parts.append(f"<diff>\n{diff}\n</diff>")
+    return "\n\n".join(parts)
 
 
 def git(cwd: str | Path, *args: str) -> str:
@@ -418,7 +438,7 @@ def fix_prompt(bundle: Bundle, preexisting: Sequence[str] = ()) -> str:
 def _review(state: RunState, spec: TaskSpec, reviewer: Backend | None) -> RunState:
     assert reviewer is not None
     diff = _diff(state)
-    prompt = f"<spec>\n{render(spec, Target.MARKDOWN)}\n</spec>\n\n<diff>\n{diff}\n</diff>"
+    prompt = review_prompt(spec, diff, trust.origin(Path(state.worktree)))
     try:
         data, usage = reviewer.complete(
             REVIEW_SYSTEM, prompt, strict_schema(Review.model_json_schema())

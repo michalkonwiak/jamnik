@@ -131,12 +131,12 @@ def run_command(
     command runs confined (`sandbox.confine`): no network, writes only inside `repo.root`.
     Secret values from the environment are masked in the stored output, which can reach an
     agent's fix prompt. `tests` narrows a test command to those test files (`selection`); each
-    must be a test module the scan found, so a narrowed run executes nothing the full command
-    would not."""
+    must be a test module inside the repository, which the full command would collect too, so
+    a narrowed run executes nothing the full command would not."""
     trust.require(repo.root, command)
     argv = shlex.split(command)
     if tests:
-        if any(t.startswith("-") or not repo.exists(t) or not is_test_module(t) for t in tests):
+        if not all(_test_module_on_disk(repo, t) for t in tests):
             raise ValueError(f"not test files of {repo.root}: {', '.join(tests)}")
         narrowed = narrow(command, tests, repo)
         if narrowed is None:
@@ -161,6 +161,42 @@ def run_command(
         sandbox=box.kind,
         selected=tests,
     )
+
+
+def _test_module_on_disk(repo: Repo, path: str) -> bool:
+    relative = Path(path)
+    return (
+        not path.startswith("-")
+        and not relative.is_absolute()
+        and ".." not in relative.parts
+        and is_test_module(path)
+        and (repo.root / relative).is_file()
+    )
+
+
+def _old_tests(repo: Repo, timeout: int, runs: dict[str, Evidence]) -> rules.OldTests:
+    """Runs the HEAD version of a test file against the changed code, as a twin file next to
+    the original that is removed afterwards. HEAD is the code the user trusted, not the agent's,
+    and the twin is a test module the full command would collect, so the trusted test command
+    narrowed to it runs nothing new. None when the command cannot run single files."""
+    command = repo.command("test")
+
+    def passes(path: str, text: str) -> bool | None:
+        head, dot, rest = Path(path).name.partition(".")
+        twin = str(Path(path).with_name(f"{head}__jamnik_before{dot}{rest}"))
+        target = repo.root / twin
+        if command is None or target.exists() or narrow(command.command, (twin,), repo) is None:
+            return None
+        try:
+            target.write_text(text)
+            evidence = run_command(command.command, repo, timeout, tests=(twin,))
+        finally:
+            target.unlink(missing_ok=True)
+        runs[f"{command.command} (old {path})"] = evidence
+        verdict, _ = _from_run(evidence)
+        return {Verdict.CONFIRMED: True, Verdict.REFUTED: False}.get(verdict)
+
+    return passes
 
 
 SLOW_S = 30.0
@@ -238,7 +274,9 @@ def _within(
     return Verdict.CONFIRMED, f"changed only {', '.join(changed)}" if changed else "no file changed"
 
 
-def _rule_findings(spec: TaskSpec, repo: Repo, changed: tuple[str, ...]) -> list[Finding]:
+def _rule_findings(
+    spec: TaskSpec, repo: Repo, changed: tuple[str, ...], old_tests: rules.OldTests | None
+) -> list[Finding]:
     """The project's rules (`jamnik.toml`), read from the trusted repository rather than the
     tree under check, so an agent cannot loosen them. A broken rule refutes the change; a
     change that needs approval, or a missing quality gate, leaves it undecided."""
@@ -261,7 +299,7 @@ def _rule_findings(spec: TaskSpec, repo: Repo, changed: tuple[str, ...]) -> list
             reason="; ".join(v.problems[:5])
             + (f"; and {len(v.problems) - 5} more" if len(v.problems) > 5 else ""),
         )
-        for v in rules.check(project, repo, changed, spec.raw)
+        for v in rules.check(project, repo, changed, spec.raw, old_tests)
     ]
 
 
@@ -319,7 +357,11 @@ def verify(spec: TaskSpec, compile_id: int, repo: Repo, timeout: int | None = No
                 )
 
     if not policy.is_read_only(spec.kind):
-        checks += _rule_findings(spec, repo, changed)
+        # Old tests only matter when the suite passes: a failing one goes back to the agent
+        # anyway, and on a slow suite another run costs real time.
+        suite_failed = any(c.id == "DoD-test" and c.verdict is Verdict.REFUTED for c in checks)
+        old_tests = None if suite_failed else _old_tests(repo, timeout, runs)
+        checks += _rule_findings(spec, repo, changed, old_tests)
 
     criteria: list[Finding] = []
     for c in spec.criteria:
