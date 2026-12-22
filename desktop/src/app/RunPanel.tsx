@@ -17,6 +17,7 @@ import { Button, Callout, Clause, Empty, ErrorNote, Mono, Segmented, Stamp } fro
 import { OutputText } from "../ui/Output";
 import { keys, useRuns } from "./core";
 import { DiffView } from "./DiffView";
+import { ReportView } from "./ReportView";
 import { Workspace } from "./layout";
 import { Ledger, Line } from "./SpecView";
 import { TrustReview } from "./TrustPanel";
@@ -184,7 +185,9 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted }:
       )}
       {can.take && (
         <p className="text-[13px] leading-relaxed text-muted">
-          {run.status === "verified"
+          {run.report
+            ? `${run.report.summary} Details under Evidence.`
+            : run.status === "verified"
             ? "Checks passed. Review the changes before applying them to your checkout."
             : "Verification is incomplete or some checks failed. Review the evidence and changes before applying them."}
         </p>
@@ -238,7 +241,11 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted }:
         {tab === "evidence" &&
           (bundle ? (
             <>
-              <Evidence findings={findings} preexisting={run.preexisting} />
+              {run.report ? (
+                <ReportView report={run.report} preexisting={run.preexisting} />
+              ) : (
+                <Evidence findings={findings} preexisting={run.preexisting} />
+              )}
               {bundle.runs.length > 0 && (
                 <Clause title="Check output tails" aside={bundle.runs.length}>
                   <div className="divide-y divide-line">
