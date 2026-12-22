@@ -129,7 +129,7 @@ class Protection(StrEnum):
 SAID = {
     Protection.ENFORCED: "The operating system keeps the agent's commands to this project and your "
     "developer tools. Files named like secrets (.env, keys, credentials) and the rest of your home "
-    "directory cannot be read. A secret in an ordinary file, in the git history, or in the "
+    "directory, your agent skills aside, cannot be read. A secret in an ordinary file, in the git history, or in the "
     "repository's git configuration can.",
     Protection.RULES: "Claude Code's own permission rules keep the agent out of files named like "
     "secrets and out of other folders. They are not an operating system sandbox: a program the "
@@ -168,13 +168,19 @@ def _toml(table: dict[str, Any]) -> str:
 def _links(path: Path) -> set[str]:
     """`path`, and what it or an entry in it links to: a sandbox checks the target of a link."""
     found = {str(path), os.path.realpath(path)}
-    if path.is_dir() and path.name == "git":  # ~/.config/git, often linked by dotfile managers
+    if path.is_dir() and path.name in ("git", "skills"):  # often linked by dotfile managers
         found |= {os.path.realpath(p) for p in path.iterdir() if p.is_symlink()}
     return found
 
 
 def _codex_home(home: Path) -> Path:
     return Path(os.environ.get("CODEX_HOME") or home / ".codex")
+
+
+def skill_folders(home: Path) -> list[Path]:
+    """Where Codex looks for the user's own skills. It names them to the model, so their files have
+    to be readable, or the model is told of instructions it cannot open."""
+    return [_codex_home(home) / "skills", home / ".agents/skills"]
 
 
 def _codex_itself(home: Path) -> set[str]:
@@ -214,6 +220,10 @@ def codex_profile(cwd: Path | None, writes: bool) -> str:
         if path.exists():
             paths |= dict.fromkeys(sorted(_links(path)), "read")
     paths |= dict.fromkeys(sorted(_codex_itself(home)), "read")
+    skills = {p for folder in skill_folders(home) if folder.is_dir() for p in _links(folder)}
+    # A link to a whole home directory, or to one above it, is not a skill.
+    skills = {p for p in skills if not home.is_relative_to(p)}
+    paths |= dict.fromkeys(sorted(skills), "read")
     if sys.platform != "darwin":
         # bubblewrap mounts each path and cannot mount on a link; what it leads to is listed.
         paths = {p: how for p, how in paths.items() if not os.path.islink(p)}
@@ -224,6 +234,7 @@ def codex_profile(cwd: Path | None, writes: bool) -> str:
         paths |= {str(home / c): "write" for c in CACHES if (home / c).exists()}
         paths[":tmpdir"] = "write"
     paths |= {str(home / s): "deny" for s in HOME_SECRETS if (home / s).exists()}
+    paths |= {f"{folder}/**/{name}": "deny" for folder in sorted(skills) for name in SECRET_FILES}
     workspace: dict[str, str] = {".": "write" if writes else "read"}
     if writes:
         workspace |= dict.fromkeys(PROTECTED, "read")

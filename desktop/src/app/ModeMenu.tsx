@@ -36,7 +36,7 @@ export function ModeMenu({
       {(close) => (
         <Trail>
           <div role="radiogroup" aria-label="Mode" className="flex flex-col py-1.5">
-            {[{ mode: null, label: "Auto", does: route ? `${route.reason} Reads the mode from your words.` : "Reads the mode from your words." }, ...MODES].map(
+            {[{ mode: null, label: "Auto", does: route ? `${route.reason} Reads the mode from your words.` : "Reads the mode from your words." }, ...MODES.filter((m) => m.mode !== "autopilot")].map(
               (m) => (
                 <button
                   key={m.label}

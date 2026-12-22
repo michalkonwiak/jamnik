@@ -149,6 +149,15 @@ class Diagnostic(Model):
     message: str
 
 
+class Help(StrEnum):
+    """How much JAMNIK does with a request before and after the agent (ADR 0037). None of the
+    levels calls a model that the user did not choose."""
+
+    DIRECT = "direct"  # the user's words as they are; no checks unless asked for
+    ENHANCE = "enhance"  # the words, where to look, and the project's rules; checks afterwards
+    SPEC = "spec"  # a specification to approve first, with acceptance criteria
+
+
 class TaskSpec(Model):
     raw: str
     intent: str

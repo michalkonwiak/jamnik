@@ -16,7 +16,7 @@ import { keys } from "./core";
 import { Amount, LEAST_CONTEXT } from "./Limits";
 import { Spend } from "./Spend";
 
-type RunAction = "cancel" | "resume" | "take" | "drop" | "retry" | { reply: string | null; mode?: Mode; max_tokens?: number; max_context?: number };
+type RunAction = "cancel" | "resume" | "take" | "drop" | "retry" | "check" | { reply: string | null; mode?: Mode; images?: string[]; max_tokens?: number; max_context?: number };
 
 export function useRunActions(project: Project, run: RunView, onStarted: (id: number) => void) {
   const client = useQueryClient();
@@ -41,6 +41,9 @@ export function useRunActions(project: Project, run: RunView, onStarted: (id: nu
         case "resume":
           await call("runs.resume", params);
           return;
+        case "check":
+          await call("runs.check", params);
+          return;
         case "take":
           setTaken((await call("runs.take", params)).files);
           return;
@@ -63,6 +66,7 @@ export function useRunActions(project: Project, run: RunView, onStarted: (id: nu
             ref: run.tree?.kind === "commit" ? (run.tree.ref ?? run.tree.commit) : null,
             basis_run: run.basis?.run_id,
             carry: !!run.basis?.session,
+            help: run.help,
           });
           onStarted(run_id);
           return;
@@ -152,6 +156,25 @@ export function Busy({ run }: { run: RunView }) {
         </>
       )}
     </div>
+  );
+}
+
+/** The way back to the run whose conversation this one goes on from. */
+export function From({ run, onOpen }: { run: RunView; onOpen: (runId: number) => void }) {
+  if (!run.basis) return null;
+  const { run_id, question } = run.basis;
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(run_id)}
+      className="flex max-w-full items-center gap-2 self-start text-[12.5px] text-muted hover:text-ink"
+    >
+      <Glyph name="back" size={8} className="shrink-0" />
+      <span className="truncate">
+        Goes on from run #{run_id}
+        {question && `: ${question}`}
+      </span>
+    </button>
   );
 }
 

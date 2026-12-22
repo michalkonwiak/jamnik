@@ -1,6 +1,6 @@
 # 0035. A change can go on from the conversation that found it
 
-Status: accepted, 2026-12-22. Extends [ADR 0029](0029-intent-decides-the-workflow.md). Settles the App Server question of [ADR 0016](0016-provider-adapters.md), decision 5.
+Status: accepted, 2026-12-22. Extends [ADR 0029](0029-intent-decides-the-workflow.md). A change can go on too since [ADR 0037](0037-how-much-jamnik-does-is-the-users-choice.md). Settles the App Server question of [ADR 0016](0016-provider-adapters.md), decision 5.
 
 ## Context
 

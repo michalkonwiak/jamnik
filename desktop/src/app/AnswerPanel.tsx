@@ -1,19 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { Drafts } from "./storage";
-import { answers, followUp, MODES, modeInfo } from "../core/modes";
+import { followUp, modeInfo } from "../core/modes";
 import { runModel } from "../core/models";
-import type { Choice, Mode, RunView } from "../core/protocol";
+import type { Choice, RunView } from "../core/protocol";
 import { actions, statusLabel, statusTone } from "../core/runs";
 import { CopyButton } from "../ui/CopyButton";
 import { Button, Callout, ErrorNote, Status } from "../ui/kit";
+import { FollowUp } from "./FollowUp";
 import { Said } from "./OpenFile";
 import { Workspace } from "./layout";
 import type { RunProps } from "./RunPanel";
-import { Activity, Busy, FailureNote, OverBudget, RunDetails, SoFar, useRunActions } from "./run-parts";
+import { Activity, Busy, FailureNote, From, OverBudget, RunDetails, SoFar, useRunActions } from "./run-parts";
 import { TrustReview } from "./TrustPanel";
-
-/** Follow-ups typed and not sent, by run. */
-const replies = new Drafts<string>("jamnik.replies");
 
 /** A question and its answer. The answer is the page; how it was made stays beside it. */
 export function AnswerPanel({
@@ -29,13 +26,6 @@ export function AnswerPanel({
   const can = actions(run);
   const ran = runModel(run);
   const working = run.status === "running" && !run.interrupted;
-  const [text, setText] = useState(() => replies.get(String(run.id)) ?? "");
-  const write = (next: string) => {
-    if (next) replies.set(String(run.id), next);
-    else replies.delete(String(run.id));
-    setText(next);
-  };
-  const [mode, setMode] = useState<Mode>(run.mode);
   const latest = useRef<HTMLElement>(null);
   const count = run.exchanges.length;
   const [first] = useState(count);
@@ -45,11 +35,6 @@ export function AnswerPanel({
   }, [count, first]);
 
   const last = run.exchanges.at(-1);
-  const send = () => {
-    if (!text.trim() || act.isPending) return;
-    act.mutate({ reply: text.trim(), mode }, { onSuccess: () => write("") });
-  };
-
   // Nothing starts here: the composer shows the plan of the change first.
   const carryOut = () =>
     onTask(followUp(run.mode), "implement", {
@@ -73,6 +58,7 @@ export function AnswerPanel({
                 <span>Run #{run.id}</span>
               </div>
             )}
+            {i === 0 && <From run={run} onOpen={onStarted} />}
             {i === 0 ? (
               <h1 data-carried className="selectable w-fit text-[15px] leading-relaxed whitespace-pre-wrap text-muted">
                 {x.question}
@@ -139,49 +125,16 @@ export function AnswerPanel({
           </Button>
         </>
       ) : (
-        <>
-          <textarea
-            aria-label="Follow-up"
-            rows={1}
-            value={text}
-            placeholder="Ask a follow-up"
-            onChange={(e) => write(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter" || !e.metaKey) return;
-              e.preventDefault();
-              send();
-            }}
-            className="field field-sizing-content max-h-40 min-h-9 min-w-48 flex-1 resize-none py-2 !text-[13.5px]"
-          />
-          {text.trim() ? (
+        <FollowUp project={project} run={run} act={act} onStarted={onStarted} onTask={onTask}>
+          {last?.answer && (
             <>
-              <select
-                aria-label="Kind of reply"
-                value={mode}
-                onChange={(e) => setMode(e.target.value as Mode)}
-                className="field h-9 !text-[13px]"
-              >
-                {MODES.filter((m) => answers(m.mode)).map((m) => (
-                  <option key={m.mode} value={m.mode}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-              <Button variant="primary" shortcut="⌘↵" disabled={act.isPending} onClick={send} className="!h-9">
-                Send
+              <CopyButton text={last.answer} label="Copy answer" />
+              <Button className="!h-9" onClick={carryOut}>
+                {run.mode === "plan" ? "Carry out this plan" : "Make these changes"}
               </Button>
             </>
-          ) : (
-            last?.answer && (
-              <>
-                <CopyButton text={last.answer} label="Copy answer" />
-                <Button className="!h-9" onClick={carryOut}>
-                  {run.mode === "plan" ? "Carry out this plan" : "Make these changes"}
-                </Button>
-              </>
-            )
           )}
-        </>
+        </FollowUp>
       )}
     </div>
   );

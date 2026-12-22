@@ -19,6 +19,17 @@ export interface Assumption {
   reason: string;
 }
 
+export interface Attachment {
+  /** What `runs.start` and `runs.reply` take in `images` */
+  id: string;
+  bytes: number;
+}
+
+export interface AttachmentParams {
+  /** The picture, as base64 */
+  data: string;
+}
+
 /** What a finding rests on. Only `executed` and `static` can confirm or refute. */
 export type Basis = "executed" | "static" | "observation" | "model";
 
@@ -72,7 +83,7 @@ export interface BudgetParams {
   compile_id?: number | null;
 }
 
-/** The answer a change builds on. */
+/** The earlier run a new one goes on from: an answer, or a change the user took or dropped. */
 export interface BuiltOn {
   run_id: number;
   question: string;
@@ -81,6 +92,8 @@ export interface BuiltOn {
   session: string | null;
   /** Files that are not as they were for that answer */
   changed: string[];
+  /** What became of the earlier run's change; null: it made none */
+  change: Closed | null;
 }
 
 export interface Bundle {
@@ -200,6 +213,8 @@ export interface CompileParams {
   answers?: Record<string, string>;
   /** null: read from the request */
   mode?: Mode | null;
+  /** Only a specification may use a model to compile */
+  help?: Help;
   /** A branch or commit to work from; null: the files as they are, uncommitted work included */
   ref?: string | null;
   /** An answered run this request builds on: it says where to look */
@@ -307,6 +322,14 @@ export interface Exchange {
   answer: string | null;
 }
 
+export interface Extensions {
+  skills: Skill[];
+  /** Files in the project's root */
+  instructions: Record<string, ("claude" | "codex")[]>;
+  /** Codex's own servers, by name; null: Codex could not say */
+  mcp: McpServer[] | null;
+}
+
 /** A claim about the repository with the place it was read from. */
 export interface Fact {
   id: string;
@@ -342,6 +365,13 @@ export interface FileRef {
   path: string;
   why: string;
   outline: string[];
+}
+
+export interface FilesParams {
+  /** A path inside the repository */
+  repo: string;
+  query?: string;
+  limit?: number;
 }
 
 /** A verdict on one acceptance criterion or Definition of Done check, with what it rests on, what it does not show, and what the person can do about it. */
@@ -397,6 +427,9 @@ export interface GitStatus {
   /** Changes discarded in JAMNIK that can be put back, latest first */
   discarded: Discarded[];
 }
+
+/** How much JAMNIK does with a request before and after the agent (ADR 0037). None of the levels calls a model that the user did not choose. */
+export type Help = "direct" | "enhance" | "spec";
 
 export interface Hold {
   limit: "tokens" | "usd" | "context";
@@ -491,6 +524,11 @@ export interface LogParams {
   repo: string;
   limit?: number;
   skip?: number;
+}
+
+export interface McpServer {
+  name: string;
+  enabled: boolean;
 }
 
 export interface Memory {
@@ -707,6 +745,8 @@ export interface Provider {
   missing: string[];
   /** A change can go on from the conversation of an answer */
   can_fork: boolean;
+  /** Pictures can go with a message to it */
+  sees_images: boolean;
   /** What an agent of this provider can read here */
   reach: Reach;
   models: ModelInfo[];
@@ -871,8 +911,10 @@ export interface ReplyParams {
   repo: string;
   run_id: number;
   review?: boolean;
-  /** A follow-up to an answer; null continues what the budget stopped */
+  /** A further message; null continues what the budget stopped, or has the agent fix what the checks refuted */
   text?: string | null;
+  /** Pictures that go with the message, by their `attachments.add` id */
+  images?: string[];
   /** Ask the follow-up in another read-only mode; null: the same */
   mode?: Mode | null;
   /** What this turn may add; null: the run's budget again */
@@ -1042,6 +1084,9 @@ export interface RunView {
   reviewer: Choice | null;
   user_tools: boolean;
   mode: Mode;
+  help: Help;
+  /** Pictures that go with the next message */
+  images: string[];
   /** The code it works on; null: not recorded */
   tree: Tree | null;
   stamps: Record<string, unknown[]>;
@@ -1070,6 +1115,9 @@ export interface RunView {
   review: Review | null;
   feedback: string | null;
   commit: string | null;
+  /** What the finished change touches */
+  files: string[];
+  stood: Status | null;
   message: string | null;
   exchanges: Exchange[];
   reply: string | null;
@@ -1128,6 +1176,15 @@ export interface ShowParams {
   sha: string;
 }
 
+export interface Skill {
+  name: string;
+  description: string;
+  scope: "project" | "user";
+  /** Whose CLI finds it by itself */
+  agents: ("claude" | "codex")[];
+  path: string;
+}
+
 /** Something the agent did, and the size of what it added to its conversation. */
 export interface Source {
   label: string;
@@ -1164,6 +1221,10 @@ export interface StartParams {
   carry?: boolean;
   review?: boolean;
   user_tools?: boolean;
+  /** How much JAMNIK does with the request (ADR 0037) */
+  help?: Help;
+  /** Pictures that go with the message, by their `attachments.add` id */
+  images?: string[];
   /** fast, standard, or deep; default picks by the spec's risk */
   level?: VerifyLevel | null;
 }
@@ -1177,7 +1238,7 @@ export interface Stated {
   quote: string;
 }
 
-export type Status = "running" | "answered" | "no_change" | "verified" | "refuted" | "inconclusive" | "over_budget" | "failed";
+export type Status = "running" | "answered" | "changed" | "no_change" | "verified" | "refuted" | "inconclusive" | "over_budget" | "failed";
 
 /** Limits the user stated on what may change, checked against the diff. Empty `allowed` means any path not otherwise excluded. */
 export interface StayIn {
@@ -1427,6 +1488,7 @@ export interface Methods {
   "runs.cancel": { params: RunParams; result: Ok };
   "runs.resume": { params: ResumeParams; result: RunView };
   "runs.reply": { params: ReplyParams; result: RunView };
+  "runs.check": { params: RunParams; result: RunView };
   "runs.diff": { params: RunParams; result: Diff };
   "runs.take": { params: RunParams; result: TakeResult };
   "runs.drop": { params: RunParams; result: RunView };
@@ -1441,6 +1503,10 @@ export interface Methods {
   "usage.calls": { params: UsageCallsParams; result: ModelCall[] };
   "usage.limits": { params: NoParams; result: ProviderLimits[] };
   "usage.export": { params: UsageExportParams; result: Ok };
+  "attachments.add": { params: AttachmentParams; result: Attachment };
+  "files.search": { params: FilesParams; result: string[] };
+  "skills.list": { params: RepoParams; result: Skill[] };
+  "extensions.list": { params: RepoParams; result: Extensions };
   "editor.list": { params: NoParams; result: Editor[] };
   "editor.open": { params: OpenFileParams; result: Ok };
   "git.status": { params: RepoParams; result: GitStatus };

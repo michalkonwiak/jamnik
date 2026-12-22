@@ -50,6 +50,7 @@ class Provider(Model):
     login_command: str
     missing: list[str] = Field(description="Options JAMNIK passes that this version lacks")
     can_fork: bool = Field(description="A change can go on from the conversation of an answer")
+    sees_images: bool = Field(description="Pictures can go with a message to it")
     reach: guard.Reach = Field(description="What an agent of this provider can read here")
     models: list[ModelInfo]
     efforts: list[Effort] = Field(description="For a model that is not in the list")
@@ -127,6 +128,7 @@ def _describe(name: ProviderName) -> Provider:
     source = "Codex App Server, model/list"
     if name == "claude":
         source = "aliases named in `claude --help`; any full model name also works"
+        notes.append("JAMNIK cannot send pictures to Claude Code yet.")
         notes.append("Which efforts a given model accepts is not listed by the CLI.")
         if cap.installed:
             models, efforts = _claude_models()
@@ -152,6 +154,7 @@ def _describe(name: ProviderName) -> Provider:
         login_command=login_command(name),
         missing=cap.missing,
         can_fork=AGENTS[name].can_fork,
+        sees_images=AGENTS[name].sees_images,
         reach=guard.reach(name),
         models=models,
         efforts=efforts,

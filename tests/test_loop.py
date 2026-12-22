@@ -88,7 +88,7 @@ def test_the_run_stops_refuted_at_the_round_cap(repo: Path, fake: Fake) -> None:
     assert len(fake.calls) == 2
     state = last_run(repo)
     assert state.status is loop.Status.REFUTED
-    assert f"the uncommitted work is in {state.worktree}" in result.output.replace("\n", "")
+    assert f"jamnik runs take {state.id}" in result.output  # with the verdict beside it
 
 
 def test_a_check_that_failed_before_the_run_is_flagged_as_such(repo: Path, fake: Fake) -> None:

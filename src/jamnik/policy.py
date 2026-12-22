@@ -368,6 +368,13 @@ _CONTRACT: dict[Mode, tuple[str, ...]] = {
         "and what goes wrong because of it. Say so when there is nothing important to fix.",
         _READING,
     ),
+    # The brief of a change without a specification (`Help.ENHANCE`).
+    Mode.IMPLEMENT: (
+        "Make the change, and nothing beyond it. Where the request leaves something open, choose "
+        "the reading that changes the least and say so.",
+        "Search before you read, and read only the parts of large files you need.",
+        "End with a few lines on what changed. The project's checks run again after you.",
+    ),
 }
 
 

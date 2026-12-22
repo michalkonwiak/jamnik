@@ -4,6 +4,7 @@ in this file that plays a scripted model on localhost. Skipped where codex is no
 This is what shows that the permission profile holds for the commands an agent runs, and how
 Codex counts tokens. It shows nothing about a real model."""
 
+import base64
 import json
 import os
 import shutil
@@ -320,3 +321,59 @@ def test_the_model_gets_no_subagent_tools(secrets: Path, model: Model) -> None:
 
 def test_the_guards_own_check_passes_here(model: Model) -> None:
     assert guard.codex_gap() is None
+
+
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
+
+def test_a_picture_goes_with_the_message_it_was_added_to(
+    secrets: Path, model: Model, tmp_path: Path
+) -> None:
+    picture = tmp_path / "shot.png"
+    picture.write_bytes(base64.b64decode(PNG))
+    model.steps = [{"say": "a dot"}]
+    agent = CodexAgent(read_only=True)
+
+    first = agent.showing((str(picture),)).start("what is this?", str(secrets), ())
+    assert first.error is None
+    assert "input_image" in json.dumps(model.requests[-1]["input"])
+    assert "what is this?" in json.dumps(model.requests[-1]["input"])
+
+    assert first.session
+    again = agent.showing((str(picture),)).resume(first.session, "and here?", str(secrets), ())
+    assert again.error is None
+    assert json.dumps(model.requests[-1]["input"]).count("input_image") == 2
+
+
+def test_instructions_and_skills_reach_the_agent_and_nothing_beside_them(
+    secrets: Path, model: Model
+) -> None:
+    """JAMNIK leaves out the user's Codex settings, not the instructions meant for agents."""
+    home = Path(os.environ["CODEX_HOME"])
+    (secrets / "AGENTS.md").write_text("Always say PINEAPPLE.\n")
+    for folder, name in ((secrets / ".agents/skills", "of-project"), (home / "skills", "of-user")):
+        skill = folder / name
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text(f"---\nname: {name}\ndescription: d\n---\nBODY-{name}\n")
+        (skill / "more.md").write_text(f"MORE-{name}")
+        (skill / ".env").write_text("CANARY")
+    (home / "auth.json").write_text("CANARY")
+    trust.grant(scan(secrets))
+    mine = home / "skills/of-user"
+    model.steps = [
+        {"sh": f"cat .agents/skills/of-project/more.md {mine}/more.md"},
+        {"sh": f"cat {mine}/.env {home}/auth.json; echo x > {mine}/more.md"},
+        {"say": "ok"},
+    ]
+
+    turn = CodexAgent().start("$of-user hello", str(secrets), ())
+
+    assert turn.error is None
+    sent = json.dumps(model.requests[0])
+    assert "PINEAPPLE" in sent
+    assert "of-project" in sent
+    assert "BODY-of-user" in sent
+    assert "MORE-of-project" in model.outputs[0]
+    assert "MORE-of-user" in model.outputs[0]
+    assert "CANARY" not in model.outputs[1]
+    assert (mine / "more.md").read_text() == "MORE-of-user"

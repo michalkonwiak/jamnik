@@ -38,7 +38,7 @@ from jamnik.backends import Backend, BackendError, make_backend
 from jamnik.behavior import Behavior
 from jamnik.compiler import Compiled, compile_task
 from jamnik.intent import READ_ONLY, route
-from jamnik.ir import Mode, Severity, TaskSpec
+from jamnik.ir import Help, Mode, Severity, TaskSpec
 from jamnik.render import Target, estimate_tokens, render
 from jamnik.repo import Repo, scan
 from jamnik.trace import trace_path
@@ -291,6 +291,14 @@ def run(
             "high-risk tasks, standard otherwise"
         ),
     ] = None,
+    help_as: Annotated[
+        Help,
+        typer.Option(
+            "--as",
+            help="How much JAMNIK adds: direct (your words alone, no checks), enhance (where to "
+            "look, the project's rules, checks afterwards), or spec. The first two run headless",
+        ),
+    ] = Help.SPEC,
     user_tools: Annotated[
         bool,
         typer.Option(
@@ -322,6 +330,8 @@ def run(
         return
     if from_run is not None:
         headless = True
+    if help_as is not Help.SPEC:
+        headless, backend = True, "offline"
     if (at is not None or max_context is not None) and not headless:
         raise typer.BadParameter("--at and --max-context need --headless")
     raw = _read_request([CARRY_OUT] if from_run is not None and not request else request)
@@ -345,7 +355,7 @@ def run(
     except BackendError as e:
         err.print(f"[red]backend failed:[/red] {e}")
         raise typer.Exit(2) from e
-    text = render(compiled.spec, loop.TARGETS[agent])
+    text = render(compiled.spec, loop.TARGETS[agent], help=help_as)
     if compiled.spec.mode is Mode.VERIFY and not headless:  # no agent, so no terminal session
         _require_trust(repo)
         headless = True
@@ -364,7 +374,14 @@ def run(
         if spend.problem:
             raise typer.BadParameter(spend.problem)
         limits = loop.limits_for(
-            chosen, max_rounds, spend.tokens, spend.usd, level, spend.context, spend.basis
+            chosen,
+            max_rounds,
+            spend.tokens,
+            spend.usd,
+            level,
+            spend.context,
+            spend.basis,
+            help_as,
         )
         if chosen is Mode.VERIFY:
             agent, agent_model, effort = "", None, None
@@ -383,6 +400,7 @@ def run(
                 ref=at,
                 basis=basis,
                 carry=carry,
+                help=help_as,
             )
         except (ValueError, subprocess.CalledProcessError) as e:
             err.print(f"[red]cannot start a run:[/red] {e}")
@@ -538,11 +556,16 @@ def _drive(state: loop.RunState, spec: TaskSpec, review: bool) -> None:
         err.print(f"continue with: jamnik run --resume {state.id}")
         raise typer.Exit(130) from None
     _report_run(state)
-    raise typer.Exit(0 if state.status in (loop.Status.VERIFIED, loop.Status.ANSWERED) else 1)
+    raise typer.Exit(
+        0
+        if state.status in (loop.Status.VERIFIED, loop.Status.ANSWERED, loop.Status.CHANGED)
+        else 1
+    )
 
 
 RUN_STYLE = {
     loop.Status.ANSWERED: "green",
+    loop.Status.CHANGED: "yellow",
     loop.Status.NO_CHANGE: "dim",
     loop.Status.VERIFIED: "green",
     loop.Status.REFUTED: "red",

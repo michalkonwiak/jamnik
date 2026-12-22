@@ -1046,3 +1046,31 @@ _TARGETS = {
     "check": {"check", "verify", "ci"},
 }
 _LOCKS = {"pnpm-lock.yaml": "pnpm", "yarn.lock": "yarn", "bun.lockb": "bun", "bun.lock": "bun"}
+
+
+def find_files(files: list[str], query: str, limit: int) -> list[str]:
+    """Files for a name typed in part: every letter of `query` in order, the closest match first."""
+    wanted = query.lower().replace(" ", "")
+    ranked: list[tuple[int, int, str]] = []
+    for path in files:
+        low = path.lower()
+        name = low.rsplit("/", 1)[-1]
+        if name.startswith(wanted):
+            rank = 0
+        elif wanted in name:
+            rank = 1
+        elif wanted in low:
+            rank = 2
+        elif _in_order(wanted, name):
+            rank = 3
+        elif _in_order(wanted, low):
+            rank = 4
+        else:
+            continue
+        ranked.append((rank, len(path), path))
+    return [path for _, _, path in sorted(ranked)[:limit]]
+
+
+def _in_order(wanted: str, text: str) -> bool:
+    rest = iter(text)
+    return all(letter in rest for letter in wanted)

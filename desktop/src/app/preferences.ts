@@ -1,3 +1,4 @@
+import { isLevel, type Level } from "../core/help";
 import { readLocal, saveLocal } from "./storage";
 import { createContext, useContext, useState } from "react";
 import { useReducedMotion } from "motion/react";
@@ -11,6 +12,8 @@ export const defaults = {
   attention: true,
   /** Which editor opens files; null: the first one Core finds. */
   editor: null as string | null,
+  /** How much JAMNIK does with a request; the last choice made in the composer. */
+  level: "enhance" as Level,
 };
 export type Preferences = typeof defaults;
 const key = "jamnik.preferences.v1";
@@ -31,6 +34,7 @@ export function parsePreferences(raw: string | null): Preferences {
       wrap: value.wrap !== false,
       attention: value.attention !== false,
       editor: typeof value.editor === "string" ? value.editor : null,
+      level: isLevel(value.level) ? value.level : defaults.level,
     };
   } catch {
     return defaults;
@@ -38,6 +42,7 @@ export function parsePreferences(raw: string | null): Preferences {
 }
 
 export const PreferencesContext = createContext(defaults);
+export const UpdatePreferences = createContext<(patch: Partial<Preferences>) => void>(() => {});
 export function useMotionPreference() {
   const system = useReducedMotion();
   return useContext(PreferencesContext).reducedMotion || system === true;

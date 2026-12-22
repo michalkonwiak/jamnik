@@ -24,7 +24,7 @@ export const MODES: ModeInfo[] = [
     mode: "implement",
     label: "Implement",
     does: "Changes files in a separate copy, then runs your checks.",
-    start: "Compile",
+    start: "Start",
   },
   { mode: "verify", label: "Verify", does: "Runs your checks on the files as they are. Uses no model.", start: "Run checks" },
   {
@@ -41,7 +41,7 @@ export const modeInfo = (mode: Mode): ModeInfo => MODES.find((m) => m.mode === m
 export const answers = (mode: Mode) =>
   mode === "ask" || mode === "investigate" || mode === "plan" || mode === "review";
 
-/** Has a plan to look over before it starts. */
+/** Changes files, in a copy of its own. */
 export const edits = (mode: Mode) => mode === "implement" || mode === "autopilot";
 
 /** The request that carries an answer over into a change. The answer itself goes along as the run

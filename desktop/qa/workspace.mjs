@@ -6,12 +6,12 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 
-// Three parts that share nothing, each with its own Core and browser: the shell around the work,
-// planning a task, and running one and publishing it. Without an argument all run at once.
+// Four parts that share nothing, each with its own Core and browser: the shell around the work,
+// a conversation, planning a task, and running one and publishing it. Without an argument all run at once.
 const part = process.argv[2];
 if (!part) {
   const codes = await Promise.all(
-    ["shell", "plan", "run"].map(
+    ["shell", "talk", "plan", "run"].map(
       (name) =>
         new Promise((done) => spawn(process.execPath, [import.meta.filename, name], { stdio: "inherit" }).on("exit", done)),
     ),
@@ -80,7 +80,7 @@ const shot = async (name) => {
   }
   console.log(name);
 };
-const core = spawn(resolve("../.venv/bin/python"), ["desktop/qa/workspace.py", home], {
+const core = spawn(resolve("../.venv/bin/python"), ["desktop/qa/workspace.py", home, part], {
   cwd: resolve(".."),
   stdio: ["pipe", "pipe", "inherit"],
   env: {
@@ -117,6 +117,9 @@ try {
         core.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
       }),
   );
+  // The parts about plans start where every change has one.
+  if (part !== "talk" && part !== "shell")
+    await page.addInitScript(() => localStorage.setItem("jamnik.preferences.v1", JSON.stringify({ level: "spec" })));
   await page.addInitScript((root) => {
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
     window.__TAURI_INTERNALS__ = {
@@ -146,7 +149,80 @@ try {
   await button("Open repository").waitFor();
   const settings = page.getByRole("dialog", { name: "Settings" });
   const field = page.getByLabel("Task request");
-  if (part === "shell") {
+  if (part === "talk") {
+    const asked = page.getByLabel("Follow-up");
+    const offer = (name) => page.getByRole("option").filter({ hasText: name });
+    const sent = () =>
+      readFileSync(join(home, "calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    await button("Open repository").click();
+    await button("How much JAMNIK does: Enhance").click();
+    await shot("levels");
+    await page.locator(".popover:popover-open").getByRole("radio", { name: /^Direct/ }).click();
+    await button("How much JAMNIK does: Direct").waitFor();
+    // A file and a skill by a few letters, from the keyboard alone.
+    await field.click();
+    await field.pressSequentially("cap the discount in @cart");
+    await offer("cart.py").first().waitFor();
+    await shot("files");
+    await field.press("Enter");
+    assert.equal(await field.inputValue(), "cap the discount in src/shop/cart.py ");
+    await field.pressSequentially("with $rel");
+    await offer("release-notes").waitFor();
+    await field.press("Tab");
+    assert.match(await field.inputValue(), /with \$release-notes $/);
+    await page.locator("input[type=file]").first().setInputFiles({
+      name: "shot.png",
+      mimeType: "image/png",
+      buffer: readFileSync("src-tauri/icons/32x32.png"),
+    });
+    await page.getByRole("img", { name: "Picture 1" }).waitFor();
+    await shot("message");
+    await field.press("Meta+Enter");
+    // It started without a plan, and says that nothing checked it.
+    await page.getByText("Changed, not checked").first().waitFor();
+    assert.equal(sent()[0].stdin, "cap the discount in src/shop/cart.py with $release-notes");
+    assert.ok(sent()[0].argv.some((a) => a.startsWith("--image=")));
+    await page.getByLabel("Changes to src/shop/cart.py").waitFor();
+    await page.getByRole("button", { name: "Open src/shop/cart.py in your editor" }).waitFor();
+    await shot("direct");
+    await button("Run checks").click();
+    await page.getByText("Inconclusive", { exact: true }).first().waitFor();
+    assert.equal(sent().length, 1, "checks call no model");
+    await shot("direct-refuted");
+    // A question keeps the verdict; a fix gets a new one.
+    await asked.fill("why?");
+    await asked.press("Meta+Enter");
+    await page.getByText("The percent was never checked.").waitFor();
+    await button("Have it fixed").click();
+    await page.getByText("Now the limit holds.").waitFor();
+    await button("Run checks").click();
+    await page.getByText("Verified", { exact: true }).first().waitFor();
+    await page.getByText("Earlier in this conversation").click();
+    await shot("conversation");
+    await button("Take changes").click();
+    await button("Apply to checkout").click();
+    await page.getByText("Applied 1 file").waitFor();
+    // Taken, and the talk goes on: a question first, then another change.
+    await asked.fill("where is it now?");
+    await button("Send").click(); // waits until taking the change is over
+    await page.getByText("It is in").getByRole("button", { name: "src/shop/cart.py" }).waitFor();
+    assert.match(sent().at(-1).stdin, /took your change/);
+    await shot("goes-on");
+    await page.setViewportSize({ width: 540, height: 420 });
+    await shot("goes-on-compact");
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await shot("goes-on-dark");
+    // Discard and put back.
+    await page.keyboard.press("Meta+2");
+    await page.getByRole("button", { name: "src/shop/cart.py", exact: true }).click();
+    await button("Discard…").click();
+    await shot("discard");
+    await page.getByRole("dialog").getByRole("button", { name: "Discard", exact: true }).click();
+    await page.getByText("Discarded, kept").click();
+    await button("Put back").click();
+    await page.getByRole("button", { name: "src/shop/cart.py", exact: true }).waitFor();
+  } else if (part === "shell") {
     await shot("welcome");
     await page.locator(".dog .tail-mid").first().click();
     await page.locator(".dog[data-hop]").waitFor();
@@ -515,7 +591,7 @@ try {
     await button("Make these changes").click();
     await button("Mode: Implement").waitFor();
     assert.match(await field.inputValue(), /Make the changes this answer recommends/);
-    await page.getByText(/^Builds on the answer of run #/).waitFor();
+    await page.getByText(/^Goes on from run #/).waitFor();
     await shot("builds-on");
     // A change that turns out to need none: the reply, and nothing to take.
     await field.fill("Reject a negative percent.");

@@ -188,7 +188,7 @@ What an agent reads goes to the model provider. A question, a review, or a plan 
 | --- | --- | --- |
 | Level shown to the user | Enforced by the operating system, tested before the first session | Rules of the CLI, not verified by JAMNIK |
 | Files named like secrets (`guard.SECRET_FILES`) | Denied to every command and file tool, by copy, hard link, or program too | `Read` deny rules. The CLI applies them to its search tools and to file commands it recognizes in Bash. A program that opens the file itself is not covered |
-| Home directory, other projects, sign-ins, JAMNIK's store | Not readable, except developer tools and package caches | Reading is allowed in the workspace only; credential folders are denied. Same gap |
+| Home directory, other projects, sign-ins, JAMNIK's store | Not readable, except developer tools, package caches, and the user's skill folders (`guard.skill_folders`), without files in them named like secrets | Reading is allowed in the workspace only; credential folders are denied. Same gap |
 | Edits in a read-only run | Denied by the sandbox | No Edit or Write tool, both denied, permission mode `default` |
 | Agent configuration and `.git` in a run that edits | Not writable | Edit deny rules (`agents.PROTECTED_EDITS`) |
 | Network for the agent's commands | Denied by the sandbox | Not limited by JAMNIK |
@@ -196,6 +196,10 @@ What an agent reads goes to the model provider. A question, a review, or a plan 
 | Project's agent configuration | Needs trust, as in every run | Same |
 
 When Codex's test fails, no session starts. `JAMNIK_AGENT_GUARD=off` switches the guard off, and `--user-tools` removes the promise: the user's MCP servers run outside any sandbox. In both cases JAMNIK says the agent is not protected.
+
+A picture the user attaches is copied to `attachments/` in JAMNIK's store, under a name made from its content. Its type is read from its first bytes. A message refers to it by that id, and Core refuses an id that is not of that form, so a client cannot name another file (`tests/test_help.py`). The CLI itself reads the copy; the agent's commands cannot.
+
+The app opens files in an editor only inside the repository or a run's copy of it, by path, without a shell (`editor.py`). Dropped files reach the page as content: Tauri's own drop handler, which hands over paths, is off.
 
 What remains readable at every level:
 

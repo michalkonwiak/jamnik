@@ -1,7 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { PreferencesContext } from "./preferences";
+import { PreferencesContext, UpdatePreferences } from "./preferences";
 import { useContext, useDeferredValue, useEffect, useRef, useState } from "react";
 import { call } from "../core/client";
+import { asked, gated, type Level } from "../core/help";
 import { edits, modeInfo } from "../core/modes";
 import { blocked, choiceLabel } from "../core/models";
 import { codeText, named } from "../core/limits";
@@ -11,6 +12,8 @@ import { useIdle, useWidth } from "../ui/Dog";
 import { keys, useDoctor, useModelSettings, useProviders } from "./core";
 import { CodeMenu } from "./CodeMenu";
 import { RunLimits } from "./Limits";
+import { HelpMenu } from "./HelpMenu";
+import { ImageButton, Images, MessageField, useImages } from "./Message";
 import { ModeMenu } from "./ModeMenu";
 import { ModelPicker } from "./ModelPicker";
 import { useSaveChoice } from "./ModelSettings";
@@ -26,9 +29,11 @@ export interface Draft {
   /** A branch or commit to work from; unset: the files as they are. */
   code?: string | null;
   basis?: Basis;
+  /** Pictures that go with it, by id. */
+  images?: string[];
 }
 
-/** The answered run a change builds on. */
+/** The run this one goes on from. */
 export interface Basis {
   run: number;
   agent: Choice;
@@ -65,12 +70,14 @@ export function Composer({
   const trusted = trust.data?.level === "trusted";
 
   const prefs = useContext(PreferencesContext);
+  const updatePrefs = useContext(UpdatePreferences);
+  const level = prefs.level;
   const [draft, setDraft] = useState<Draft>(() => drafts.get(project.root) ?? { text: "", mode: null });
-  const { text: request, mode: pickedMode, code = null, basis } = draft;
+  const { text: request, mode: pickedMode, code = null, basis, images = [] } = draft;
   function keep(change: Partial<Draft>) {
     const next = { ...draft, ...change };
     setDraft(next);
-    if (next.text || next.mode || next.code || next.basis) drafts.set(project.root, next);
+    if (next.text || next.mode || next.code || next.basis || next.images?.length) drafts.set(project.root, next);
     else drafts.delete(project.root);
   }
   const setRequest = (text: string) => keep({ text });
@@ -101,10 +108,10 @@ export function Composer({
 
   const compile = useMutation({
     mutationFn: (withAnswers: Record<string, string>) =>
-      call("compile", { repo: project.root, request: request.trim(), answers: withAnswers, mode: pickedMode, ref: code, basis_run: basis?.run }),
+      call("compile", { repo: project.root, request: request.trim(), answers: withAnswers, ...asked(level, pickedMode, read?.mode ?? null), ref: code, basis_run: basis?.run }),
     onSuccess: (result) => {
       // A change has a plan to look over. Anything else has nothing to approve, so it starts.
-      if (edits(result.spec.mode)) setCompiled(result);
+      if (gated(level, result.spec.mode)) setCompiled(result);
       else start.mutate(result);
     },
   });
@@ -118,6 +125,8 @@ export function Composer({
         effort: chosen?.effort,
         reviewer: picked.review ?? null,
         review,
+        help: asked(level, null, null).help,
+        images,
         max_rounds: spec.mode === "autopilot" ? null : prefs.rounds,
         max_tokens: limits.max_tokens,
         max_context: limits.max_context,
@@ -138,10 +147,13 @@ export function Composer({
   const stale =
     compiled !== null &&
     (compiled.spec.raw !== request.trim() ||
-      compiled.tree.ref !== code || (pickedMode !== null && pickedMode !== compiled.spec.mode));
-  const mode = pickedMode ?? read?.mode ?? null;
+      compiled.tree.ref !== code ||
+      (compiled.spec.mode === "autopilot") !== (level === "autopilot") ||
+      !gated(level, pickedMode ?? compiled.spec.mode));
+  const readMode = pickedMode ?? read?.mode ?? null;
+  const mode = asked(level, pickedMode, readMode).mode ?? readMode;
   /** Starts from here, without a plan to look over. */
-  const direct = mode !== null && !edits(mode);
+  const direct = !gated(level, mode ?? "implement");
   const busy = compile.isPending || start.isPending;
   // Read again while it is on screen: the user keeps working on the files.
   const tree = useQuery({
@@ -153,6 +165,8 @@ export function Composer({
     retry: false,
   });
   const maker = agent && mode !== "verify" ? providers.data?.find((p) => p.name === agent.provider) : undefined;
+  const noPictures = agent && maker && !maker.sees_images ? `JAMNIK cannot send pictures to ${maker.label} yet` : null;
+  const pictures = useImages(images, (next) => keep({ images: next }), noPictures);
   const proposed = useQuery({
     queryKey: [...keys.usage, "budget", project.root, mode, agent?.provider, agent?.effort, stale ? null : compiled?.compile_id],
     queryFn: () =>
@@ -213,23 +227,26 @@ export function Composer({
           onChange={(next) => keep({ basis: next })}
         />
       )}
-      <textarea
-        ref={editor}
+      <MessageField
+        field={editor}
+        project={project}
+        provider={agent?.provider ?? null}
         readOnly={start.isPending}
-        aria-label="Task request"
+        label="Task request"
         value={request}
         data-length={length}
-        onChange={(e) => setRequest(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key !== "Enter" || !e.metaKey) return;
-          e.preventDefault();
-          if (e.shiftKey) runStart();
+        onChange={setRequest}
+        onPictures={pictures.take}
+        onSend={(shift) => {
+          if (shift) runStart();
           else if (canCompile) runCompile();
         }}
         placeholder="Ask about this project, or say what to change"
-        rows={1}
         className={`ask field-sizing-content w-full resize-none overflow-y-auto bg-transparent !outline-none ${compiled ? "max-h-[32vh]" : "max-h-[52vh]"}`}
       />
+      <div className="mt-3 empty:hidden">
+        <Images images={images} onImages={(next) => keep({ images: next })} error={pictures.error} />
+      </div>
       <div ref={track} className="mt-5 border-b border-line-strong">
         <Dog
           height={compiled ? 32 : 44}
@@ -248,6 +265,9 @@ export function Composer({
             editor.current?.focus();
           }}
         />
+        {mode !== "verify" && (
+          <HelpMenu level={level} disabled={busy} onPick={(next: Level) => updatePrefs({ level: next })} />
+        )}
         {agent && mode !== "verify" && (
           <ModelPicker
             look="quiet"
@@ -274,6 +294,7 @@ export function Composer({
           />
         )}
         <CodeMenu project={project} picked={code} disabled={busy} onPick={(ref) => keep({ code: ref })} />
+        {mode !== "verify" && <ImageButton take={pictures.take} />}
         <div className="ml-auto flex items-center gap-2">
           <Button
             variant={ready ? "secondary" : "primary"}
@@ -287,7 +308,7 @@ export function Composer({
                 ? "Starting…"
                 : "Compiling…"
               : direct
-                ? modeInfo(mode).start
+                ? mode ? modeInfo(mode).start : "Start"
                 : compiled
                   ? "Recompile"
                   : "Compile"}
@@ -334,9 +355,9 @@ export function Composer({
         <div className="mt-auto flex flex-wrap items-end justify-between gap-x-10 gap-y-4 pt-10 text-[13px] leading-relaxed text-muted">
           <p className="max-w-[56ch]" role="status">
             {mode === null
-              ? "A question gets an answer. A change gets a plan first, then a separate copy of the code and your checks."
+              ? "Type @ for a file and $ for a skill. Paste a picture to send it along."
               : direct
-                ? DIRECT[mode === "verify" ? "verify" : "answer"]
+                ? DIRECT[mode === "verify" ? "verify" : edits(mode) ? (level === "direct" ? "change" : "checked") : "answer"]
                 : `Compile makes a plan you can review; nothing is edited and no agent starts.${
                     !planner || planner.provider === "offline"
                       ? " Planning runs on this Mac and uses no tokens."
@@ -396,7 +417,7 @@ export function Composer({
             <p className="selectable text-[12.5px] leading-relaxed text-muted">{maker.reach.says}</p>
           </section>
         )}
-        {!direct && (
+        {mode !== null && !direct && (
           <>
         <div className="flex flex-col gap-3">
           <Switch checked={review} onChange={setReview} label="Review risky changes" />
@@ -453,6 +474,8 @@ export function Composer({
 }
 
 const DIRECT = {
+  change: "One agent turn, in a separate copy of the code. Nothing checks the result until you ask for it.",
+  checked: "One agent turn, in a separate copy of the code. Then your project's checks run, which use no model.",
   answer:
     "One agent turn. It can read but not edit: no branch, no checks, nothing to take. What it may read and spend is in the run settings.",
   verify: "Runs your project's own test, lint, and type checks on the files as they are. No model, no tokens.",
@@ -485,10 +508,10 @@ function BuildsOn({
 }) {
   return (
     <div className="rise mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">
-      <span className="font-medium">Builds on the answer of run #{basis.run}</span>
+      <span className="font-medium">Goes on from run #{basis.run}</span>
       {forks ? (
         <Segmented
-          label="What the change starts with"
+          label="What it starts with"
           value={basis.carry ? "carry" : "text"}
           options={[
             { value: "carry", label: "Its conversation", title: "The agent keeps what it read, unless that is very long" },

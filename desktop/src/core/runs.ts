@@ -48,6 +48,7 @@ export function statusTone(run: Standing): Tone {
   const tones: Record<Status, Tone> = {
     running: "running",
     answered: "neutral",
+    changed: "neutral",
     no_change: "neutral",
     verified: "confirmed",
     refuted: "refuted",
@@ -65,6 +66,7 @@ export function statusLabel(run: Standing): string {
   const labels: Record<Status, string> = {
     running: "Running",
     answered: "Answered",
+    changed: "Changed, not checked",
     no_change: "No changes",
     verified: checks ? "Checks pass" : "Verified",
     refuted: checks ? "Checks fail" : "Refuted",
@@ -80,16 +82,23 @@ export function actions(run: RunView) {
   const open = run.closed === null;
   const ended = run.status !== "running";
   const isolated = edits(run.mode);
+  const settled = open && ended && run.phase === "done";
   return {
     cancel: open && run.status === "running" && !run.interrupted,
     resume: open && run.interrupted,
     // Only a change can be taken, so a run without one never offers it.
-    take: open && isolated && run.phase === "done" && !!run.bundle?.changed_files.length,
+    take: settled && isolated && !!(run.files.length || run.bundle?.changed_files.length),
     drop: open && isolated && (ended || run.interrupted),
     /** The copy an answer was read from, when it was not about the user's own files. */
     tidy: open && !isolated && ended && run.worktree !== run.repo,
     /** Another message to the same session. */
-    reply: open && ended && !!run.session && answers(run.mode),
+    reply: ended && open && !!run.session && (answers(run.mode) || (isolated && run.phase === "done")),
+    /** A new run that goes on from this conversation: its own copy is gone. */
+    goOn: !open && ended && isolated && !!run.session,
+    /** The checks, on a change that nothing checked. */
+    check: settled && isolated && !run.bundle && run.files.length > 0,
+    /** Another agent turn, with what the checks refuted. */
+    fix: settled && isolated && !!run.session && !!run.bundle?.checks.some((c) => c.verdict === "refuted"),
     /** More room for a run its own budget stopped. */
     extend: open && !!run.session && run.status === "over_budget",
   };

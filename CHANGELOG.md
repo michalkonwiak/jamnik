@@ -6,6 +6,9 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 ### Added
 
+- Choose how much JAMNIK does: Direct sends your words and stops, Enhance adds where to look and runs the checks, Spec writes a specification first, Autopilot also fixes and reviews. The app starts at Enhance; `jamnik run --as` in the CLI (ADR 0037).
+- A change is a conversation: say what to do next under it, before or after taking it. Run the checks when you want them, and have what they found fixed with one more turn.
+- Type `@` for a file and `$` for a skill, your own Codex skills included. Paste, drop, or pick pictures to send them to Codex.
 - Open a file in your editor from a diff, from Changes, and from the files an answer names, at the right line. JAMNIK finds the editors that are installed; Settings, Appearance picks one (`editor.*`, protocol 2.2).
 - Discard a file's unstaged changes in Changes. JAMNIK keeps what it took away in `refs/jamnik/discarded` and puts it back on request, unless the file has newer work.
 - A running task shows how long it has been working. The window opens where and as large as it was.
@@ -66,6 +69,8 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
+- A change that the checks refuted can be taken after a warning.
+- Codex may read your skill folders (`~/.codex/skills`, `~/.agents/skills`), except files named like secrets (ADR 0037).
 - Core protocol 2.0: `tree.preview` and `budget.propose` replace `uncommitted` in `compile` and `budgets` in `initialize`. An app and a Core from different sides of this change say so instead of working together.
 - Remembered facts belong to a repository and are shared by its worktrees.
 - Prompts point at the functions that match a request, with line ranges, instead of the first symbols of each file (ADR 0033). On 20 real pull requests the list names 81% of the files the fix changed, up from 48%, in about half the tokens. Measured without a model.

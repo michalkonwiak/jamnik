@@ -13,7 +13,17 @@ from enum import StrEnum
 
 from jamnik import policy
 from jamnik.intent import READ_ONLY
-from jamnik.ir import AddTest, Answered, FromRepo, Observe, RunCommand, Stated, StayIn, TaskSpec
+from jamnik.ir import (
+    AddTest,
+    Answered,
+    FromRepo,
+    Help,
+    Observe,
+    RunCommand,
+    Stated,
+    StayIn,
+    TaskSpec,
+)
 
 
 class Target(StrEnum):
@@ -102,7 +112,7 @@ def _facts(spec: TaskSpec) -> list[str]:
 
 
 def _question(spec: TaskSpec, max_files: int) -> list[Section]:
-    """A read-only request: what was asked, what the reply owes, and where to start."""
+    """The request in the user's words, what the reply owes, and where to start."""
     out = [
         Section("request", "Request", [spec.raw]),
         Section("task", "Task", [f"- {line}" for line in policy.contract(spec.mode)]),
@@ -124,8 +134,10 @@ def _question(spec: TaskSpec, max_files: int) -> list[Section]:
     return out
 
 
-def sections(spec: TaskSpec, outline_lines: int, max_files: int) -> list[Section]:
-    if spec.mode in READ_ONLY:
+def sections(
+    spec: TaskSpec, outline_lines: int, max_files: int, help: Help = Help.SPEC
+) -> list[Section]:
+    if spec.mode in READ_ONLY or help is Help.ENHANCE:
         return _question(spec, max_files)
     out = [Section("request", "Request", [spec.raw])]
     if spec.intent != spec.raw:
@@ -199,13 +211,20 @@ def sections(spec: TaskSpec, outline_lines: int, max_files: int) -> list[Section
     return out
 
 
-def render(spec: TaskSpec, target: Target = Target.MARKDOWN, budget: int | None = None) -> str:
+def render(
+    spec: TaskSpec,
+    target: Target = Target.MARKDOWN,
+    budget: int | None = None,
+    help: Help = Help.SPEC,
+) -> str:
+    if help is Help.DIRECT:
+        return spec.raw
     profile = PROFILES[target]
     limit = budget or profile.budget_tokens
     attempts = [(12, 10), (6, 8), (3, 6), (0, 6), (0, 3), (0, 0)]
     text = ""
     for outline_lines, max_files in attempts:
-        text = "\n\n".join(profile.wrap(s) for s in sections(spec, outline_lines, max_files))
+        text = "\n\n".join(profile.wrap(s) for s in sections(spec, outline_lines, max_files, help))
         if estimate_tokens(text) <= limit:
             break
     return text

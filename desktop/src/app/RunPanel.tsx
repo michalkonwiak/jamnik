@@ -14,9 +14,10 @@ import { AnswerPanel } from "./AnswerPanel";
 import type { Basis } from "./Composer";
 import { keys, useRuns } from "./core";
 import { DiffView } from "./DiffView";
+import { FollowUp } from "./FollowUp";
 import { Said, useOpenFile } from "./OpenFile";
 import { ReportView } from "./ReportView";
-import { Activity, AT_WORK, Busy, FailureNote, OverBudget, RunDetails, SoFar, useRunActions, Working } from "./run-parts";
+import { Activity, AT_WORK, Busy, FailureNote, From, OverBudget, RunDetails, SoFar, useRunActions, Working } from "./run-parts";
 import { Workspace } from "./layout";
 import { Ledger, Line } from "./SpecView";
 import { TrustReview } from "./TrustPanel";
@@ -58,8 +59,11 @@ export function RunPanel(props: RunProps) {
 type Tab = "evidence" | "changes";
 
 /** A change, or a run of the checks: what came of it, then the diff and the evidence. */
-function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, onChanges }: RunProps & { run: RunView }) {
-  const [selectedTab, setTab] = useState<Tab>("evidence");
+function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, onChanges, onTask }: RunProps & { run: RunView }) {
+  // With nothing checked there is no evidence, and the change itself comes first.
+  const bare = run.help === "direct" && !run.bundle;
+  const [pickedTab, setTab] = useState<Tab | null>(null);
+  const selectedTab = pickedTab ?? (bare ? "changes" : "evidence");
   const checksOnly = run.mode === "verify";
   const tab = selectedTab === "changes" && (run.closed || checksOnly) ? "evidence" : selectedTab;
   const { act, taken } = useRunActions(project, run, onStarted);
@@ -78,7 +82,9 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, o
 
   const bundle = run.bundle;
   const findings = bundle ? [...bundle.criteria, ...bundle.checks] : [];
-  const changed = bundle?.changed_files.length;
+  const changed = bundle?.changed_files.length ?? (run.files.length || undefined);
+  const earlier = run.exchanges.slice(0, -1);
+  const latest = run.exchanges.at(-1);
 
   const main = (
     <div className="sheet flex flex-col gap-9">
@@ -93,13 +99,29 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, o
           )}
           <span>Run #{run.id}</span>
         </div>
+        <From run={run} onOpen={onStarted} />
         <h1 data-carried className="display selectable line-clamp-3 w-fit text-[clamp(20px,3cqw,27px)]">
           {run.intent ?? `Run ${run.id}`}
         </h1>
       </header>
-      {checksOnly
+      {earlier.length > 0 && (
+        <Fold title="Earlier in this conversation" count={earlier.length}>
+          <div className="flex flex-col gap-6">
+            {earlier.map((x, i) => (
+              <article key={i} className="flex flex-col gap-3">
+                {i > 0 && <h2 className="selectable border-t border-line pt-5 whitespace-pre-wrap text-muted">{x.question}</h2>}
+                {x.answer && <Said project={project} run={run} text={x.answer} />}
+              </article>
+            ))}
+          </div>
+        </Fold>
+      )}
+      {earlier.length > 0 && latest && (
+        <h2 className="selectable text-[15px] leading-relaxed whitespace-pre-wrap text-muted">{latest.question}</h2>
+      )}
+      {checksOnly || (bare && run.phase === "execute")
         ? working && <Busy run={run} />
-        : run.status !== "no_change" && <Trace run={run} />}
+        : run.status !== "no_change" && !(bare && !working) && <Trace run={run} />}
       {working && <SoFar run={run} />}
 
       <div className="flex flex-col gap-3 empty:hidden">
@@ -202,7 +224,9 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, o
                   ? checksOnly
                     ? "The checks are running."
                     : "Checks run as soon as the agent finishes its turn."
-                  : "This run stopped before verification."}
+                  : can.check
+                    ? "Nothing checked this change. Run checks shows what your tests, linter, and type checker say."
+                    : "This run stopped before verification."}
               </Empty>
             ))}
 
@@ -232,6 +256,12 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, o
         >
           <div className="flex flex-col gap-3 overflow-auto px-6 pb-6">
             <p className="leading-relaxed text-muted">
+              {confirm === "take" && run.status === "refuted" && (
+                <strong className="mb-2 block font-semibold text-refuted">Some of your checks fail with this change.</strong>
+              )}
+              {confirm === "take" && run.status === "changed" && (
+                <strong className="mb-2 block font-semibold text-ink">No check ran on this change.</strong>
+              )}
               {confirm === "drop"
                 ? "This permanently removes the run’s worktree and branch. Unapplied changes will be lost."
                 : "Apply this run’s changes to your checkout. They will remain uncommitted."}
@@ -261,14 +291,24 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, o
   );
 
   // The one decision this run waits for stays in reach wherever the evidence is scrolled to.
-  const footer = (can.cancel || can.resume || can.take || can.drop) && (
+  const talks = !working && (can.reply || can.goOn);
+  const footer = (can.cancel || can.resume || can.take || can.drop || talks) && (
     <div role="group" aria-label="Decision" className="rise flex shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-t border-line bg-surface px-[clamp(18px,3vw,40px)] py-3">
+      {talks && (
+        <div className="flex w-full flex-wrap items-end gap-x-3 gap-y-2">
+          <FollowUp project={project} run={run} act={act} onStarted={onStarted} onTask={onTask} />
+        </div>
+      )}
+      {(can.cancel || can.resume || can.take || can.drop) && (
+      <>
       <p className="min-w-40 flex-1 text-[13px] leading-snug text-muted" role={act.isPending ? "status" : undefined}>
         {act.isPending
           ? "Updating run…"
           : can.take
             ? (run.report?.summary ??
-              (run.status === "verified"
+              (run.status === "changed"
+                ? "Nothing checked this change yet."
+                : run.status === "verified"
                 ? "Checks passed. Review the changes before applying them to your checkout."
                 : "Verification is incomplete or some checks failed. Review the evidence before applying the changes."))
             : can.cancel
@@ -287,6 +327,16 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, o
             Drop run
           </Button>
         )}
+        {can.check && (
+          <Button onClick={() => act.mutate("check")} disabled={act.isPending}>
+            Run checks
+          </Button>
+        )}
+        {can.fix && (
+          <Button onClick={() => act.mutate({ reply: null })} disabled={act.isPending} title="One more agent turn, with what the checks found">
+            Have it fixed
+          </Button>
+        )}
         {can.cancel && (
           <Button variant="danger" onClick={() => act.mutate("cancel")} disabled={act.isPending}>
             Cancel run
@@ -303,6 +353,8 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted, o
           </Button>
         )}
       </div>
+      </>
+      )}
     </div>
   );
 

@@ -12,7 +12,7 @@ import shlex
 import subprocess
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Protocol
 
@@ -89,6 +89,10 @@ class Agent(Protocol):
     @property
     def effort(self) -> str | None: ...
 
+    def showing(self, images: tuple[str, ...]) -> Agent:
+        """The same agent, with these pictures beside the next message."""
+        ...
+
     def start(
         self, prompt: str, cwd: str, allowed: tuple[str, ...], limit: Limit = NO_LIMIT
     ) -> Turn: ...
@@ -144,6 +148,11 @@ class CodexAgent:
     read_only: bool = False
     name: str = "codex"
     can_fork: bool = True
+    sees_images: bool = True
+    images: tuple[str, ...] = ()
+
+    def showing(self, images: tuple[str, ...]) -> CodexAgent:
+        return replace(self, images=images)
 
     def _confined(self, cwd: str, resumed: bool = False) -> list[str]:
         return guard.codex_confined(Path(cwd), not self.read_only, resumed)
@@ -155,6 +164,8 @@ class CodexAgent:
             flags.append("--skip-git-repo-check")
         if self.effort:
             flags += ["-c", f"model_reasoning_effort={json.dumps(self.effort)}"]
+        # With `=`, or the option would take the arguments after it for pictures too.
+        flags += [f"--image={path}" for path in self.images]
         return flags + (["--model", self.model] if self.model else [])
 
     def _exec(self, cwd: str) -> list[str]:
@@ -236,6 +247,11 @@ class ClaudeAgent:
     name: str = "claude"
     # `--fork-session` exists, but whether it finds a session from another directory is not known.
     can_fork: bool = False
+    # Its headless mode takes pictures only as structured input, which JAMNIK does not use yet.
+    sees_images: bool = False
+
+    def showing(self, images: tuple[str, ...]) -> ClaudeAgent:
+        raise NotImplementedError("pictures are not checked with Claude Code yet")
 
     def _open(self) -> tuple[str, ...]:
         """What needs no permission. Glob and Grep follow the Read rules, Write the Edit rules."""

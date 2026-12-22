@@ -28,12 +28,14 @@ from typing import Any, Literal, TextIO, cast
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from jamnik import (
+    attachments,
     budget,
     catalog,
     config,
     core_version,
     doctor,
     editor,
+    extensions,
     forge,
     guard,
     insights,
@@ -47,13 +49,14 @@ from jamnik import (
     usage,
     vcs,
 )
+from jamnik.agents import AGENTS
 from jamnik.backends import BackendError, make_backend
 from jamnik.compiler import EDITING, compile_task
 from jamnik.config import Choice
 from jamnik.failures import Failure, classify
-from jamnik.ir import Mode, Model, TaskSpec
+from jamnik.ir import Help, Mode, Model, TaskSpec
 from jamnik.render import Target, estimate_tokens, render
-from jamnik.repo import Repo, scan
+from jamnik.repo import Repo, find_files, scan
 from jamnik.report import Report
 from jamnik.tree import Tree
 from jamnik.trust import TrustLevel
@@ -101,10 +104,17 @@ class CompileParams(RepoParams):
         default_factory=dict[str, str], description="Question text to the user's answer"
     )
     mode: Mode | None = Field(default=None, description="null: read from the request")
+    help: Help = Field(
+        default=Help.SPEC, description="Only a specification may use a model to compile"
+    )
     ref: str | None = Field(default=None, max_length=200, description=REF)
     basis_run: int | None = Field(
         default=None, description="An answered run this request builds on: it says where to look"
     )
+
+
+HELP = "How much JAMNIK does with the request (ADR 0037)"
+IMAGES = "Pictures that go with the message, by their `attachments.add` id"
 
 
 class RouteParams(Model):
@@ -134,6 +144,8 @@ class StartParams(RepoParams):
     )
     review: bool = True
     user_tools: bool = False
+    help: Help = Field(default=Help.SPEC, description=HELP)
+    images: list[str] = Field(default_factory=list[str], description=IMAGES)
     level: VerifyLevel | None = Field(
         default=None, description="fast, standard, or deep; default picks by the spec's risk"
     )
@@ -152,8 +164,10 @@ class ReplyParams(ResumeParams):
         default=None,
         min_length=1,
         max_length=20_000,
-        description="A follow-up to an answer; null continues what the budget stopped",
+        description="A further message; null continues what the budget stopped, or has the agent "
+        "fix what the checks refuted",
     )
+    images: list[str] = Field(default_factory=list[str], description=IMAGES)
     mode: Mode | None = Field(
         default=None, description="Ask the follow-up in another read-only mode; null: the same"
     )
@@ -162,6 +176,15 @@ class ReplyParams(ResumeParams):
     )
     max_usd: float | None = Field(default=None, gt=0)
     max_context: int | None = Field(default=None, ge=20_000)
+
+
+class AttachmentParams(Model):
+    data: str = Field(max_length=14_000_000, description="The picture, as base64")
+
+
+class FilesParams(RepoParams):
+    query: str = Field(default="", max_length=200)
+    limit: int = Field(default=12, ge=1, le=50)
 
 
 class TreeParams(RepoParams):
@@ -424,6 +447,7 @@ METHODS: dict[str, tuple[type[BaseModel], Any]] = {
     "runs.cancel": (RunParams, Ok),
     "runs.resume": (ResumeParams, RunView),
     "runs.reply": (ReplyParams, RunView),
+    "runs.check": (RunParams, RunView),
     "runs.diff": (RunParams, Diff),
     "runs.take": (RunParams, TakeResult),
     "runs.drop": (RunParams, RunView),
@@ -438,6 +462,10 @@ METHODS: dict[str, tuple[type[BaseModel], Any]] = {
     "usage.calls": (UsageCallsParams, list[usage.ModelCall]),
     "usage.limits": (NoParams, list[catalog.ProviderLimits]),
     "usage.export": (UsageExportParams, Ok),
+    "attachments.add": (AttachmentParams, attachments.Attachment),
+    "files.search": (FilesParams, list[str]),
+    "skills.list": (RepoParams, list[extensions.Skill]),
+    "extensions.list": (RepoParams, extensions.Extensions),
     "editor.list": (NoParams, list[editor.Editor]),
     "editor.open": (OpenFileParams, Ok),
     "git.status": (RepoParams, vcs.GitStatus),
@@ -484,6 +512,10 @@ SLOW = frozenset(
         "providers.list",
         "usage.limits",
         "editor.open",
+        "attachments.add",
+        "files.search",
+        "skills.list",
+        "extensions.list",
         *(m for m in METHODS if m.startswith(("git.", "pulls."))),
     }
 )
@@ -778,7 +810,9 @@ class Server:
     def compile(self, p: CompileParams) -> CompileResult:
         repo = _repo(p)
         choice = (
-            _choice(p.backend, p.model, p.effort)
+            _choice("offline", None, None)
+            if p.help is not Help.SPEC
+            else _choice(p.backend, p.model, p.effort)
             if p.backend
             else config.resolve("compile", repo.root).choice
         )
@@ -802,11 +836,11 @@ class Server:
             compiled.usage,
             used.reasoning_effort if used else None,
         )
-        prompt = render(compiled.spec, Target.MARKDOWN)
+        prompt = render(compiled.spec, Target.MARKDOWN, help=p.help)
         return CompileResult(
             compile_id=compile_id,
             spec=compiled.spec,
-            ready=compiled.spec.ready,
+            ready=compiled.spec.ready or p.help is not Help.SPEC,
             prompt=prompt,
             tokens=estimate_tokens(prompt),
             tree=works_on,
@@ -816,7 +850,8 @@ class Server:
         if run_id is None:
             return ""
         state = self._load(RunParams(repo=p.repo, run_id=run_id))
-        return next((x.answer for x in reversed(state.exchanges) if x.answer), "")
+        said = next((x.answer for x in reversed(state.exchanges) if x.answer), "")
+        return said if not state.isolated else ""  # what a change said is not where to look next
 
     def tree_preview(self, p: TreeParams) -> Tree:
         repo = _repo(p)
@@ -836,7 +871,7 @@ class Server:
         entry = store.entry(repo.root, p.compile_id)
         if entry is None:
             raise RpcError(REFUSED, f"no compile #{p.compile_id} for this repository")
-        if not entry.spec.ready:
+        if not entry.spec.ready and p.help is Help.SPEC:
             raise RpcError(REFUSED, "the spec has open questions or errors; answer them first")
         self._refuse_if_busy()
         mode = entry.spec.mode
@@ -854,11 +889,19 @@ class Server:
         if spend.problem:
             raise RpcError(REFUSED, f"{spend.problem} Remove it to start.")
         limits = loop.limits_for(
-            mode, p.max_rounds, spend.tokens, spend.usd, p.level, spend.context, spend.basis
+            mode,
+            p.max_rounds,
+            spend.tokens,
+            spend.usd,
+            p.level,
+            spend.context,
+            spend.basis,
+            p.help,
         )
         basis = None
         if p.basis_run is not None:
             basis = self._load(RunParams(repo=p.repo, run_id=p.basis_run))
+        images = self._pictures(agent.provider, p.images)
         try:
             state = loop.start(
                 entry.spec,
@@ -873,13 +916,23 @@ class Server:
                 ref=p.ref,
                 basis=basis,
                 carry=p.carry,
+                help=p.help,
+                images=images,
             )
         except trust.Untrusted as e:
             raise RpcError(REFUSED, str(e)) from e
         except (ValueError, subprocess.CalledProcessError) as e:
             raise RpcError(REFUSED, f"cannot start a run: {e}") from e
-        self._spawn(state, p.review)
+        self._spawn(state, p.review and p.help is Help.SPEC)
         return Started(run_id=state.id)
+
+    def _pictures(self, agent: str, images: list[str]) -> list[str]:
+        if images and not AGENTS[agent].sees_images:
+            raise RpcError(REFUSED, f"JAMNIK cannot send pictures to {agent.capitalize()} yet")
+        try:
+            return attachments.paths(images)
+        except attachments.AttachmentRefused as e:
+            raise RpcError(REFUSED, str(e)) from e
 
     def _refuse_if_busy(self) -> None:
         """One agent run at a time. Provider plans assume ordinary, individual use, and the
@@ -976,10 +1029,21 @@ class Server:
             if asked:
                 basis = {"basis": ["Chosen when the run went on"]} if p.max_tokens else {}
                 limits = state.limits.model_copy(update=asked | basis)
-            state = loop.reply(state, p.text, p.mode, limits)
+            images = self._pictures(state.agent, p.images)
+            state = loop.reply(state, p.text, p.mode, limits, images)
         except (trust.Untrusted, loop.ReplyRefused) as e:
             raise RpcError(REFUSED, str(e)) from e
-        self._spawn(state, p.review)
+        self._spawn(state, p.review and state.help is Help.SPEC)
+        return self._view(state)
+
+    def runs_check(self, p: RunParams) -> RunView:
+        """The repository's checks on a finished change. No model is called."""
+        self._refuse_if_busy()
+        try:
+            state = loop.recheck(self._load(p))
+        except loop.ReplyRefused as e:
+            raise RpcError(REFUSED, str(e)) from e
+        self._spawn(state, review=False)
         return self._view(state)
 
     def runs_diff(self, p: RunParams) -> Diff:
@@ -1040,6 +1104,21 @@ class Server:
         except OSError as e:
             raise RpcError(REFUSED, f"cannot write {path}: {e.strerror}") from e
         return Ok()
+
+    def attachments_add(self, p: AttachmentParams) -> attachments.Attachment:
+        try:
+            return attachments.keep(p.data)
+        except attachments.AttachmentRefused as e:
+            raise RpcError(REFUSED, str(e)) from e
+
+    def files_search(self, p: FilesParams) -> list[str]:
+        return find_files(_repo(p).files, p.query, p.limit)
+
+    def skills_list(self, p: RepoParams) -> list[extensions.Skill]:
+        return extensions.skills(_repo(p).root)
+
+    def extensions_list(self, p: RepoParams) -> extensions.Extensions:
+        return extensions.found(_repo(p).root)
 
     def editor_list(self, _: NoParams) -> list[editor.Editor]:
         return editor.installed()

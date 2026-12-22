@@ -16,7 +16,9 @@ Each term has one meaning in code and docs.
 
 **Conversation.** What an agent session holds. Every model call reads all of it again. Its size is a different figure from the tokens processed.
 
-**Basis.** The answered run a change builds on. The change goes on from its conversation or gets its text (ADR 0035).
+**Help level.** How much JAMNIK adds to a request: direct, enhance, or spec. The app shows autopilot, a mode, as the fourth step (ADR 0037).
+
+**Basis.** The finished run a new run builds on. It goes on from its conversation or gets its text (ADR 0035, 0037).
 
 **Compile.** Turning a request into a `TaskSpec`. A compile is offline (no model) or model-backed.
 

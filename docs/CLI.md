@@ -30,6 +30,18 @@ jamnik run --headless "run the tests"                          # the checks only
 
 `jamnik runs reply <id> --mode plan "…"` asks the same session for something else. An answer never turns into a change by itself: `jamnik run --from-run <id>` starts one, in a worktree of its own. With Codex it goes on from the conversation, so the agent does not explore again; `--no-carry`, another agent, or a conversation above about 100k tokens gives it the text of the answer instead ([ADR 0035](adr/0035-one-conversation-from-question-to-change.md)).
 
+### How much JAMNIK does
+
+`jamnik run --as <level>` ([ADR 0037](adr/0037-how-much-jamnik-does-is-the-users-choice.md)):
+
+| Level | The agent gets | Afterwards |
+| --- | --- | --- |
+| `direct` | Your words | Nothing is checked; the run ends as `changed` |
+| `enhance` | Your words, where to look, the project's rules | The checks, no fix round |
+| `spec` (default) | The specification | The checks and up to two fix rounds |
+
+The first two run headless and compile offline. `jamnik runs reply <id> "…"` goes on with a change until you take or drop it.
+
 ### Limits
 
 A run has up to three limits, all JAMNIK's own. None is a limit of your plan ([ADR 0034](adr/0034-budgets-from-the-task-and-the-record.md)).

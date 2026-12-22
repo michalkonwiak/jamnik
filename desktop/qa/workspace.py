@@ -8,7 +8,9 @@ import sys
 import time
 from pathlib import Path
 
+from jamnik import trust
 from jamnik.capabilities import flags_used
+from jamnik.repo import scan
 from jamnik.store import add_project
 from tests.agent_fakes import BROKEN, FAKE, FIXED, MAKEFILE, Fake, cart, worktree_of
 from tests.gh_fake import FakeGh, pull
@@ -141,6 +143,21 @@ fake.steps(
     {"write": {costly: BROKEN}, "message": "Not done yet.", "tokens": 2_100_000},
     {"write": {costly: FIXED + "# capped\n"}, "message": "Capped the discount."},
 )
+if "talk" in sys.argv:  # a conversation around one change, for the part of that name
+    first, second = (cart(str(retry_tree.with_name(f"shop-{n}"))) for n in (1, 2))
+    fake.steps(
+        {"write": {first: BROKEN + "# x\n"}, "message": "I changed `src/shop/cart.py:1`."},
+        {"message": "The percent was never checked."},
+        {"write": {first: FIXED}, "message": "Now the limit holds."},
+        {"message": "It is in `src/shop/cart.py`."},
+        {"write": {second: BROKEN + "# y\n"}, "message": "Done."},
+    )
+    skill = repo / ".agents/skills/release-notes/SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: release-notes\ndescription: Writes release notes\n---\n")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "Add a skill"], cwd=repo, check=True)
+    trust.grant(scan(repo))
 FakeGh(root).save(
     signed_in=False,
     pulls=[pull(headRefName="discount-limit"), pull(number=5, title="Old", state="MERGED")],

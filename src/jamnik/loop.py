@@ -37,7 +37,7 @@ from jamnik.budget import START
 from jamnik.compiler import EDITING, strict_schema
 from jamnik.config import Choice
 from jamnik.intent import READ_ONLY
-from jamnik.ir import Assumption, Kind, Mode, Model, Risk, TaskSpec
+from jamnik.ir import Assumption, Help, Kind, Mode, Model, Risk, TaskSpec
 from jamnik.render import Target, render
 from jamnik.repo import SECRET, SKIP_DIRS, Repo, git_argv, scan
 from jamnik.trace import Tracer
@@ -70,6 +70,7 @@ class Phase(StrEnum):
 class Status(StrEnum):
     RUNNING = "running"
     ANSWERED = "answered"  # a read-only run that has its reply
+    CHANGED = "changed"  # the agent changed files, and nothing checked them (`Help.DIRECT`)
     NO_CHANGE = "no_change"  # the agent finished and left every file as it was
     VERIFIED = "verified"
     REFUTED = "refuted"
@@ -114,7 +115,7 @@ class Exchange(Model):
 
 
 class BuiltOn(Model):
-    """The answer a change builds on."""
+    """The earlier run a new one goes on from: an answer, or a change the user took or dropped."""
 
     run_id: int
     question: str
@@ -124,6 +125,9 @@ class BuiltOn(Model):
     )
     changed: list[str] = Field(
         default_factory=list[str], description="Files that are not as they were for that answer"
+    )
+    change: Closed | None = Field(
+        default=None, description="What became of the earlier run's change; null: it made none"
     )
 
 
@@ -143,6 +147,10 @@ class RunState(Model):
     reviewer: Choice | None = None
     user_tools: bool = False
     mode: Mode = Mode.IMPLEMENT
+    help: Help = Help.SPEC
+    images: list[str] = Field(
+        default_factory=list[str], description="Pictures that go with the next message"
+    )
     tree: Tree | None = Field(default=None, description="The code it works on; null: not recorded")
     # When the user's uncommitted files were last written, as the agent read them in place.
     stamps: dict[str, tuple[int, int]] = Field(default_factory=dict[str, tuple[int, int]])
@@ -177,8 +185,13 @@ class RunState(Model):
     review: Review | None = None
     feedback: str | None = None
     commit: str | None = None
+    files: list[str] = Field(
+        default_factory=list[str], description="What the finished change touches"
+    )
+    # How the run stood before a further message, for when that message changes no file.
+    stood: Status | None = None
     message: str | None = None
-    # What a read-only run was asked and answered, follow-ups included.
+    # What the agent was asked and answered, further messages included.
     exchanges: list[Exchange] = Field(default_factory=list[Exchange])
     # The next message to the session, when the user wrote one.
     reply: str | None = None
@@ -217,10 +230,14 @@ def limits_for(
     level: VerifyLevel | None = None,
     max_context: int | None = None,
     basis: Sequence[str] = (),
+    help: Help = Help.SPEC,
 ) -> Limits:
     """What the user set, and for the rest what the mode calls for. Autopilot buys more proof:
     the deep level, with its model review, and more rounds to fix what the checks refute."""
     autopilot = mode is Mode.AUTOPILOT
+    if help is not Help.SPEC and not autopilot:
+        # One turn for one message. What the checks find is shown, and a fix is the user's call.
+        max_rounds, level = 0, level or VerifyLevel.STANDARD
     rounds = max_rounds if max_rounds is not None else (4 if autopilot else 2)
     return Limits(
         max_rounds=rounds,
@@ -340,6 +357,8 @@ def start(
     ref: str | None = None,
     basis: RunState | None = None,
     carry: bool = True,
+    help: Help = Help.SPEC,
+    images: Sequence[str] = (),
 ) -> RunState:
     """Reserve a run and checkpoint it. A run that may edit gets a worktree on a new branch, with
     a copy of the user's uncommitted work; any other works in the checkout as it is. With `ref`
@@ -379,6 +398,8 @@ def start(
         repo=str(repo.root),
         compile_id=compile_id,
         mode=spec.mode,
+        help=help,
+        images=list(images),
         agent=agent_name,
         model=model,
         effort=effort,
@@ -394,7 +415,7 @@ def start(
         base=base,
         limits=limits,
         phase=Phase.VERIFY if spec.mode is Mode.VERIFY else Phase.EXECUTE,
-        exchanges=[Exchange(question=spec.raw)] if spec.mode in READ_ONLY else [],
+        exchanges=[] if spec.mode is Mode.VERIFY else [Exchange(question=spec.raw)],
     )
     save(state)
     return state
@@ -429,6 +450,8 @@ def conversation(state: RunState) -> int:
 
 def _basis(earlier: RunState, agent_name: str, user_tools: bool, carry: bool) -> BuiltOn:
     last = next((x for x in reversed(earlier.exchanges) if x.answer), None)
+    if last is None and earlier.message:  # a change recorded before changes kept what was said
+        last = Exchange(question="", answer=earlier.message)
     if last is None:
         raise ValueError(f"run #{earlier.id} has no answer to build on")
     goes_on = (
@@ -443,6 +466,7 @@ def _basis(earlier: RunState, agent_name: str, user_tools: bool, carry: bool) ->
         question=last.question,
         answer=last.answer or "",
         session=earlier.session if goes_on else None,
+        change=earlier.closed or Closed.DROPPED if earlier.isolated else None,
     )
 
 
@@ -477,6 +501,7 @@ class ReplyRefused(Exception):
 
 
 CONTINUE = "Continue where you stopped."
+FIX_ASKED = "Fix what the checks found."
 
 
 def reply(
@@ -484,17 +509,20 @@ def reply(
     text: str | None = None,
     mode: Mode | None = None,
     limits: Limits | None = None,
+    images: Sequence[str] = (),
 ) -> RunState:
-    """Set a run up for another turn in the same session: a follow-up to an answer, or more room
-    for a run its budget stopped. Either gets the run's whole budget again, or `limits`. A
-    follow-up may ask in another read-only `mode`; a change always starts a run of its own.
-    The caller then drives it."""
+    """Set a run up for another turn in the same session: a further message, or more room for a
+    run its budget stopped. Either gets the run's whole budget again, or `limits`. The agent of a
+    change goes on in the change's own copy; without `text` it gets what the checks refuted. A
+    follow-up to an answer may ask in another read-only `mode`; turning an answer into a change
+    starts a run of its own. The caller then drives it."""
     if state.closed:
         raise ReplyRefused(f"run #{state.id} was {state.closed}")
     if state.status is Status.RUNNING:
         raise ReplyRefused(f"run #{state.id} is still working")
-    if state.isolated and state.status is not Status.OVER_BUDGET:
-        raise ReplyRefused("only an answer or a run stopped by its budget can continue")
+    refuted = state.bundle is not None and state.bundle.refuted
+    if state.isolated and state.status is not Status.OVER_BUDGET and not (text or refuted):
+        raise ReplyRefused("say what the agent should do next")
     if not state.session or state.mode is Mode.VERIFY:
         raise ReplyRefused(f"run #{state.id} has no agent session to continue")
     if mode is not None and (state.isolated or mode not in READ_ONLY):
@@ -509,6 +537,7 @@ def reply(
         "limits": limits or state.limits,
         "budgeted_tokens": state.tokens,
         "budgeted_usd": state.cost_usd,
+        "images": list(images),
     }
     if not state.isolated:
         asked = text or CONTINUE
@@ -522,8 +551,20 @@ def reply(
         if not state.owned:  # the user may have worked on it since the last answer
             repo = scan(Path(state.repo))
             update |= {"tree": tree.preview(repo, None, edits=False), "stamps": _stamps(repo)}
-    elif state.phase is Phase.EXECUTE:  # stopped mid-way; a fix turn has its feedback waiting
-        update["reply"] = text or CONTINUE
+    elif state.status is Status.OVER_BUDGET:
+        if state.phase is Phase.EXECUTE:  # a fix turn has its feedback waiting
+            update["reply"] = text or CONTINUE
+    else:
+        fix = fix_prompt(state.bundle) if state.bundle and not text else None
+        update |= {
+            "phase": Phase.EXECUTE,
+            "reply": text or fix,
+            "exchanges": [*state.exchanges, Exchange(question=text or FIX_ASKED)],
+            "stood": state.status,
+            "rounds": 0,
+            "reviewed": False,
+        }
+        _uncommit(state)
     continued = state.model_copy(update=update)
     save(continued)
     return continued
@@ -591,8 +632,9 @@ def _prompt(state: RunState, spec: TaskSpec) -> str:
         return state.reply
     if state.phase is Phase.EXECUTE and state.session:
         return CONTINUE  # the first turn was cut off; its session has the task
-    if state.mode in READ_ONLY:
-        return render(spec, TARGETS[state.agent])
+    if state.mode in READ_ONLY or state.help is not Help.SPEC:
+        task = render(spec, TARGETS[state.agent], help=state.help)
+        return f"{task}\n\n{_built_on(state.basis, state.mode)}" if state.basis else task
     unattended = policy.workflow(spec.kind, spec.risk, unattended=True)
     if state.mode is Mode.AUTOPILOT:
         unattended = (*unattended, policy.AUTOPILOT_STEP)
@@ -603,7 +645,7 @@ def _prompt(state: RunState, spec: TaskSpec) -> str:
         TARGETS[state.agent],
     )
     if state.phase is Phase.EXECUTE:
-        return f"{task}\n\n{_built_on(state.basis)}" if state.basis else task
+        return f"{task}\n\n{_built_on(state.basis, state.mode)}" if state.basis else task
     if state.session:
         return state.feedback or ""
     return f"{task}\n\n{state.feedback or ''}"
@@ -612,29 +654,53 @@ def _prompt(state: RunState, spec: TaskSpec) -> str:
 BASIS_CHARS = 16_000
 
 
-def _built_on(basis: BuiltOn) -> str:
+def _built_on(basis: BuiltOn, mode: Mode) -> str:
     since = ""
     if basis.changed:
         named = ", ".join(basis.changed[:20]) + (" and more" if len(basis.changed) > 20 else "")
         since = f"\n\nThese files changed since that answer; read them again: {named}"
-    return _basis_text(basis) + since
+    return _basis_text(basis, mode) + since
 
 
-def _basis_text(basis: BuiltOn) -> str:
+_NOW = {
+    Closed.TAKEN: "The user took your change into the project.",
+    Closed.DROPPED: "The user did not take your change, so the project is without it.",
+    Closed.EMPTY: "You changed nothing then.",
+}
+
+
+def _basis_text(basis: BuiltOn, mode: Mode) -> str:
+    edits = mode in EDITING
+    where = (
+        "The working directory is now a separate copy of the project, in which you can edit; use "
+        "paths relative to it."
+        if edits
+        else "The working directory is now the project itself. Change no files."
+    )
+    if basis.change:
+        went = _NOW[basis.change]
+        if basis.session:
+            return f"This goes on from this conversation. {went} {where}"
+        return f"This goes on from earlier work. {went}\n\n{_earlier(basis)}"
+    if basis.session and not edits:
+        return f"This goes on from this conversation. {where}"
     if basis.session:
         return (
             "This change carries out your last answer in this conversation. Rely on what you "
-            "already read instead of exploring again. The working directory is now a separate copy "
-            "of the project, in which you can edit; use paths relative to it."
+            f"already read instead of exploring again. {where}"
         )
+    return (
+        "This change carries out an earlier analysis. Start from the places it names and check "
+        if edits
+        else "This goes on from an earlier answer. Start from the places it names and check "
+    ) + f"them against the code; do not repeat the exploration.\n\n{_earlier(basis)}"
+
+
+def _earlier(basis: BuiltOn) -> str:
     answer = basis.answer
     if len(answer) > BASIS_CHARS:
         answer = answer[:BASIS_CHARS] + "\n[cut]"
-    return (
-        "This change carries out an earlier analysis. Start from the places it names and check "
-        "them against the code; do not repeat the exploration.\n\n"
-        f"<analysis>\nAsked: {basis.question}\n\n{answer}\n</analysis>"
-    )
+    return f"<analysis>\nAsked: {basis.question}\n\n{answer}\n</analysis>"
 
 
 def _decide(spec: TaskSpec) -> tuple[Assumption, ...]:
@@ -730,6 +796,7 @@ def _agent_turn(state: RunState, agent: Agent, prompt: str, spec: TaskSpec) -> R
     )
     before = {} if state.isolated else _stamps(repo)
     turn: Turn
+    agent = agent.showing(tuple(state.images)) if state.images else agent
     forked = state.basis.session if state.basis else None
     with _Progress(state) as progress:
         limit = _limit(state, progress)
@@ -782,11 +849,26 @@ def _agent_turn(state: RunState, agent: Agent, prompt: str, spec: TaskSpec) -> R
             "reply": None,
         }
         return state.model_copy(update=update)
-    update |= {"rounds": state.rounds + fixing, "phase": Phase.VERIFY, "reply": None}
+    update |= {"rounds": state.rounds + fixing, "phase": Phase.VERIFY, "reply": None, "images": []}
     done = state.model_copy(update=update)
     if not state.isolated:
         return _answered(done, sorted(_differing(before, _stamps(repo))))
-    return _unchanged(done) if not fixing and not _changes(done) else done
+    return _worked(done, fixing)
+
+
+def _worked(state: RunState, fixing: bool) -> RunState:
+    """Where a change goes after an agent turn: to the checks, or straight to its end."""
+    if state.stood:
+        if not unverified(state):  # the message changed no file, so what is known still holds
+            return state.model_copy(
+                update={"phase": Phase.DONE, "status": state.stood, "stood": None}
+            )
+        state = state.model_copy(
+            update={"stood": None, "bundle": None, "review": None, "verified_tree": None}
+        )
+    if state.help is Help.DIRECT and state.mode is not Mode.AUTOPILOT and _changes(state):
+        return state.model_copy(update={"phase": Phase.FINISH})
+    return _unchanged(state) if not fixing and not _changes(state) else state
 
 
 def _stamps(repo: Repo) -> dict[str, tuple[int, int]]:
@@ -902,21 +984,22 @@ def _verify(state: RunState, spec: TaskSpec, reviewer: Backend | None) -> RunSta
     tree = snapshot(state)
     update: dict[str, object] = {
         "bundle": bundle,
+        "files": bundle.changed_files,
         "verified_tree": tree,
         "evidence_ids": [*state.evidence_ids, evidence_id],
     }
     refuted = {f.id for f in (*bundle.criteria, *bundle.checks) if f.verdict is Verdict.REFUTED}
     if refuted and (stalled := _no_progress(state, bundle, tree)):
         # Another turn costs a full agent turn and is unlikely to do better than the last one.
-        return state.model_copy(update=update | {"status": Status.REFUTED, "note": stalled})
-    if refuted and refuted <= set(state.preexisting) and spec.kind is not Kind.BUGFIX:
+        return state.model_copy(update=update | {"phase": Phase.FINISH, "note": stalled})
+    if refuted and _excused(state.model_copy(update={"bundle": bundle}), spec):
         # A fix turn costs a full agent turn (ADR 0010). Checks that were red before the run are
         # not this task's to fix unless it is a bugfix, so none is spent on them.
         listed = ", ".join(sorted(refuted))
         update["note"] = f"only checks that failed before the run still fail ({listed})"
     elif refuted:
         if state.rounds >= state.limits.max_rounds:
-            return state.model_copy(update=update | {"status": Status.REFUTED})
+            return state.model_copy(update=update | {"phase": Phase.FINISH})
         return state.model_copy(
             update=update | {"phase": Phase.FIX, "feedback": fix_prompt(bundle, state.preexisting)}
         )
@@ -1108,15 +1191,63 @@ def _finish(state: RunState, spec: TaskSpec) -> RunState:
     if not changed:
         status = Status.NO_CHANGE
     else:
-        status, undecided = _settle(state.bundle) if state.bundle else (Status.INCONCLUSIVE, None)
+        status, undecided = _settle(state.bundle) if state.bundle else (Status.CHANGED, None)
+        if state.bundle and not _excused(state, spec):
+            status = Status.REFUTED
         note = note or undecided
         if left := _left_behind(state):
             shown = ", ".join(left[:5]) + (" and more" if len(left) > 5 else "")
             behind = f"not part of the change, by name or place: {shown} in {state.worktree}"
             note = f"{note}; {behind}" if note else behind
     return state.model_copy(
-        update={"phase": Phase.DONE, "status": status, "commit": commit, "note": note}
+        update={
+            "phase": Phase.DONE,
+            "status": status,
+            "commit": commit or state.commit,
+            "note": note,
+            "files": changed,
+            # `take` and a further message compare with it, whether or not checks ran.
+            "verified_tree": state.verified_tree or snapshot(state),
+        }
     )
+
+
+def _uncommit(state: RunState) -> None:
+    """Take the run's own commit back and keep its work, so what is checked next is again the
+    whole change against its base."""
+    git(state.worktree, "reset", "-q", "--soft", state.base)
+
+
+def recheck(state: RunState) -> RunState:
+    """Set a finished change up for the repository's checks, with no agent turn after them."""
+    if state.closed or not state.isolated or state.phase is not Phase.DONE:
+        raise ReplyRefused(f"run #{state.id} has no finished change to check")
+    if unverified(state):
+        raise ReplyRefused(f"run #{state.id}'s copy changed since the agent finished; drop it")
+    update: dict[str, object] = {
+        "status": Status.RUNNING,
+        "phase": Phase.VERIFY,
+        "note": None,
+        "rounds": 0,
+        "limits": state.limits.model_copy(
+            update={"max_rounds": 0, "level": state.limits.level or VerifyLevel.STANDARD}
+        ),
+    }
+    _uncommit(state)
+    checked = state.model_copy(update=update)
+    save(checked)
+    return checked
+
+
+def _excused(state: RunState, spec: TaskSpec) -> bool:
+    """Whether every check that fails did so before the run too, in a task that was not about it."""
+    bundle = state.bundle
+    refuted = (
+        {f.id for f in (*bundle.criteria, *bundle.checks) if f.verdict is Verdict.REFUTED}
+        if bundle
+        else set[str]()
+    )
+    return not refuted or (refuted <= set(state.preexisting) and spec.kind is not Kind.BUGFIX)
 
 
 def _settle(bundle: Bundle) -> tuple[Status, str | None]:

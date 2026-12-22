@@ -20,6 +20,10 @@ function run(over: Partial<RunView>): RunView {
     live: null,
     since: null,
     named: [],
+    help: "spec",
+    images: [],
+    files: [],
+    stood: null,
     spend: null,
     worktree: "/w",
     branch: "jamnik/run-1",
@@ -91,9 +95,22 @@ describe("timeline", () => {
 });
 
 describe("actions", () => {
+  it("lets the user take what checks refuted or never saw, and says which steps are left", () => {
+    const base = { phase: "done", session: "s", files: ["a.py"] } satisfies Partial<RunView>;
+    const bare = actions(run({ ...base, status: "changed" }));
+    expect([bare.take, bare.check, bare.fix, bare.reply]).toEqual([true, true, false, true]);
+    const refuted = actions(run({ ...base, status: "refuted", bundle: { changed_files: ["a.py"], checks: [{ verdict: "refuted" }] } as RunView["bundle"] }));
+    expect([refuted.take, refuted.check, refuted.fix, refuted.reply]).toEqual([true, false, true, true]);
+    const taken = actions(run({ ...base, status: "changed", closed: "taken" }));
+    expect([taken.take, taken.reply, taken.goOn]).toEqual([false, false, true]);
+  });
+
   it("offers resume and drop for an interrupted run, never cancel", () => {
     expect(actions(run({ phase: "execute", interrupted: true }))).toEqual({
       cancel: false,
+      check: false,
+      fix: false,
+      goOn: false,
       resume: true,
       take: false,
       drop: true,

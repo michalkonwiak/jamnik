@@ -40,6 +40,7 @@ Everything is in `$JAMNIK_HOME`, which defaults to `~/.local/state/jamnik`.
 | Memory | `jamnik.db`, table `memory` | Facts you confirmed about a repository. Values that look like credentials are refused. |
 | Projects | `jamnik.db`, table `projects` | Paths of repositories you opened |
 | Workspace trust | `jamnik.db`, table `trust` | For each repository you trusted: its check commands, a hash of its agent configuration, and when you trusted it |
+| Pictures you attach | `attachments/` | A copy of each, for 30 days. Codex sends it to its provider with the message |
 | Worktrees | `worktrees/` | A git worktree per run, until you take or drop it |
 
 The desktop app also keeps the selected project, the theme, panel widths, and your run and reading preferences in its web storage.

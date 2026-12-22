@@ -10,7 +10,7 @@ import { Guide } from "./app/Guide";
 import { Header, type Stage, STAGES } from "./app/Header";
 import { arriving, DOCKED, Panel, useWide } from "./app/layout";
 import { Notice } from "./app/Notice";
-import { PreferencesContext, usePreferences } from "./app/preferences";
+import { PreferencesContext, UpdatePreferences, usePreferences } from "./app/preferences";
 import { ProjectView } from "./app/ProjectView";
 import { PullsView } from "./app/PullsView";
 import { RunPanel } from "./app/RunPanel";
@@ -180,6 +180,7 @@ export function App() {
 
   return (
     <PreferencesContext.Provider value={preferences.values}>
+    <UpdatePreferences.Provider value={preferences.update}>
       <div
         className="flex h-full flex-col"
         data-reading={preferences.values.text}
@@ -344,6 +345,7 @@ export function App() {
           </Suspense>
         )}
       </div>
+    </UpdatePreferences.Provider>
     </PreferencesContext.Provider>
   );
 }
