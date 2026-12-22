@@ -253,11 +253,14 @@ try {
   await shot("limit");
   await button("Retry with the same spec").click();
   await button("Cancel run").waitFor();
-  await page.exposeFunction(
-    "agentStarted",
-    () => readFileSync(join(home, "calls.jsonl"), "utf8").trim().split("\n").length >= 2,
-  );
-  await page.waitForFunction(() => window.agentStarted());
+  // Wait in Node, not in the page: an exposed function returns a Promise there, which is always
+  // truthy, so a page-side wait passed at once and on a slow machine the cancel landed before
+  // the agent started.
+  const calls = () => readFileSync(join(home, "calls.jsonl"), "utf8").trim().split("\n").length;
+  for (const deadline = Date.now() + 12000; calls() < 2; ) {
+    assert.ok(Date.now() < deadline, "the retried run's agent never started");
+    await new Promise((done) => setTimeout(done, 50));
+  }
   await button("Cancel run").click();
   await button(/Resume from/).waitFor();
   await shot("interrupted");
