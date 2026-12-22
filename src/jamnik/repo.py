@@ -54,7 +54,9 @@ GIT = (
     *("git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"),
     *("-c", "core.quotePath=false"),  # a name with a letter outside ASCII reads as it is
 )
-DIFF_SAFE = ("--no-ext-diff", "--no-textconv")
+# The user's own git settings can color a diff or name its sides otherwise. JAMNIK reads diffs.
+DIFF_PLAIN = ("--no-color", "--src-prefix=a/", "--dst-prefix=b/")
+DIFF_SAFE = ("--no-ext-diff", "--no-textconv", *DIFF_PLAIN)
 
 
 def git_argv(*args: str) -> list[str]:

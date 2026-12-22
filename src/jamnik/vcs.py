@@ -43,7 +43,6 @@ RUN_BRANCH = re.compile(r"^jamnik/run-(\d+)$")
 MARKER = re.compile(rb"^(<{7}|>{7})( |\r?$)", re.MULTILINE)
 DISCARDED = "refs/jamnik/discarded"
 DISCARDED_SHOWN = 20
-PLAIN = ("--no-color", "--src-prefix=a/", "--dst-prefix=b/")
 
 FileState = Literal["added", "modified", "deleted", "renamed", "typechange"]
 STATES: dict[str, FileState] = {
@@ -378,10 +377,10 @@ def _find(root: Path, paths: list[str]) -> list[ChangedFile]:
 def _raw_diff(root: Path, f: ChangedFile, staged: bool) -> bytes:
     if f.untracked:
         # Exits 1 because the files differ, as they always do.
-        return _run(root, "diff", *PLAIN, "--no-index", "--", "/dev/null", f.path).stdout
+        return _run(root, "diff", "--no-index", "--", "/dev/null", f.path).stdout
     names = [f.path, *([f.old_path] if f.old_path else [])]
     side = ["--cached", "-M"] if staged else []
-    return _git(root, "diff", *PLAIN, *side, "--", *names)
+    return _git(root, "diff", *side, "--", *names)
 
 
 def _split(diff: bytes) -> tuple[bytes, list[bytes]]:
@@ -592,7 +591,7 @@ def commit(root: Path, message: str, staged: str, hooks: bool) -> Commit:
     )
     if secret:
         raise GitRefused(f"{secret} looks like a file with secrets; unstage it")
-    added = _text(_git(root, "diff", "--cached", "-U0", *PLAIN))
+    added = _text(_git(root, "diff", "--cached", "-U0"))
     lines = "\n".join(x for x in added.splitlines() if x.startswith("+"))
     if SECRET_TEXT.search(lines):
         raise GitRefused(
@@ -709,7 +708,7 @@ def show(root: Path, sha: str) -> CommitDetail:
         raise GitRefused("no such commit")
     commit, body = _commits(root, "--max-count=1", sha)[0]
     # A merge shows what it brought in: its difference to the first parent.
-    changes = ("show", "--format=", "--first-parent", "-m", *DIFF_SAFE, *PLAIN)
+    changes = ("show", "--format=", "--first-parent", "-m", *DIFF_SAFE)
     names = _text(_git(root, *changes, "--name-only", "-z", sha)).split("\0")
     keep = [n for n in names if n and not SECRET.search(n)]
     text = _text(_git(root, *changes, sha, "--", *keep)) if keep else ""

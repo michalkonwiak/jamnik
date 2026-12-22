@@ -274,6 +274,23 @@ def test_a_missing_git_identity_leaves_the_work_staged_instead_of_crashing(
     assert "# fixed" in (repo / "src/shop/cart.py").read_text()
 
 
+def test_the_users_git_settings_do_not_change_how_a_diff_reads(
+    repo: Path, fake: Fake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = tmp_path / "gitconfig"
+    config.write_text(
+        "[diff]\n\tmnemonicPrefix = true\n\tnoprefix = true\n[color]\n\tui = always\n"
+    )
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    fake.steps({"write": {cart(worktree_of(repo)): FIXED}})
+    run(repo, "napraw rabat")
+
+    diff, _ = loop.peek(last_run(repo))
+
+    assert diff.startswith("diff --git a/src/shop/cart.py b/src/shop/cart.py\n")
+    assert "\x1b" not in diff
+
+
 def test_an_agent_that_changes_nothing_is_not_verified(repo: Path, fake: Fake) -> None:
     fake.steps({"message": "Which rounding mode do you want?"})
 
