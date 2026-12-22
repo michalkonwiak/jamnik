@@ -77,10 +77,27 @@ def _reference(task_id: str) -> dict[str, str]:
     return {str(p.relative_to(ref)): p.read_text() for p in ref.rglob("*") if p.is_file()}
 
 
+def _offline_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fixture environments from this suite's interpreter, which has pytest, so no test needs a
+    package index. The check sandbox is not under test here, and this interpreter may live where
+    the sandbox refuses reads (a CI runner's home directory)."""
+    from evals import bench
+
+    def python_env(path: Path) -> None:
+        bin_dir = path / ".venv/bin"
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        for name, run in (("python", ""), ("pytest", " -m pytest")):
+            (bin_dir / name).write_text(f'#!/bin/sh\nexec "{sys.executable}"{run} "$@"\n')
+            (bin_dir / name).chmod(0o755)
+
+    monkeypatch.setattr(bench, "python_env", python_env)
+    monkeypatch.setenv("JAMNIK_CHECK_SANDBOX", "off")
+
+
 def _loop_trial(monkeypatch: pytest.MonkeyPatch, fake, step: dict):
     from evals import bench
 
-    monkeypatch.setenv("UV_OFFLINE", "1")  # the fixture's pytest comes from uv's cache
+    _offline_env(monkeypatch)
     fake.steps(step)
     [task] = [t for t in bench.load_tasks() if t.id == "shop_discount_rounding"]
     return bench.execute(task, bench.LOOP_ARM, 0, "gpt-test", "gpt-test", "")
@@ -143,7 +160,7 @@ def test_the_retry_control_gives_the_agent_one_more_turn_without_evidence(
 ) -> None:
     from evals import bench
 
-    monkeypatch.setenv("UV_OFFLINE", "1")
+    _offline_env(monkeypatch)
     fake.steps({"write": _reference("shop_discount_rounding")})
     [task] = [t for t in bench.load_tasks() if t.id == "shop_discount_rounding"]
 

@@ -205,6 +205,12 @@ def sh(
     )
 
 
+def python_env(path: Path) -> None:
+    """A Python fixture's environment in `path/.venv`. Tests replace this with one that needs
+    no package index."""
+    sh(["uv", "sync", "--quiet"], path, check=True)
+
+
 def prepare(task: Task, dest: Path) -> Path:
     shutil.copytree(
         ROOT / "repos" / task.repo, dest, ignore=shutil.ignore_patterns(*IGNORED_IN_DIFF)
@@ -218,7 +224,7 @@ def prepare(task: Task, dest: Path) -> Path:
         check=True,
     )
     if not is_node(dest):
-        sh(["uv", "sync", "--quiet"], dest, check=True)
+        python_env(dest)
     return dest
 
 
@@ -257,7 +263,8 @@ def grade(task: Task, workdir: Path, *, base: bool = False) -> tuple[bool, bool,
         r = sh(["node", "--test", *originals], workdir)
     else:
         shutil.copy(ROOT / "hidden" / f"{task.id}.py", hidden / f"test_{task.id}.py")
-        pytest = ["uv", "run", "--no-sync", "pytest", "-q", "-p", "no:cacheprovider"]
+        # The environment python_env made, as `uv run --no-sync` would pick it.
+        pytest = [str(workdir / ".venv/bin/python"), "-m", "pytest", "-q", "-p", "no:cacheprovider"]
         h = sh([*pytest, HIDDEN_DIR], workdir)
         r = sh([*pytest, *originals], workdir)
     failed = [p for p in (h, r) if p.returncode]
@@ -440,7 +447,7 @@ def loop_trial(task: Task, workdir: Path, model: str, result: Result) -> Path:
             if not is_node(workdir):
                 # The run's worktree gets its own environment, active the way a developer
                 # activates a project's: a bare `pytest` check must not find this harness's.
-                sh(["uv", "sync", "--quiet"], Path(state.worktree), check=True)
+                python_env(Path(state.worktree))
                 os.environ["PATH"] = os.pathsep.join(
                     [str(Path(state.worktree) / ".venv/bin"), *_without_harness_venv(saved["PATH"])]
                 )
