@@ -21,12 +21,13 @@ import shutil
 import subprocess
 import tempfile
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, cast
 
 from jamnik import core_version
 
 INNER_ENV = "JAMNIK_INNER"
+STOP_GRACE_S = 5
 
 # Environment variables that carry a model provider credential, from the providers' own docs:
 # Claude Code authentication, Codex authentication, and Codex non-interactive mode.
@@ -143,25 +144,70 @@ def check_argv(cmd: list[str]) -> None:
                 raise PolicyViolation(f"codex approval policy {setting!r} is not allowed")
 
 
-def launch(cmd: list[str], stdin: str, cwd: str, timeout: int) -> subprocess.CompletedProcess[str]:
+def launch(
+    cmd: list[str],
+    stdin: str,
+    cwd: str,
+    timeout: int,
+    watch: Callable[[str], bool] | None = None,
+) -> subprocess.CompletedProcess[str]:
     """Start a provider CLI: argv checked, the user's environment unchanged, never a shell.
-    A missing binary or a timeout comes back as a failed process, not an exception."""
+    A missing binary or a timeout comes back as a failed process, not an exception.
+
+    `watch` sees each line of output as it is written. When it returns False the CLI is asked to
+    stop: that is how a budget holds in the middle of a turn. The process stays in JAMNIK's own
+    process group, so cancelling a run still reaches it."""
     check_argv(cmd)
     if not shutil.which(cmd[0]):
         return subprocess.CompletedProcess(cmd, 127, "", f"`{cmd[0]}` is not on PATH")
-    try:
-        return subprocess.run(
+    # Files, not pipes, for the two streams nobody reads meanwhile: neither side can block.
+    with tempfile.TemporaryFile("w+") as given, tempfile.TemporaryFile("w+") as errors:
+        given.write(stdin)
+        given.seek(0)
+        lines: list[str] = []
+        expired = threading.Event()
+        with subprocess.Popen(
             cmd,
-            input=stdin,
-            capture_output=True,
+            stdin=given,
+            stdout=subprocess.PIPE,
+            stderr=errors,
             text=True,
+            errors="replace",
             cwd=cwd,
-            timeout=timeout,
             env=agent_env(),
-            check=False,
-        )
+        ) as process:
+
+            def expire() -> None:
+                expired.set()
+                process.kill()
+
+            limit = threading.Timer(timeout, expire)
+            limit.start()
+            try:
+                assert process.stdout
+                for line in process.stdout:
+                    lines.append(line)
+                    if watch and not watch(line):
+                        _stop(process)
+                        break
+                process.wait()
+            finally:
+                limit.cancel()
+                if process.poll() is None:
+                    process.kill()
+        errors.seek(0)
+        told = errors.read()
+    if expired.is_set():
+        return subprocess.CompletedProcess(cmd, 124, "".join(lines), f"timed out after {timeout}s")
+    return subprocess.CompletedProcess(cmd, process.returncode, "".join(lines), told)
+
+
+def _stop(process: subprocess.Popen[str]) -> None:
+    process.terminate()
+    try:
+        process.wait(timeout=STOP_GRACE_S)
     except subprocess.TimeoutExpired:
-        return subprocess.CompletedProcess(cmd, 124, "", f"timed out after {timeout}s")
+        process.kill()
 
 
 # The Codex App Server requests JAMNIK may send: account-level reads that start no thread, make

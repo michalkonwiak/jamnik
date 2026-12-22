@@ -32,6 +32,7 @@ from jamnik import (
     core_version,
     doctor,
     forge,
+    intent,
     loop,
     memory,
     report,
@@ -41,17 +42,17 @@ from jamnik import (
     vcs,
 )
 from jamnik.backends import BackendError, make_backend
-from jamnik.compiler import compile_task
+from jamnik.compiler import EDITING, compile_task
 from jamnik.config import Choice
 from jamnik.failures import Failure, classify
-from jamnik.ir import Model, TaskSpec
+from jamnik.ir import Mode, Model, TaskSpec
 from jamnik.render import Target, estimate_tokens, render
 from jamnik.repo import Repo, scan
 from jamnik.report import Report
 from jamnik.trust import TrustLevel
 from jamnik.verify import VerifyLevel
 
-PROTOCOL = "1.6"
+PROTOCOL = "1.7"
 PARSE_ERROR, INVALID_REQUEST, NO_METHOD, INVALID_PARAMS, INTERNAL = (
     -32700,
     -32600,
@@ -89,6 +90,11 @@ class CompileParams(RepoParams):
     answers: dict[str, str] = Field(
         default_factory=dict[str, str], description="Question text to the user's answer"
     )
+    mode: Mode | None = Field(default=None, description="null: read from the request")
+
+
+class RouteParams(Model):
+    request: str = Field(max_length=100_000)
 
 
 class StartParams(RepoParams):
@@ -101,8 +107,8 @@ class StartParams(RepoParams):
     reviewer: Choice | None = Field(
         default=None, description="Who reviews at the deep level; null: what the settings say"
     )
-    max_rounds: int = Field(default=2, ge=0, le=5)
-    max_tokens: int = Field(default=loop.Limits().max_tokens, gt=0)
+    max_rounds: int | None = Field(default=None, ge=0, le=5, description="null: by the mode")
+    max_tokens: int | None = Field(default=None, gt=0, description="null: by the mode")
     max_usd: float | None = Field(default=None, gt=0)
     review: bool = True
     user_tools: bool = False
@@ -117,6 +123,15 @@ class RunParams(RepoParams):
 
 class ResumeParams(RunParams):
     review: bool = True
+
+
+class ReplyParams(ResumeParams):
+    text: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=20_000,
+        description="A follow-up to an answer; null continues what the budget stopped",
+    )
 
 
 class SettingsParams(Model):
@@ -171,6 +186,9 @@ class Initialized(Model):
     methods: list[str]
     home: str = Field(description="The user's home directory, for showing paths as ~/...")
     data_dir: str = Field(description="Where JAMNIK keeps its database and worktrees")
+    budgets: dict[Mode, int] = Field(
+        description="Tokens a run in each mode may process unless the user says otherwise"
+    )
 
 
 class Project(Model):
@@ -189,6 +207,9 @@ class CompileResult(Model):
     ready: bool = Field(description="No open questions or errors: runs.start accepts it")
     prompt: str
     tokens: int
+    uncommitted: int = Field(
+        description="Files with uncommitted changes that an isolated run will not see"
+    )
 
 
 class Started(Model):
@@ -202,6 +223,7 @@ class RunView(loop.RunState):
     report: Report | None = Field(
         default=None, description="What verification found, most urgent first (ADR 0023)"
     )
+    spend: usage.RunUsage | None = Field(description="null: no model was called")
 
 
 class RunBrief(Model):
@@ -210,6 +232,7 @@ class RunBrief(Model):
     id: int
     repo: str
     intent: str | None
+    mode: Mode
     status: loop.Status
     closed: loop.Closed | None
     interrupted: bool
@@ -331,6 +354,7 @@ METHODS: dict[str, tuple[type[BaseModel], Any]] = {
     "projects.list": (NoParams, list[Project]),
     "projects.add": (RepoParams, Project),
     "projects.remove": (RepoParams, Ok),
+    "route": (RouteParams, intent.Route),
     "compile": (CompileParams, CompileResult),
     "runs.start": (StartParams, Started),
     "runs.list": (RepoParams, list[RunView]),
@@ -339,6 +363,7 @@ METHODS: dict[str, tuple[type[BaseModel], Any]] = {
     "runs.show": (RunParams, RunView),
     "runs.cancel": (RunParams, Ok),
     "runs.resume": (ResumeParams, RunView),
+    "runs.reply": (ReplyParams, RunView),
     "runs.diff": (RunParams, Diff),
     "runs.take": (RunParams, TakeResult),
     "runs.drop": (RunParams, RunView),
@@ -556,6 +581,7 @@ class Server:
                 id=s.id,
                 repo=s.repo,
                 intent=intents.get(s.compile_id),
+                mode=s.mode,
                 status=s.status,
                 closed=s.closed,
                 interrupted=self._interrupted(s),
@@ -583,6 +609,7 @@ class Server:
             failure=failure,
             intent=intent,
             report=report.of_run(state),
+            spend=usage.of_run(state),
         )
 
     def _watch(self) -> None:
@@ -594,7 +621,14 @@ class Server:
                 if state is None:
                     continue
                 view = self._view(state)
-                signature = (view.phase, view.status, view.tokens, view.closed, view.interrupted)
+                signature = (
+                    view.phase,
+                    view.status,
+                    view.tokens,
+                    view.closed,
+                    view.interrupted,
+                    view.live,
+                )
                 if signature != seen:
                     self.notify("run.event", RunEvent(run=view))
                 finished = view.status is not loop.Status.RUNNING or view.interrupted
@@ -620,6 +654,7 @@ class Server:
             methods=sorted(self.methods),
             home=str(Path.home()),
             data_dir=str(store.db_path().parent),
+            budgets=loop.TOKEN_BUDGET,
         )
 
     def doctor(self, p: RepoParams) -> list[DoctorFinding]:
@@ -652,6 +687,9 @@ class Server:
         store.remove_project(Path(p.repo).expanduser().resolve())
         return Ok()
 
+    def route(self, p: RouteParams) -> intent.Route:
+        return intent.route(p.request)
+
     def compile(self, p: CompileParams) -> CompileResult:
         repo = _repo(p)
         choice = (
@@ -661,12 +699,18 @@ class Server:
         )
         try:
             backend = make_backend(choice.provider, choice.model, choice.effort)
-            compiled = compile_task(p.request, repo, backend, p.answers)
+            compiled = compile_task(p.request, repo, backend, p.answers, p.mode)
         except BackendError as e:
             raise RpcError(REFUSED, f"{choice.provider} compile failed: {e}") from e
-        model = backend.model if backend else None
+        # A question compiles offline whatever the settings say, so name what really happened.
+        used = backend if compiled.usage else None
         compile_id = store.record(
-            repo.root, choice.provider, model, compiled.spec, compiled.usage, choice.effort
+            repo.root,
+            used.name if used else "offline",
+            used.model if used else None,
+            compiled.spec,
+            compiled.usage,
+            used.reasoning_effort if used else None,
         )
         prompt = render(compiled.spec, Target.MARKDOWN)
         return CompileResult(
@@ -675,6 +719,7 @@ class Server:
             ready=compiled.spec.ready,
             prompt=prompt,
             tokens=estimate_tokens(prompt),
+            uncommitted=(len(repo.dirty()) if compiled.spec.mode in EDITING and repo.is_git else 0),
         )
 
     def runs_start(self, p: StartParams) -> Started:
@@ -685,13 +730,12 @@ class Server:
         if not entry.spec.ready:
             raise RpcError(REFUSED, "the spec has open questions or errors; answer them first")
         self._refuse_if_busy()
-        limits = loop.Limits(
-            max_rounds=p.max_rounds, max_tokens=p.max_tokens, max_usd=p.max_usd, level=p.level
-        )
+        mode = entry.spec.mode
+        limits = loop.limits_for(mode, p.max_rounds, p.max_tokens, p.max_usd, p.level)
         agent = (
             _choice(p.agent, p.agent_model, p.effort)
             if p.agent
-            else config.resolve("implement", repo.root).choice
+            else config.resolve("review" if mode is Mode.REVIEW else "implement", repo.root).choice
         )
         reviewer = config.resolve("review", repo.root, p.reviewer)
         if reviewer.choice.provider == "offline":
@@ -701,8 +745,8 @@ class Server:
                 entry.spec,
                 p.compile_id,
                 repo,
-                agent.provider,
-                agent.model,
+                "" if mode is Mode.VERIFY else agent.provider,
+                None if mode is Mode.VERIFY else agent.model,
                 limits,
                 p.user_tools,
                 agent.effort,
@@ -711,7 +755,7 @@ class Server:
         except trust.Untrusted as e:
             raise RpcError(REFUSED, str(e)) from e
         except (ValueError, subprocess.CalledProcessError) as e:
-            raise RpcError(REFUSED, f"cannot start a headless run: {e}") from e
+            raise RpcError(REFUSED, f"cannot start a run: {e}") from e
         self._spawn(state, p.review)
         return Started(run_id=state.id)
 
@@ -755,7 +799,12 @@ class Server:
         return views
 
     def runs_open(self, _: NoParams) -> list[RunBrief]:
-        briefs = self._briefs(store.open_runs())
+        # An answer waits for nothing, so a finished read-only run is not open.
+        briefs = [
+            b
+            for b in self._briefs(store.open_runs())
+            if b.mode in EDITING or b.status is loop.Status.RUNNING
+        ]
         self._follow(briefs)
         return briefs
 
@@ -792,8 +841,22 @@ class Server:
         self._spawn(state, p.review)
         return self._view(state)
 
+    def runs_reply(self, p: ReplyParams) -> RunView:
+        """Another turn in the run's session, on the user's account."""
+        self._refuse_if_busy()
+        state = self._load(p)
+        try:
+            trust.require(Path(state.repo))
+            state = loop.reply(state, p.text)
+        except (trust.Untrusted, loop.ReplyRefused) as e:
+            raise RpcError(REFUSED, str(e)) from e
+        self._spawn(state, p.review)
+        return self._view(state)
+
     def runs_diff(self, p: RunParams) -> Diff:
         state = self._load(p)
+        if not state.isolated:
+            raise RpcError(REFUSED, f"run #{state.id} changed nothing")
         if state.closed or not Path(state.worktree).is_dir():
             raise RpcError(REFUSED, f"run #{state.id} has no worktree any more")
         text, truncated = loop.peek(state)

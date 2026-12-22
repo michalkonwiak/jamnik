@@ -33,7 +33,8 @@ from jamnik.agents import make_agent
 from jamnik.backends import Backend, BackendError, make_backend
 from jamnik.behavior import Behavior
 from jamnik.compiler import Compiled, compile_task
-from jamnik.ir import Severity, TaskSpec
+from jamnik.intent import READ_ONLY, route
+from jamnik.ir import Mode, Severity, TaskSpec
 from jamnik.render import Target, estimate_tokens, render
 from jamnik.repo import Repo, scan
 from jamnik.trace import trace_path
@@ -43,7 +44,8 @@ app = typer.Typer(
     help=(
         "JAMNIK runs a coding agent on your request and shows what it changed in your "
         "software and what the evidence supports.\n\n"
-        'Start: `jamnik doctor`, `jamnik trust`, then `jamnik run --headless "your request"`.'
+        'Start: `jamnik doctor`, `jamnik trust`, then `jamnik run --headless "your request"`, or '
+        '`jamnik ask "your question"`.'
     ),
     no_args_is_help=True,
     add_completion=False,
@@ -113,12 +115,23 @@ def _backend(name: str | None, model: str | None, repo: Repo) -> Backend | None:
     return make_backend(choice.provider, model or choice.model, choice.effort)
 
 
+ModeOpt = Annotated[
+    Mode | None,
+    typer.Option(
+        "--mode",
+        help="ask, investigate, plan, and review change nothing and answer; implement and "
+        "autopilot change files in a worktree; verify runs the checks. Default: read from the "
+        "request",
+    ),
+]
+
+
 def _compile(
-    raw: str, repo: Repo, backend: Backend | None, interactive: bool
+    raw: str, repo: Repo, backend: Backend | None, interactive: bool, mode: Mode | None = None
 ) -> tuple[Compiled, int]:
     answers: dict[str, str] = {}
     with err.status(f"compiling with {backend.name if backend else 'offline'}..."):
-        compiled = compile_task(raw, repo, backend, answers)
+        compiled = compile_task(raw, repo, backend, answers, mode)
     for _ in range(MAX_ROUNDS):
         if not (compiled.spec.questions and interactive):
             break
@@ -127,7 +140,8 @@ def _compile(
         for question, answer in asked.items():
             memory.propose(repo, question, answer)
         with err.status("recompiling with your answers..."):
-            compiled = compile_task(raw, repo, backend, answers)
+            compiled = compile_task(raw, repo, backend, answers, mode)
+    backend = backend if compiled.usage else None  # only a change is compiled by a model
     compile_id = store.record(
         repo.root,
         backend.name if backend else "offline",
@@ -146,10 +160,13 @@ def _report(compiled: Compiled, text: str) -> None:
     cost = f", ${u.cost_usd:.4f}" if u and u.cost_usd is not None else ""
     took = f", {u.seconds:.1f}s" if u else ""
     status = "ready" if compiled.spec.ready else "needs answers"
-    err.print(
-        f"[dim]{compiled.spec.kind}, risk {compiled.spec.risk}, {status}, "
-        f"≈{estimate_tokens(text)} tokens{took}{cost}[/dim]"
+    err.print(f"[dim]{compiled.spec.mode}: {compiled.spec.mode_reason}[/dim]", highlight=False)
+    about = (
+        "changes nothing"
+        if compiled.spec.mode in READ_ONLY
+        else f"{compiled.spec.kind}, risk {compiled.spec.risk}, {status}"
     )
+    err.print(f"[dim]{about}, prompt ≈{estimate_tokens(text)} tokens{took}{cost}[/dim]")
 
 
 @app.command("compile")
@@ -164,13 +181,14 @@ def compile_cmd(
     copy: Annotated[
         bool, typer.Option("--copy", help="Also copy the prompt to the clipboard")
     ] = False,
+    mode: ModeOpt = None,
     repo_root: RepoOpt = Path("."),
 ) -> None:
     """Compile a request into a task spec and print it."""
     raw = _read_request(request)
     try:
         repo = scan(repo_root)
-        compiled, _ = _compile(raw, repo, _backend(backend, model, repo), sys.stdin.isatty())
+        compiled, _ = _compile(raw, repo, _backend(backend, model, repo), sys.stdin.isatty(), mode)
     except BackendError as e:
         err.print(f"[red]backend failed:[/red] {e}")
         raise typer.Exit(2) from e
@@ -201,16 +219,26 @@ def run(
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip the confirmation")] = False,
     headless: Annotated[
         bool,
-        typer.Option(help="Run the agent in a worktree, verify, and fix refuted checks"),
+        typer.Option(
+            help="Run without a terminal session: a change in a worktree, verified; an answer in "
+            "place"
+        ),
     ] = False,
+    mode: ModeOpt = None,
     resume: Annotated[
         int | None, typer.Option("--resume", help="Continue a headless run by its id")
     ] = None,
-    max_rounds: Annotated[int, typer.Option(help="Fix rounds after the first attempt")] = 2,
-    max_tokens: Annotated[int, typer.Option(help="Stop before a turn past this total")] = (
-        loop.Limits().max_tokens
-    ),
-    max_usd: Annotated[float | None, typer.Option(help="Stop before a turn past this cost")] = None,
+    max_rounds: Annotated[
+        int | None, typer.Option(help="Fix rounds after the first attempt. Default: by the mode")
+    ] = None,
+    max_tokens: Annotated[
+        int | None,
+        typer.Option(
+            help="JAMNIK's budget for the run: stop past this many processed tokens. Default: by "
+            "the mode"
+        ),
+    ] = None,
+    max_usd: Annotated[float | None, typer.Option(help="Stop past this cost")] = None,
     review: Annotated[
         bool, typer.Option(help="Allow the model review at the deep level (one model call)")
     ] = True,
@@ -236,6 +264,8 @@ def run(
     Interactive by default: the agent opens in this terminal. With --headless the agent runs
     in a new git worktree, `jamnik verify` checks its work, refuted checks go back to the same
     session, and the result is committed to the run's branch. Exit code 0 means verified.
+    A request that asks for no change runs in your checkout and prints the agent's answer;
+    exit code 0 then means it answered.
     """
     repo = scan(repo_root)
     saved = config.resolve("implement", repo.root).choice
@@ -252,17 +282,21 @@ def run(
     raw = _read_request(request)
     try:
         compiled, compile_id = _compile(
-            raw, repo, _backend(backend, model, repo), sys.stdin.isatty() and not headless
+            raw, repo, _backend(backend, model, repo), sys.stdin.isatty() and not headless, mode
         )
     except BackendError as e:
         err.print(f"[red]backend failed:[/red] {e}")
         raise typer.Exit(2) from e
     text = render(compiled.spec, loop.TARGETS[agent])
+    if compiled.spec.mode is Mode.VERIFY and not headless:  # no agent, so no terminal session
+        _require_trust(repo)
+        headless = True
     if headless:
         _report(compiled, text)
-        limits = loop.Limits(
-            max_rounds=max_rounds, max_tokens=max_tokens, max_usd=max_usd, level=level
-        )
+        chosen = compiled.spec.mode
+        limits = loop.limits_for(chosen, max_rounds, max_tokens, max_usd, level)
+        if chosen is Mode.VERIFY:
+            agent, agent_model, effort = "", None, None
         reviewer = config.resolve("review", repo.root)
         try:
             state = loop.start(
@@ -277,9 +311,15 @@ def run(
                 None if reviewer.scope is config.Scope.DEFAULT else reviewer.choice,
             )
         except (ValueError, subprocess.CalledProcessError) as e:
-            err.print(f"[red]cannot start a headless run:[/red] {e}")
+            err.print(f"[red]cannot start a run:[/red] {e}")
             raise typer.Exit(2) from e
-        err.print(f"[dim]run #{state.id} in {state.worktree} on {state.branch}[/dim]")
+        if state.isolated:
+            err.print(f"[dim]run #{state.id} in {state.worktree} on {state.branch}[/dim]")
+            if left := repo.dirty():
+                err.print(
+                    f"[yellow]{len(left)} uncommitted files stay out of it: the run starts from "
+                    "your last commit[/yellow]"
+                )
         _drive(state, compiled.spec, review)
         return
     err.print(text)
@@ -297,6 +337,36 @@ def run(
             else ["-c", f"model_reasoning_effort={json.dumps(effort)}"]
         )
     os.execvp(agent, [agent, *options, text])
+
+
+@app.command()
+def ask(
+    question: Annotated[list[str] | None, typer.Argument()] = None,
+    mode: Annotated[
+        Mode | None, typer.Option("--mode", help="ask, investigate, plan, or review")
+    ] = None,
+    agent: Annotated[str | None, typer.Option("--agent", "-a", help="claude or codex")] = None,
+    max_tokens: Annotated[
+        int | None, typer.Option(help="JAMNIK's budget for the answer, in processed tokens")
+    ] = None,
+    repo_root: RepoOpt = Path("."),
+) -> None:
+    """Ask about this project. One agent turn in your checkout; nothing is changed, no worktree
+    is made, and the answer goes to stdout. Continue it with `jamnik runs reply`."""
+    raw = _read_request(question)
+    if mode is None:
+        mode = found if (found := route(raw).mode) in READ_ONLY else Mode.ASK
+    if mode not in READ_ONLY:
+        raise typer.BadParameter(f"{mode} is not a question; use `jamnik run --mode {mode}`")
+    run(
+        request=[raw],
+        agent=agent,
+        backend="offline",
+        headless=True,
+        mode=mode,
+        max_tokens=max_tokens,
+        repo_root=repo_root,
+    )
 
 
 def _resume_headless(repo: Repo, run_id: int, review: bool) -> None:
@@ -319,18 +389,24 @@ def _drive(state: loop.RunState, spec: TaskSpec, review: bool) -> None:
     signal.signal(signal.SIGINT, signal.default_int_handler)
     who = state.reviewer
     reviewer = None
+    if not state.isolated:
+        review = False
     if review and who:
         reviewer = make_backend(who.provider, who.model, who.effort)
     elif review:
         reviewer = make_backend(state.agent, state.model, state.effort)
+    # Verify mode calls no agent, so it has no name; the loop never starts this one.
+    agent = make_agent(
+        state.agent or "codex",
+        state.model,
+        state.user_tools,
+        state.effort,
+        read_only=not state.isolated,
+    )
+    doing = f"{state.agent} working in" if state.agent else "running the checks in"
     try:
-        with err.status(f"run #{state.id}: {state.agent} working in {state.worktree}..."):
-            state = loop.drive(
-                state,
-                spec,
-                make_agent(state.agent, state.model, state.user_tools, state.effort),
-                reviewer,
-            )
+        with err.status(f"run #{state.id}: {doing} {state.worktree}..."):
+            state = loop.drive(state, spec, agent, reviewer)
     except loop.RunBusy as e:
         err.print(f"[red]{e}[/red]")
         raise typer.Exit(2) from e
@@ -339,10 +415,12 @@ def _drive(state: loop.RunState, spec: TaskSpec, review: bool) -> None:
         err.print(f"continue with: jamnik run --resume {state.id}")
         raise typer.Exit(130) from None
     _report_run(state)
-    raise typer.Exit(0 if state.status is loop.Status.VERIFIED else 1)
+    raise typer.Exit(0 if state.status in (loop.Status.VERIFIED, loop.Status.ANSWERED) else 1)
 
 
 RUN_STYLE = {
+    loop.Status.ANSWERED: "green",
+    loop.Status.NO_CHANGE: "dim",
     loop.Status.VERIFIED: "green",
     loop.Status.REFUTED: "red",
     loop.Status.FAILED: "red",
@@ -353,27 +431,28 @@ RUN_STYLE = {
 
 
 def _report_run(state: loop.RunState) -> None:
+    if state.mode in READ_ONLY:
+        if state.message:
+            typer.echo(state.message)
+        _report_spend(state)
+        if state.session and state.closed is None:
+            err.print(f'[dim]go on:     jamnik runs reply {state.id} "..."[/dim]')
+        return
+    if state.message and not (state.bundle and state.bundle.changed_files):
+        typer.echo(state.message)  # without a change the reply is all there is
     if found := report.of_run(state):
         _print_report(found)
     if state.review and not state.review.findings:
         err.print("[dim]review: no problems found[/dim]")
-    if state.message:
-        err.print(f"[dim]agent: {state.message[:600]}[/dim]")
-    if state.note:
-        err.print(f"[yellow]{state.note[:600]}[/yellow]")
+    if state.message and state.bundle and state.bundle.changed_files:
+        err.print(f"[dim]agent: {state.message[:2000]}[/dim]")
     if state.preexisting:
         err.print(f"[yellow]failed before the run too: {', '.join(state.preexisting)}[/yellow]")
     if state.bundle:
         _print_confinement(state.bundle.runs)
-    asked = " ".join(p for p in (state.agent, state.model or "default model", state.effort) if p)
-    used = f"; it reported {', '.join(state.models)}" if state.models else ""
-    err.print(f"[dim]ran on {asked}{used}[/dim]")
-    style = RUN_STYLE[state.status]
-    cost = f", ${state.cost_usd:.4f}" if state.cost_usd else ""
-    err.print(
-        f"[{style}]run #{state.id} {state.status}[/{style}] after {state.rounds} fix rounds, "
-        f"{state.tokens} tokens{cost}, {state.agent_seconds:.0f}s in the agent"
-    )
+    _report_spend(state)
+    if not state.isolated or state.closed:
+        return
     if state.commit:
         err.print(f"[dim]review it: git diff {state.base[:12]} {state.branch}[/dim]")
     else:
@@ -381,6 +460,46 @@ def _report_run(state: loop.RunState) -> None:
     if state.phase is loop.Phase.DONE:
         err.print(f"[dim]take it:   jamnik runs take {state.id}[/dim]")
         err.print(f"[dim]drop it:   jamnik runs drop {state.id}[/dim]")
+    elif state.status is loop.Status.OVER_BUDGET and state.session:
+        err.print(f"[dim]go on:     jamnik runs reply {state.id}   (the same budget again)[/dim]")
+        err.print(f"[dim]drop it:   jamnik runs drop {state.id}[/dim]")
+
+
+def _report_spend(state: loop.RunState) -> None:
+    if state.note:
+        err.print(f"[yellow]{state.note[:600]}[/yellow]")
+    style = RUN_STYLE[state.status]
+    rounds = f" after {state.rounds} fix rounds" if state.rounds else ""
+    said = f"[{style}]run #{state.id} {state.status.replace('_', ' ')}[/{style}]{rounds}"
+    if not state.agent:
+        err.print(f"{said}; no model was called")
+        return
+    asked = " ".join(p for p in (state.agent, state.model or "default model", state.effort) if p)
+    used = f"; it reported {', '.join(state.models)}" if state.models else ""
+    err.print(f"[dim]ran on {asked}{used}[/dim]")
+    err.print(f"{said}, {state.agent_seconds:.0f}s in the agent")
+    if spend := usage.of_run(state):
+        _print_spend(spend)
+
+
+def _print_spend(u: usage.RunUsage) -> None:
+    calls = f" in {u.requests} model calls" if u.requests else ""
+    cost = f", about ${u.cost_usd:.2f} at API prices by the CLI's estimate" if u.cost_usd else ""
+    err.print(f"[dim]{u.processed:,} tokens processed{calls}{cost}[/dim]", highlight=False)
+    again = f", {u.cached_input:,} read again from cache" if u.cached_input is not None else ""
+    err.print(
+        f"[dim]  {u.fresh_input:,} new input{again}, {u.output:,} output[/dim]", highlight=False
+    )
+    if u.peak_context:
+        err.print(f"[dim]  largest context {u.peak_context:,} tokens[/dim]", highlight=False)
+    for cause in u.causes:
+        err.print(f"[dim]  {cause}[/dim]", highlight=False)
+    if usage.warns(u):
+        err.print(
+            f"[yellow]{u.budget_spent:,} of the {u.budget:,} tokens JAMNIK allows this run. This is "
+            "JAMNIK's own budget, not your plan's limit; --max-tokens changes it.[/yellow]",
+            highlight=False,
+        )
 
 
 runs_app = typer.Typer(help="Headless runs: list them, take a run's change, or drop it.")
@@ -395,7 +514,7 @@ def runs(ctx: typer.Context, limit: int = 10, repo_root: RepoOpt = Path(".")) ->
     for raw in store.runs(scan(repo_root).root, limit):
         s = loop.RunState.model_validate_json(raw)
         style = RUN_STYLE[s.status]
-        where = s.closed or s.branch
+        where = s.closed or s.branch or s.mode
         if s.status is loop.Status.RUNNING and loop.holder(s.id) is None:
             where = f"interrupted, continue with: jamnik run --resume {s.id}"
         err.print(
@@ -444,6 +563,24 @@ def runs_show(run_id: int, repo_root: RepoOpt = Path(".")) -> None:
     if state.bundle and state.bundle.changed_files:
         err.print(f"[dim]changed: {', '.join(state.bundle.changed_files)}[/dim]")
     err.print(f"[dim]trace: {trace_path(state.id)}[/dim]", soft_wrap=True)
+
+
+@runs_app.command("reply")
+def runs_reply(
+    run_id: int,
+    text: Annotated[list[str] | None, typer.Argument()] = None,
+    repo_root: RepoOpt = Path("."),
+) -> None:
+    """Ask a follow-up in the same agent session, or let a run its budget stopped go on. Uses one
+    more agent turn."""
+    repo = scan(repo_root)
+    _require_trust(repo)
+    try:
+        state = loop.reply(_run_or_exit(repo_root, run_id), " ".join(text or []).strip() or None)
+    except loop.ReplyRefused as e:
+        err.print(f"[red]{e}[/red]")
+        raise typer.Exit(1) from e
+    _resume_headless(repo, state.id, review=True)
 
 
 @runs_app.command("take")

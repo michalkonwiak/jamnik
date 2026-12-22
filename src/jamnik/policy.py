@@ -9,7 +9,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from jamnik.ir import Kind, Risk, StayIn
+from jamnik import intent
+from jamnik.ir import Kind, Mode, Risk, StayIn
 from jamnik.repo import IDENTIFIER, Repo
 
 _KIND_PATTERNS: dict[Kind, tuple[str, ...]] = {
@@ -67,21 +68,6 @@ _KIND_PATTERNS: dict[Kind, tuple[str, ...]] = {
     ),
     Kind.TEST: (r"\badd tests?\b", r"\bcoverage", r"\btest(?:y|ów)?\b", r"\bpokryci"),
     Kind.DOCS: (r"\bdocs?\b", r"\breadme", r"\bdocument", r"\bdokumentacj", r"\bopisz"),
-    Kind.REVIEW: (r"\breview", r"\baudit", r"\bprzejrzyj", r"\bzrecenzuj", r"\baudyt"),
-    Kind.INVESTIGATE: (
-        r"\bwhy\b",
-        r"\bhow does",
-        r"\bexplain",
-        r"\binvestigate",
-        r"\bwhere is",
-        r"\?\s*$",
-        r"\bdlaczego",
-        r"\bjak dzia[łl]a",
-        r"\bwyja[śs]nij",
-        r"\bzbadaj",
-        r"\bgdzie jest",
-        r"\bczy\b",
-    ),
     Kind.FEATURE: (
         r"\badd\b",
         r"\bimplement",
@@ -104,22 +90,30 @@ _PRIORITY = (
     Kind.BUGFIX,
     Kind.PERFORMANCE,
     Kind.REFACTOR,
-    Kind.REVIEW,
     Kind.DOCS,
     Kind.TEST,
     Kind.FEATURE,
-    Kind.INVESTIGATE,
     Kind.CHORE,
 )
 
 
-def classify(raw: str) -> Kind:
+_KIND_OF_MODE = {
+    Mode.ASK: Kind.INVESTIGATE,
+    Mode.INVESTIGATE: Kind.INVESTIGATE,
+    Mode.PLAN: Kind.INVESTIGATE,
+    Mode.REVIEW: Kind.REVIEW,
+    Mode.VERIFY: Kind.CHORE,
+}
+
+
+def classify(raw: str, mode: Mode | None = None) -> Kind:
+    """The kind of task. The mode comes first: only a request that changes something has a kind
+    of change, and one that changes nothing never gets the steps and checks of one."""
+    mode = mode or intent.route(raw).mode
+    if kind := _KIND_OF_MODE.get(mode):
+        return kind
     text = raw.lower()
     hits = {k: sum(bool(re.search(p, text)) for p in ps) for k, ps in _KIND_PATTERNS.items()}
-    if hits[Kind.FEATURE]:
-        # "dodaj review oparte na regułach" asks for a change; "review" is its object. A change
-        # misread as read-only gets every edit refuted, so a build verb outranks "review".
-        hits[Kind.REVIEW] = 0
     best = max(hits.values())
     if best == 0:
         return Kind.FEATURE
@@ -232,6 +226,11 @@ _UNATTENDED_RISK_STEPS: dict[Risk, tuple[str, ...]] = {
     ),
 }
 
+AUTOPILOT_STEP = (
+    "Settle the plan before the first edit. In your report give it in a few lines: the steps, what "
+    "each one touched, and what you decided on the user's behalf."
+)
+
 _EDIT = r"(?:zmie[nń]\w*|edytuj|modyfikuj|ruszaj|dotykaj|change|edit|touch|modify)"
 _ONLY = r"(?:tylko|wy[lł][aą]cznie|only)"
 _SCOPE = re.compile(rf"\b(?:{_EDIT}\s+{_ONLY}|{_ONLY}\s+{_EDIT})\s+(.*)", re.IGNORECASE)
@@ -341,6 +340,41 @@ def is_followup(raw: str, repo: Repo) -> bool:
 
 
 _READ_ONLY = (Kind.INVESTIGATE, Kind.REVIEW)
+
+# What a read-only mode owes the user. The agent's reply is the whole result, so the contract is
+# about the reply: a few lines, because every token here is read again on each of the agent's
+# model calls. "Read parts of large files" is measured, not style: in the run behind ADR 0029
+# one stylesheet read whole was half of the context.
+_READING = (
+    "Change no files. Search before you read, and read only the parts of large files you need."
+)
+_CONTRACT: dict[Mode, tuple[str, ...]] = {
+    Mode.ASK: (
+        "Answer the question. Start with the answer, then only what supports it.",
+        _READING,
+    ),
+    Mode.INVESTIGATE: (
+        "Find out what is asked. Start with the conclusion, then the evidence as file:line.",
+        "Say which claims you verified and which you inferred.",
+        _READING,
+    ),
+    Mode.PLAN: (
+        "Write the plan, do not carry it out: the steps in order, the files each one touches, "
+        "how to check it, and the risks. Name the decisions only the user can make.",
+        _READING,
+    ),
+    Mode.REVIEW: (
+        "Start with your verdict. Then the findings, most important first, each with file:line "
+        "and what goes wrong because of it. Say so when there is nothing important to fix.",
+        _READING,
+    ),
+}
+
+
+def contract(mode: Mode) -> tuple[str, ...]:
+    return _CONTRACT[mode]
+
+
 CHECK_ROLES = ("test", "lint", "typecheck", "check")
 
 

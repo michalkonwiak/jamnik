@@ -4,6 +4,11 @@
                                          \\--passed, high risk--> review (findings to the user)
                                           \\--passed--> commit to the run's branch
 
+That is the path of a change. Other work takes a shorter one (ADR 0029): a question, an
+investigation, a plan, or a review is one agent turn in the user's own checkout, without a
+worktree, a branch, or checks, and its result is the reply; `verify` runs the repository's checks
+there and calls no model. A run is isolated only when it may edit.
+
 The orchestrator owns proof. The agent edits; `verify` decides from exit codes, and only a
 refuted check or a high-risk task costs another model turn. Every phase ends in a checkpoint,
 so `resume` continues a run after a crash from the last finished phase. A phase that was cut
@@ -16,7 +21,8 @@ import os
 import re
 import subprocess
 import tempfile
-from collections.abc import Generator, Sequence
+import time
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from enum import StrEnum
 from pathlib import Path
@@ -24,11 +30,12 @@ from pathlib import Path
 from pydantic import Field
 
 from jamnik import policy, store, trust
-from jamnik.agents import Agent, Turn, command_prefixes
-from jamnik.backends import Backend, BackendError, Usage
-from jamnik.compiler import strict_schema
+from jamnik.agents import Agent, Limit, Turn, command_prefixes
+from jamnik.backends import Backend, BackendError, Live, Step, Usage
+from jamnik.compiler import EDITING, strict_schema
 from jamnik.config import Choice
-from jamnik.ir import Assumption, Kind, Model, Risk, TaskSpec
+from jamnik.intent import READ_ONLY
+from jamnik.ir import Assumption, Kind, Mode, Model, Risk, TaskSpec
 from jamnik.render import Target, render
 from jamnik.repo import SECRET, SKIP_DIRS, Repo, git_argv, scan
 from jamnik.trace import Tracer
@@ -36,6 +43,9 @@ from jamnik.verify import Bundle, Verdict, VerifyLevel, failing_at, verify
 
 TARGETS = {"codex": Target.CODEX, "claude": Target.CLAUDE}
 DIFF_CHARS = 20_000
+MESSAGE_CHARS = 60_000
+STEPS_KEPT = 300
+PROGRESS_EVERY_S = 1.0
 
 
 class Phase(StrEnum):
@@ -50,11 +60,27 @@ class Phase(StrEnum):
 
 class Status(StrEnum):
     RUNNING = "running"
+    ANSWERED = "answered"  # a read-only run that has its reply
+    NO_CHANGE = "no_change"  # the agent finished and left every file as it was
     VERIFIED = "verified"
     REFUTED = "refuted"
     INCONCLUSIVE = "inconclusive"
     OVER_BUDGET = "over_budget"
     FAILED = "failed"
+
+
+# JAMNIK's own stop, in tokens the model calls of a run process, cached ones included. It is a
+# guard against a runaway session, set by judgment from the few runs recorded so far, and has
+# nothing to do with the limits of the user's plan.
+TOKEN_BUDGET = {
+    Mode.ASK: 600_000,
+    Mode.PLAN: 1_000_000,
+    Mode.INVESTIGATE: 1_500_000,
+    Mode.REVIEW: 1_500_000,
+    Mode.IMPLEMENT: 2_000_000,
+    Mode.VERIFY: 1,  # calls no model
+    Mode.AUTOPILOT: 4_000_000,
+}
 
 
 class Limits(Model):
@@ -70,6 +96,7 @@ class Closed(StrEnum):
 
     TAKEN = "taken"
     DROPPED = "dropped"
+    EMPTY = "empty"  # JAMNIK removed the worktree itself: nothing in it differed from the base
 
 
 class ReviewFinding(Model):
@@ -80,6 +107,11 @@ class ReviewFinding(Model):
 class Review(Model):
     approve: bool
     findings: list[ReviewFinding]
+
+
+class Exchange(Model):
+    question: str
+    answer: str | None = None
 
 
 class RunState(Model):
@@ -94,6 +126,9 @@ class RunState(Model):
     # Who does the deep level's review. None: the agent's own provider and model.
     reviewer: Choice | None = None
     user_tools: bool = False
+    mode: Mode = Mode.IMPLEMENT
+    # Where the agent works. Without a branch it is the user's own checkout, which JAMNIK then
+    # never stages, commits, resets, or removes.
     worktree: str
     branch: str
     base: str
@@ -107,6 +142,9 @@ class RunState(Model):
     reviewed: bool = False
     tokens: int = 0
     cost_usd: float = 0.0
+    # What was spent before the user let the run go on: each stretch has the whole budget.
+    budgeted_tokens: int = 0
+    budgeted_usd: float = 0.0
     agent_seconds: float = 0.0
     bundle: Bundle | None = None
     verified_tree: str | None = None
@@ -114,12 +152,46 @@ class RunState(Model):
     feedback: str | None = None
     commit: str | None = None
     message: str | None = None
+    # What a read-only run was asked and answered, follow-ups included.
+    exchanges: list[Exchange] = Field(default_factory=list[Exchange])
+    # The next message to the session, when the user wrote one.
+    reply: str | None = None
+    # Each model call the CLI showed, oldest first, and the turn in progress.
+    steps: list[Step] = Field(default_factory=list[Step])
+    live: Live | None = None
     note: str | None = None
     evidence_ids: list[int] = Field(default_factory=list[int])
     preexisting: list[str] = Field(default_factory=list[str])
     # Checks already run at the base commit to learn whether they failed before the run.
     baselined: list[str] = Field(default_factory=list[str])
     closed: Closed | None = None
+
+    @property
+    def isolated(self) -> bool:
+        return bool(self.branch)
+
+    @property
+    def budget_spent(self) -> int:
+        return self.tokens - self.budgeted_tokens
+
+
+def limits_for(
+    mode: Mode,
+    max_rounds: int | None = None,
+    max_tokens: int | None = None,
+    max_usd: float | None = None,
+    level: VerifyLevel | None = None,
+) -> Limits:
+    """What the user set, and for the rest what the mode calls for. Autopilot buys more proof:
+    the deep level, with its model review, and more rounds to fix what the checks refute."""
+    autopilot = mode is Mode.AUTOPILOT
+    rounds = max_rounds if max_rounds is not None else (4 if autopilot else 2)
+    return Limits(
+        max_rounds=rounds,
+        max_tokens=max_tokens or TOKEN_BUDGET[mode],
+        max_usd=max_usd,
+        level=level or (VerifyLevel.DEEP if autopilot else None),
+    )
 
 
 REVIEW_SYSTEM = """You review a change made by a coding agent against its task spec.
@@ -214,21 +286,29 @@ def start(
     effort: str | None = None,
     reviewer: Choice | None = None,
 ) -> RunState:
-    """Reserve a run, create its worktree on a new branch from HEAD, and checkpoint."""
-    if not repo.is_git:
+    """Reserve a run and checkpoint it. A run that may edit gets a worktree on a new branch from
+    HEAD; any other works in the checkout as it is, uncommitted changes included, because those
+    are what the user is asking about."""
+    isolated = spec.mode in EDITING
+    if isolated and not repo.is_git:
         raise ValueError("a headless run needs a git repository with at least one commit")
     trust.require(repo.root)
     run_id = store.new_run(repo.root)
-    base = git(repo.root, "rev-parse", "HEAD")
-    branch = f"jamnik/run-{run_id}"
-    path = worktree_root() / f"{repo.root.name}-{run_id}"
-    if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        git(repo.root, "worktree", "add", "-q", "-b", branch, str(path), base)
+    branch, base, path = "", "", repo.root
+    if isolated:
+        try:
+            base = git(repo.root, "rev-parse", "HEAD")
+            branch, path = _free(repo, run_id)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            git(repo.root, "worktree", "add", "-q", "-b", branch, str(path), base)
+        except BaseException:
+            store.forget_run(run_id)
+            raise
     state = RunState(
         id=run_id,
         repo=str(repo.root),
         compile_id=compile_id,
+        mode=spec.mode,
         agent=agent_name,
         model=model,
         effort=effort,
@@ -238,9 +318,61 @@ def start(
         branch=branch,
         base=base,
         limits=limits,
+        phase=Phase.VERIFY if spec.mode is Mode.VERIFY else Phase.EXECUTE,
+        exchanges=[Exchange(question=spec.raw)] if spec.mode in READ_ONLY else [],
     )
     save(state)
     return state
+
+
+def _free(repo: Repo, run_id: int) -> tuple[str, Path]:
+    """A branch and a directory nobody has. Ids restart with a new store, and the repository
+    remembers the branches of the old one."""
+    for n in range(1, 1000):
+        name = f"run-{run_id}" if n == 1 else f"run-{run_id}-{n}"
+        path = worktree_root() / f"{repo.root.name}-{name.removeprefix('run-')}"
+        if not path.exists() and not git(repo.root, "branch", "--list", f"jamnik/{name}"):
+            return f"jamnik/{name}", path
+    raise ValueError(f"every branch name for run {run_id} is taken; delete old jamnik/ branches")
+
+
+class ReplyRefused(Exception):
+    """The run has nothing to continue; it is left as it was."""
+
+
+CONTINUE = "Continue where you stopped."
+
+
+def reply(state: RunState, text: str | None = None) -> RunState:
+    """Set a run up for another turn in the same session: a follow-up to an answer, or more room
+    for a run its budget stopped. Either gets the run's whole budget again.
+    The caller then drives it."""
+    if state.closed:
+        raise ReplyRefused(f"run #{state.id} was {state.closed}")
+    if state.status is Status.RUNNING:
+        raise ReplyRefused(f"run #{state.id} is still working")
+    if state.isolated and state.status is not Status.OVER_BUDGET:
+        raise ReplyRefused("only an answer or a run stopped by its budget can continue")
+    if not state.session or state.mode is Mode.VERIFY:
+        raise ReplyRefused(f"run #{state.id} has no agent session to continue")
+    update: dict[str, object] = {
+        "status": Status.RUNNING,
+        "note": None,
+        "budgeted_tokens": state.tokens,
+        "budgeted_usd": state.cost_usd,
+    }
+    if not state.isolated:
+        asked = text or CONTINUE
+        update |= {
+            "phase": Phase.EXECUTE,
+            "reply": asked,
+            "exchanges": [*state.exchanges, Exchange(question=asked)],
+        }
+    elif state.phase is Phase.EXECUTE:  # stopped mid-way; a fix turn has its feedback waiting
+        update["reply"] = text or CONTINUE
+    continued = state.model_copy(update=update)
+    save(continued)
+    return continued
 
 
 def save(state: RunState) -> None:
@@ -295,7 +427,13 @@ def _phase(state: RunState, spec: TaskSpec, agent: Agent, reviewer: Backend | No
 def _prompt(state: RunState, spec: TaskSpec) -> str:
     """The spec for a first turn, only the feedback for a resumed one. Without a session to
     resume, a fix turn starts fresh and needs both."""
+    if state.reply:
+        return state.reply
+    if state.mode in READ_ONLY:
+        return render(spec, TARGETS[state.agent])
     unattended = policy.workflow(spec.kind, spec.risk, unattended=True)
+    if state.mode is Mode.AUTOPILOT:
+        unattended = (*unattended, policy.AUTOPILOT_STEP)
     task = render(
         spec.model_copy(
             update={"workflow": unattended, "questions": (), "assumptions": _decide(spec)}
@@ -329,8 +467,30 @@ def _decide(spec: TaskSpec) -> tuple[Assumption, ...]:
 
 def _over_budget(state: RunState) -> bool:
     cap = state.limits
-    return state.tokens >= cap.max_tokens or (
-        cap.max_usd is not None and state.cost_usd >= cap.max_usd
+    return state.budget_spent >= cap.max_tokens or (
+        cap.max_usd is not None and state.cost_usd - state.budgeted_usd >= cap.max_usd
+    )
+
+
+def _progress(state: RunState) -> Callable[[Live], None]:
+    """Checkpoints the turn in progress now and then, so a front end can show it."""
+    last = 0.0
+
+    def tell(live: Live) -> None:
+        nonlocal last
+        if (now := time.monotonic()) - last >= PROGRESS_EVERY_S:
+            last = now
+            save(state.model_copy(update={"live": live}))
+
+    return tell
+
+
+def _limit(state: RunState) -> Limit:
+    cap = state.limits
+    return Limit(
+        tokens=cap.max_tokens - state.budget_spent,
+        usd=None if cap.max_usd is None else cap.max_usd - state.cost_usd + state.budgeted_usd,
+        progress=_progress(state),
     )
 
 
@@ -340,20 +500,25 @@ def _agent_turn(state: RunState, agent: Agent, prompt: str, spec: TaskSpec) -> R
             update={"status": Status.OVER_BUDGET, "note": "token or cost cap reached"}
         )
     repo = scan(Path(state.worktree))
+    # A question needs no command of the repository run; looking into one may.
+    runs_checks = state.isolated or state.mode is Mode.INVESTIGATE
     allowed = command_prefixes(
-        [c.command for role in policy.CHECK_ROLES if (c := repo.command(role))]
+        [c.command for role in policy.CHECK_ROLES if (c := repo.command(role)) and runs_checks]
     )
+    before = {} if state.isolated else _stamps(repo)
     turn: Turn
-    if state.session and state.phase is Phase.FIX:
-        turn = agent.resume(state.session, prompt, state.worktree, allowed)
+    resumed = bool(state.session) and (state.phase is Phase.FIX or state.reply is not None)
+    if state.session and resumed:
+        turn = agent.resume(state.session, prompt, state.worktree, allowed, _limit(state))
     else:
-        turn = agent.start(prompt, state.worktree, allowed)
+        turn = agent.start(prompt, state.worktree, allowed, _limit(state))
     usage = turn.usage
-    if turn.session_usage and state.session_usage and state.phase is Phase.FIX:
+    if turn.session_usage and state.session_usage and resumed:
         usage = usage.since(state.session_usage)
+    fixing = state.phase is Phase.FIX
     store.record_call(
         Path(state.repo),
-        "fix" if state.phase is Phase.FIX else "implement",
+        "fix" if fixing else "implement" if state.isolated else "answer",
         agent.name,
         agent.model,
         agent.effort,
@@ -362,20 +527,81 @@ def _agent_turn(state: RunState, agent: Agent, prompt: str, spec: TaskSpec) -> R
         run_id=state.id,
         compile_id=state.compile_id,
     )
-    update = {
+    message = turn.message[:MESSAGE_CHARS].strip() or None
+    update: dict[str, object] = {
         "session": turn.session or state.session,
         "session_usage": turn.usage if turn.session_usage else None,
         "models": list(dict.fromkeys([*state.models, *usage.models])),
         "tokens": state.tokens + usage.tokens,
         "cost_usd": state.cost_usd + (usage.cost_usd or 0.0),
         "agent_seconds": state.agent_seconds + usage.seconds,
-        "rounds": state.rounds + (state.phase is Phase.FIX),
-        "phase": Phase.VERIFY,
-        "message": turn.message[-1500:] or None,
+        "steps": [*state.steps, *turn.steps][-STEPS_KEPT:],
+        "live": None,
+        "message": message,
     }
+    if state.exchanges:
+        last = state.exchanges[-1].model_copy(update={"answer": message})
+        update["exchanges"] = [*state.exchanges[:-1], last]
     if turn.error:
         update |= {"status": Status.FAILED, "note": f"{agent.name} failed: {turn.error}"}
-    return state.model_copy(update=update)
+        return state.model_copy(update=update)
+    if turn.stopped:
+        # The phase stays, so that `reply` can go on from here.
+        note = "the run's own budget stopped the agent before it finished"
+        update |= {"status": Status.OVER_BUDGET, "note": note, "reply": None}
+        return state.model_copy(update=update)
+    update |= {"rounds": state.rounds + fixing, "phase": Phase.VERIFY, "reply": None}
+    done = state.model_copy(update=update)
+    if not state.isolated:
+        return _answered(done, _touched(before, repo))
+    return _unchanged(done) if not fixing and not _changes(done) else done
+
+
+def _stamps(repo: Repo) -> dict[str, tuple[int, int]]:
+    """When each uncommitted file was last written, and its size."""
+    out: dict[str, tuple[int, int]] = {}
+    for path in repo.changed() if repo.is_git else []:
+        try:
+            at = (repo.root / path).stat()
+        except OSError:  # a deleted file
+            out[path] = (0, 0)
+        else:
+            out[path] = (at.st_mtime_ns, at.st_size)
+    return out
+
+
+def _touched(before: dict[str, tuple[int, int]], repo: Repo) -> list[str]:
+    after = _stamps(repo)
+    return sorted(p for p in before.keys() | after.keys() if before.get(p) != after.get(p))
+
+
+def _answered(state: RunState, touched: list[str]) -> RunState:
+    """Settle a read-only run: its reply is the result, so only a missing one is a failure."""
+    if not state.message:
+        return state.model_copy(
+            update={"status": Status.FAILED, "note": f"{state.agent} failed: it gave no answer"}
+        )
+    note = None
+    if touched:
+        # The agent has no tool to edit with, so this is most likely the user's own work.
+        shown = ", ".join(touched[:5]) + (" and more" if len(touched) > 5 else "")
+        note = f"these files changed while the agent was reading: {shown}"
+    return state.model_copy(update={"phase": Phase.DONE, "status": Status.ANSWERED, "note": note})
+
+
+def _changes(state: RunState) -> bool:
+    return bool(
+        git(state.worktree, "diff", "--name-only", state.base) or scan(Path(state.worktree)).dirty()
+    )
+
+
+def _unchanged(state: RunState) -> RunState:
+    """The agent finished without a change. There is nothing to check and nothing to take, so the
+    reply is all the run has. Its worktree goes too, unless something is left in it."""
+    done = state.model_copy(update={"phase": Phase.DONE, "status": Status.NO_CHANGE})
+    if git(state.worktree, "status", "--porcelain"):
+        return done
+    return _close(done, Closed.EMPTY)
 
 
 def _baseline(state: RunState, bundle: Bundle) -> RunState:
@@ -409,7 +635,33 @@ def level_for(spec: TaskSpec, chosen: VerifyLevel | None) -> VerifyLevel:
     return VerifyLevel.DEEP if spec.risk is Risk.HIGH else VerifyLevel.STANDARD
 
 
+def _check_tree(state: RunState, spec: TaskSpec) -> RunState:
+    """Verify mode: the repository's checks on the user's checkout as it is. No model is called,
+    and nothing is changed."""
+    level = state.limits.level or VerifyLevel.STANDARD
+    bundle = verify(spec, state.compile_id, scan(Path(state.worktree)), level=level)
+    evidence_id = store.save_evidence(
+        Path(state.repo), state.compile_id, bundle.refuted, bundle.model_dump_json()
+    )
+    status, note = _settle(bundle)
+    if bundle.refuted:
+        status = Status.REFUTED
+    elif not bundle.checks:
+        note = "JAMNIK found no test, lint, or type check command in this project"
+    return state.model_copy(
+        update={
+            "bundle": bundle,
+            "evidence_ids": [evidence_id],
+            "phase": Phase.DONE,
+            "status": status,
+            "note": note,
+        }
+    )
+
+
 def _verify(state: RunState, spec: TaskSpec, reviewer: Backend | None) -> RunState:
+    if not state.isolated:
+        return _check_tree(state, spec)
     level = level_for(spec, state.limits.level)
     bundle = verify(spec, state.compile_id, scan(Path(state.worktree)), level=level)
     state = _baseline(state, bundle)
@@ -619,27 +871,28 @@ def _finish(state: RunState, spec: TaskSpec) -> RunState:
             # does not invent an author: the work stays staged for the user to commit.
             reason = (e.stderr or "").strip().splitlines()[-1:] or ["git commit failed"]
             note = f"the work is staged but not committed: {reason[0]}"
-    findings = (*state.bundle.criteria, *state.bundle.checks) if state.bundle else ()
-    status = Status.INCONCLUSIVE
-    if not changed and not policy.is_read_only(spec.kind):
-        note = "the agent changed no file"
-    elif state.bundle and state.bundle.refuted:
-        status = Status.INCONCLUSIVE
-    elif undecided := [
-        c
-        for c in (state.bundle.checks if state.bundle else ())
-        if c.verdict is not Verdict.CONFIRMED
-    ]:
-        # The Definition of Done needs the repository's checks to pass. One that could not
-        # decide (timed out, blocked by the sandbox) leaves the run unproven, not verified.
-        status = Status.INCONCLUSIVE
-        reasons = "; ".join(f"{c.id}: {c.reason}" for c in undecided[:3])
-        note = note or f"not every repository check could decide ({reasons})"
-    elif any(f.verdict is Verdict.CONFIRMED for f in findings):
-        status = Status.VERIFIED
+    if not changed:
+        status = Status.NO_CHANGE
+    else:
+        status, undecided = _settle(state.bundle) if state.bundle else (Status.INCONCLUSIVE, None)
+        note = note or undecided
     return state.model_copy(
         update={"phase": Phase.DONE, "status": status, "commit": commit, "note": note}
     )
+
+
+def _settle(bundle: Bundle) -> tuple[Status, str | None]:
+    """What the evidence amounts to, and why when it does not amount to a verdict."""
+    if bundle.refuted:
+        return Status.INCONCLUSIVE, None
+    if undecided := [c for c in bundle.checks if c.verdict is not Verdict.CONFIRMED]:
+        # The Definition of Done needs the repository's checks to pass. One that could not
+        # decide (timed out, blocked by the sandbox) leaves the run unproven, not verified.
+        reasons = "; ".join(f"{c.id}: {c.reason}" for c in undecided[:3])
+        return Status.INCONCLUSIVE, f"not every repository check could decide ({reasons})"
+    if any(f.verdict is Verdict.CONFIRMED for f in (*bundle.criteria, *bundle.checks)):
+        return Status.VERIFIED, None
+    return Status.INCONCLUSIVE, None
 
 
 class TakeRefused(Exception):
@@ -653,6 +906,8 @@ def take(state: RunState) -> tuple[RunState, list[str]]:
     could not commit, and without adding the run's commit to the user's history."""
     if state.closed:
         raise TakeRefused(f"run #{state.id} was already {state.closed}")
+    if not state.isolated:
+        raise TakeRefused(f"run #{state.id} changed nothing, so there is nothing to take")
     if state.phase is not Phase.DONE:
         raise TakeRefused(f"run #{state.id} has not finished; resume it or drop it")
     with claimed(state.id):
@@ -691,6 +946,10 @@ def drop(state: RunState) -> RunState:
 
 
 def _close(state: RunState, how: Closed) -> RunState:
+    if not state.isolated:  # its "worktree" is the user's checkout
+        closed = state.model_copy(update={"closed": how})
+        save(closed)
+        return closed
     if Path(state.worktree).exists():
         git(state.repo, "worktree", "remove", "--force", state.worktree)
     git(state.repo, "worktree", "prune")

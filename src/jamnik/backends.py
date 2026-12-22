@@ -11,11 +11,15 @@ import re
 import subprocess
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
-from jamnik.providers import launch
+from pydantic import Field
+
+from jamnik.ir import Model
+from jamnik.providers import launch, redact
 
 TIMEOUT_S = 300
 
@@ -37,6 +41,11 @@ class Usage:
     reasoning_tokens: int | None = None
     # Models the CLI reported as having answered. Empty when it does not say.
     models: tuple[str, ...] = ()
+    # How many model calls these tokens took and the largest conversation one of them read.
+    # Every call reads the whole conversation again, so the total grows with both and is not the
+    # size of the context. None when the CLI does not say.
+    requests: int | None = None
+    peak_context: int | None = None
 
     @property
     def tokens(self) -> int:
@@ -106,6 +115,197 @@ def claude_usage(env: dict[str, Any], seconds: float) -> tuple[Usage, bool]:
         cached_input_tokens=counts.get("cache_read_input_tokens"),
         cache_write_tokens=counts.get("cache_creation_input_tokens"),
     ), False
+
+
+class Source(Model):
+    """Something the agent added to its conversation, by its size there."""
+
+    label: str
+    chars: int
+    images: int = 0
+
+
+class Step(Model):
+    """One model call inside a turn, as the CLI's event stream showed it."""
+
+    context: int = Field(description="Tokens the call read: the conversation so far")
+    cached: int = Field(description="The part of them read from the provider's cache")
+    output: int
+    added: list[Source] = Field(description="What joined the conversation before this call")
+
+
+class Live(Model):
+    """A turn in progress."""
+
+    requests: int = 0
+    tokens: int = 0
+    context: int = 0
+    doing: str | None = Field(default=None, description="The agent's current action")
+
+
+_TARGETS = ("file_path", "path", "pattern", "command", "query", "url", "description")
+LABEL_CHARS = 100
+
+
+def _count(usage: dict[str, Any], key: str) -> int:
+    return int(usage.get(key) or 0)
+
+
+class ClaudeStream:
+    """Reads `claude -p --output-format stream-json` line by line.
+
+    One model call arrives as several `assistant` lines, one per content block, that repeat the
+    call's id and its usage. Adding the lines up would count a call several times, so usage is
+    kept per id. The turn's totals still come from the final `result` line alone; the stream says
+    where they came from, and stands in for them only when the turn was stopped before it.
+
+    `cap` limits the tokens of the turn. It is checked when a tool result arrives, because that is
+    when another model call is certain to follow: a turn that crosses the cap with its last call
+    keeps its answer."""
+
+    def __init__(
+        self, cwd: str, cap: int | None = None, progress: Callable[[Live], None] | None = None
+    ) -> None:
+        self.result: dict[str, Any] = {}
+        self.session: str | None = None
+        self.text = ""
+        self.stopped = False
+        self._cwd = cwd.rstrip("/") + "/"
+        self._cap = cap
+        self._progress = progress
+        self._usage: dict[str, dict[str, Any]] = {}
+        self._main: dict[str, list[Source]] = {}
+        self._tools: dict[str, str] = {}
+        self._added: list[Source] = []
+        self._doing: str | None = None
+
+    @staticmethod
+    def _given(usage: dict[str, Any]) -> int:
+        parts = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+        return sum(_count(usage, k) for k in parts)
+
+    @property
+    def tokens(self) -> int:
+        return sum(self._given(u) + _count(u, "output_tokens") for u in self._usage.values())
+
+    @property
+    def steps(self) -> list[Step]:
+        return [
+            Step(
+                context=self._given(self._usage[i]),
+                cached=_count(self._usage[i], "cache_read_input_tokens"),
+                output=_count(self._usage[i], "output_tokens"),
+                added=added,
+            )
+            for i, added in self._main.items()
+        ]
+
+    def feed(self, line: str) -> bool:
+        """False when the turn should stop."""
+        try:
+            parsed: object = json.loads(line)
+        except json.JSONDecodeError:
+            return True
+        if not isinstance(parsed, dict):
+            return True
+        event = cast(dict[str, Any], parsed)
+        self.session = event.get("session_id") or self.session
+        # The plain `json` format is the result message alone, without a type in older versions.
+        kind = event.get("type", "result")
+        if kind == "result":
+            self.result = event
+        elif kind in ("assistant", "user"):
+            message: dict[str, Any] = event.get("message") or {}
+            content: Any = message.get("content")
+            blocks = cast(list[dict[str, Any]], content if isinstance(content, list) else [])
+            nested = bool(event.get("parent_tool_use_id"))
+            if kind == "assistant":
+                self._call(message, blocks, nested)
+            else:
+                self._returned(blocks, nested)
+                if self._cap is not None and self.tokens >= self._cap:
+                    self.stopped = True
+            if self._progress:
+                self._progress(self._live())
+        return not self.stopped
+
+    def _live(self) -> Live:
+        steps = self.steps
+        return Live(
+            requests=len(self._usage),
+            tokens=self.tokens,
+            context=steps[-1].context if steps else 0,
+            doing=self._doing,
+        )
+
+    def _call(self, message: dict[str, Any], blocks: list[dict[str, Any]], nested: bool) -> None:
+        call_id = str(message.get("id"))
+        usage: dict[str, Any] = message.get("usage") or {}
+        known = self._usage.get(call_id, {})
+        self._usage[call_id] = {
+            k: max(_count(known, k), _count(usage, k))
+            for k in (
+                "input_tokens",
+                "output_tokens",
+                "cache_read_input_tokens",
+                "cache_creation_input_tokens",
+            )
+        }
+        if not nested and call_id not in self._main:
+            self._main[call_id], self._added = self._added, []
+        for block in blocks:
+            if block.get("type") == "text" and not nested:
+                self.text = str(block.get("text") or "")
+                self._doing = "Writing the reply"
+            elif block.get("type") == "tool_use":
+                self._doing = self._label(block)
+                self._tools[str(block.get("id"))] = self._doing
+
+    def _label(self, block: dict[str, Any]) -> str:
+        given: dict[str, Any] = block.get("input") or {}
+        target = next((str(given[k]) for k in _TARGETS if given.get(k)), "")
+        short = " ".join(redact(target.replace(self._cwd, "")).split())
+        return f"{block.get('name')} {short}".strip()[:LABEL_CHARS]
+
+    def _returned(self, blocks: list[dict[str, Any]], nested: bool) -> None:
+        if nested:
+            return
+        for block in blocks:
+            if block.get("type") != "tool_result":
+                continue
+            content: Any = block.get("content")
+            parts = cast(
+                list[dict[str, Any]],
+                content if isinstance(content, list) else [{"type": "text", "text": content}],
+            )
+            self._added.append(
+                Source(
+                    label=self._tools.get(str(block.get("tool_use_id")), "tool"),
+                    chars=sum(len(str(p.get("text") or "")) for p in parts),
+                    images=sum(p.get("type") == "image" for p in parts),
+                )
+            )
+
+    def usage(self, seconds: float) -> tuple[Usage, bool]:
+        """The turn's usage, and whether it covers the whole session."""
+        if self.result:
+            usage, session = claude_usage(self.result, seconds)
+        else:
+            calls = self._usage.values()
+            usage, session = (
+                Usage(
+                    seconds=seconds,
+                    input_tokens=sum(self._given(u) for u in calls),
+                    output_tokens=sum(_count(u, "output_tokens") for u in calls),
+                    cached_input_tokens=sum(_count(u, "cache_read_input_tokens") for u in calls),
+                    cache_write_tokens=sum(_count(u, "cache_creation_input_tokens") for u in calls),
+                )
+                if calls
+                else Usage(seconds=seconds),
+                False,
+            )
+        peak = max((s.context for s in self.steps), default=None)
+        return replace(usage, requests=len(self._usage) or None, peak_context=peak), session
 
 
 @dataclass(frozen=True)

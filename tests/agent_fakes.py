@@ -41,6 +41,11 @@ for path, text in step.get("write", {{}}).items():
     Path(path).write_text(text)
 if "-o" in args:
     Path(args[args.index("-o") + 1]).write_text(json.dumps(step["output"]))
+for event in step.get("stream", []):
+    print(json.dumps({{"session_id": "sess-1", **event}}), flush=True)
+if step.get("hang"):
+    import time
+    time.sleep(step["hang"])
 name = Path(sys.argv[0]).name
 tokens = step.get("tokens", 100)
 if name == "claude":

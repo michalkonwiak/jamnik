@@ -134,7 +134,11 @@ def connect() -> sqlite3.Connection:
 
 
 # Columns added after a table first shipped: (table, column, declaration).
-MIGRATIONS = (("memory", "refs", "TEXT"),)
+MIGRATIONS = (
+    ("memory", "refs", "TEXT"),
+    ("calls", "requests", "INTEGER"),
+    ("calls", "peak_context", "INTEGER"),
+)
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
@@ -187,7 +191,7 @@ def record(
 CALL_COLUMNS = (
     "at, repo, run_id, compile_id, role, provider, model, effort, reported, input_tokens,"
     " output_tokens, cached_input_tokens, cache_write_tokens, reasoning_tokens, cost_usd,"
-    " seconds, ok"
+    " seconds, ok, requests, peak_context"
 )
 
 
@@ -207,7 +211,7 @@ def record_call(
     CLI said it used are kept apart, so neither can pass for the other."""
     with connect() as conn:
         conn.execute(
-            f"INSERT INTO calls ({CALL_COLUMNS}) VALUES ({', '.join('?' * 17)})",
+            f"INSERT INTO calls ({CALL_COLUMNS}) VALUES ({', '.join('?' * 19)})",
             (
                 time.time(),
                 str(repo),
@@ -226,6 +230,8 @@ def record_call(
                 usage.cost_usd,
                 usage.seconds,
                 int(ok),
+                usage.requests,
+                usage.peak_context,
             ),
         )
 
@@ -358,6 +364,12 @@ def new_run(repo: Path) -> int:
             (time.time(), str(repo)),
         )
         return cur.lastrowid or 0
+
+
+def forget_run(run_id: int) -> None:
+    """Give back a reserved id whose run could not start."""
+    with connect() as conn:
+        conn.execute("DELETE FROM runs WHERE id = ? AND state = '{}'", (run_id,))
 
 
 def save_run(run_id: int, status: str, state_json: str) -> None:

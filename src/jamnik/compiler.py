@@ -17,7 +17,7 @@ from typing import Any, Literal, cast
 
 from pydantic import ValidationError
 
-from jamnik import memory, policy
+from jamnik import intent, memory, policy
 from jamnik.backends import Backend, BackendError, Usage
 from jamnik.ir import (
     AddTest,
@@ -30,6 +30,7 @@ from jamnik.ir import (
     FileRef,
     FromRepo,
     Kind,
+    Mode,
     Model,
     Observe,
     Question,
@@ -49,6 +50,7 @@ DOC_INDEX_LINES = 60
 OUTLINE_LINES = 12
 OFFLINE_DOC_SECTIONS = 3
 OFFLINE_TESTED_FILES = 3
+STARTING_POINTS = 5
 
 
 class DraftRequirement(Model):
@@ -271,16 +273,26 @@ def is_known_command(command: str, repo: Repo) -> bool:
     return any(cmd == c.command or cmd.startswith(f"{c.command} ") for c in repo.commands)
 
 
+EDITING = frozenset({Mode.IMPLEMENT, Mode.AUTOPILOT})
+CHOSEN = "You chose it."
+
+
 def compile_task(
     raw: str,
     repo: Repo,
     backend: Backend | None,
     answers: dict[str, str] | None = None,
+    mode: Mode | None = None,
 ) -> Compiled:
+    """`mode` is the user's choice; None reads it from the request (`intent.route`).
+
+    Only a change is worth a compile model. A question compiled by one costs a call before the
+    agent has read a line, and the answer is no better for it, so those compile offline."""
     answers = answers or {}
+    chosen = intent.Route(mode=mode, reason=CHOSEN) if mode else intent.route(raw)
     facts = repo.facts() + memory.relevant(repo, raw)
-    if backend is None:
-        return Compiled(_offline(raw, repo, facts), None)
+    if backend is None or chosen.mode not in EDITING:
+        return Compiled(_offline(raw, repo, facts, chosen), None)
     docs, doc_index = domain_facts(raw, repo)
     prompt = build_prompt(raw, repo, facts, answers, docs, doc_index)
     data, usage = backend.complete(SYSTEM, prompt, draft_schema())
@@ -290,7 +302,7 @@ def compile_task(
         raise BackendError(
             f"{backend.name} returned output that does not match the schema: {e}"
         ) from e
-    return Compiled(ground(draft, raw, repo, facts, answers, docs), usage)
+    return Compiled(ground(draft, raw, repo, facts, answers, docs, chosen), usage)
 
 
 def ground(
@@ -299,7 +311,8 @@ def ground(
     repo: Repo,
     facts: list[Fact],
     answers: dict[str, str],
-    docs: list[Fact] | None = None,
+    docs: list[Fact] | None,
+    chosen: intent.Route,
 ) -> TaskSpec:
     diags: list[Diagnostic] = []
 
@@ -400,7 +413,12 @@ def ground(
         if isinstance(r.origin, Stated | Answered) and r.id not in covered and r.id != "R0":
             diag("J005", Severity.WARNING, f"{r.id} has no acceptance criterion")
 
-    heuristic = policy.classify(raw)
+    kind, heuristic = draft.kind, policy.classify(raw, chosen.mode)
+    if policy.is_read_only(kind) and chosen.reason == CHOSEN:
+        kind = heuristic  # the user asked for a change; the model does not get to overrule it
+    elif policy.is_read_only(kind):
+        read = Mode.REVIEW if kind is Kind.REVIEW else Mode.INVESTIGATE
+        chosen = intent.Route(mode=read, reason="The compile model read it as work without edits.")
     if heuristic is not draft.kind:
         diag(
             "J006", Severity.INFO, f"Model kind {draft.kind} differs from keyword kind {heuristic}"
@@ -417,7 +435,8 @@ def ground(
     return _assemble(
         raw,
         draft.intent,
-        draft.kind,
+        kind,
+        chosen,
         repo,
         facts,
         reqs,
@@ -430,10 +449,12 @@ def ground(
     )
 
 
-def _offline(raw: str, repo: Repo, facts: list[Fact]) -> TaskSpec:
-    kind = policy.classify(raw)
+def _offline(raw: str, repo: Repo, facts: list[Fact], chosen: intent.Route) -> TaskSpec:
+    kind = policy.classify(raw, chosen.mode)
     query = set(query_terms(raw))
     files: list[FileRef] = []
+    if chosen.mode in intent.READ_ONLY:
+        return _question(raw, kind, chosen, repo, facts)
     idents = sorted(set(IDENTIFIER.findall(raw)))
     for path, _ in repo.search(raw, k=6):
         text = repo.text(path) or ""
@@ -456,23 +477,51 @@ def _offline(raw: str, repo: Repo, facts: list[Fact]) -> TaskSpec:
                         path=test, why=f"tests {src}", outline=repo.outline(test)[:OUTLINE_LINES]
                     )
                 )
-    rules = [
-        Fact(id=f"D{i}", claim=f'{s.path} "{s.heading}": {s.body}', source=f"{s.path}:{s.line}")
-        for i, s in enumerate(repo.doc_search(raw, matched_only=True)[:OFFLINE_DOC_SECTIONS], 1)
-    ]
+    rules = _rules(raw, repo)
     reqs = [Requirement(id="R1", text=raw, origin=Stated(quote=raw))]
     diag = Diagnostic(
         code="J000",
         severity=Severity.INFO,
         message="Offline compile: no model was used. Context is lexical matching only.",
     )
-    return _assemble(raw, raw, kind, repo, [*facts, *rules], reqs, [], (), [], [], files, [diag])
+    return _assemble(
+        raw, raw, kind, chosen, repo, [*facts, *rules], reqs, [], (), [], [], files, [diag]
+    )
+
+
+def _question(
+    raw: str, kind: Kind, chosen: intent.Route, repo: Repo, facts: list[Fact]
+) -> TaskSpec:
+    """A read-only request: the words themselves, what the user confirmed about the project, and
+    for work that surveys code, where to start. An agent finds its own way with a search, and a
+    guess it must read first costs more than it saves."""
+    remembered = [f for f in facts if f.id.startswith("M")]
+    files: list[FileRef] = []
+    rules: list[Fact] = []
+    if chosen.mode is not Mode.ASK:
+        query = set(query_terms(raw))
+        for path, _ in repo.search(raw, k=STARTING_POINTS):
+            matched = sorted(query & set(terms(path) + terms(" ".join(repo.outline(path)))))
+            files.append(FileRef(path=path, why=f"matches {', '.join(matched[:5]) or 'by name'}"))
+        rules = _rules(raw, repo)
+    reqs = [Requirement(id="R1", text=raw, origin=Stated(quote=raw))]
+    return _assemble(
+        raw, raw, kind, chosen, repo, [*remembered, *rules], reqs, [], (), [], [], files, []
+    )
+
+
+def _rules(raw: str, repo: Repo) -> list[Fact]:
+    return [
+        Fact(id=f"D{i}", claim=f'{s.path} "{s.heading}": {s.body}', source=f"{s.path}:{s.line}")
+        for i, s in enumerate(repo.doc_search(raw, matched_only=True)[:OFFLINE_DOC_SECTIONS], 1)
+    ]
 
 
 def _assemble(
     raw: str,
     intent: str,
     kind: Kind,
+    chosen: intent.Route,
     repo: Repo,
     facts: list[Fact],
     reqs: list[Requirement],
@@ -488,7 +537,7 @@ def _assemble(
     if (limit := policy.scope(raw, repo)) and not policy.is_read_only(kind):
         scoped = Criterion(id="Scope", statement=policy.describe(limit), covers=(), check=limit)
         criteria = [*criteria, scoped]
-    if history := repo.history(paths, n=5):
+    if not policy.is_read_only(kind) and (history := repo.history(paths, n=5)):
         facts = [
             *facts,
             Fact(
@@ -513,4 +562,6 @@ def _assemble(
         workflow=policy.workflow(kind, risk),
         done=policy.definition_of_done(kind, repo),
         diagnostics=tuple(diags),
+        mode=chosen.mode,
+        mode_reason=chosen.reason,
     )

@@ -11,9 +11,9 @@ Invariants the types enforce:
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Model(BaseModel):
@@ -31,6 +31,18 @@ class Kind(StrEnum):
     REVIEW = "review"
     INVESTIGATE = "investigate"
     CHORE = "chore"
+
+
+class Mode(StrEnum):
+    """What the user wants back, which decides the workflow (`intent.route`, ADR 0029)."""
+
+    ASK = "ask"  # an answer
+    INVESTIGATE = "investigate"  # findings about the repository, with evidence
+    PLAN = "plan"  # steps to a change, not the change
+    REVIEW = "review"  # an assessment of code or of a change
+    IMPLEMENT = "implement"  # a change, checked
+    VERIFY = "verify"  # the repository's checks on the tree as it is; no model
+    AUTOPILOT = "autopilot"  # a change with the most checking; only the user picks it
 
 
 class Risk(StrEnum):
@@ -153,6 +165,18 @@ class TaskSpec(Model):
     workflow: tuple[str, ...]
     done: tuple[str, ...]
     diagnostics: tuple[Diagnostic, ...]
+    mode: Mode = Mode.IMPLEMENT
+    mode_reason: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _specs_from_before_modes(cls, data: Any) -> Any:
+        """Specs stored before modes existed: their kind says whether they were read-only."""
+        if isinstance(data, dict) and "mode" not in data:
+            stored = cast(dict[str, Any], data)
+            by_kind = {"investigate": Mode.INVESTIGATE, "review": Mode.REVIEW}
+            return {**stored, "mode": by_kind.get(str(stored.get("kind")), Mode.IMPLEMENT)}
+        return data  # pyright: ignore[reportUnknownVariableType]
 
     @property
     def ready(self) -> bool:

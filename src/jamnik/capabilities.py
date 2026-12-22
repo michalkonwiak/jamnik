@@ -19,7 +19,7 @@ import tempfile
 
 from pydantic import Field
 
-from jamnik.agents import ClaudeAgent, CodexAgent
+from jamnik.agents import ClaudeAgent, CodexAgent, Limit
 from jamnik.ir import Model
 from jamnik.providers import launch
 
@@ -44,9 +44,9 @@ def flags_used(name: str) -> dict[tuple[str, ...], list[str]]:
     """For each help command, the flags JAMNIK's adapter passes to that subcommand."""
     if name == "claude":
         agent = ClaudeAgent(model="m", effort="low")
-        cmd = agent._cmd(("make test",))  # pyright: ignore[reportPrivateUsage]
+        cmd = agent._cmd(("make test",), Limit(usd=1))  # pyright: ignore[reportPrivateUsage]
         return {("claude", "--help"): sorted({*_flags(cmd), "--resume"})}
-    codex = CodexAgent(model="m", effort="low")._flags()  # pyright: ignore[reportPrivateUsage]
+    codex = CodexAgent(model="m", effort="low", read_only=True)._flags()  # pyright: ignore[reportPrivateUsage]
     return {
         ("codex", "exec", "--help"): sorted({*_flags(codex), "--sandbox"}),
         ("codex", "exec", "resume", "--help"): sorted(_flags(codex)),

@@ -7,6 +7,7 @@ their credentials, change how they authenticate, or hand those credentials to re
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -61,26 +62,26 @@ def test_credential_variables_are_only_named_in_the_providers_module() -> None:
 
 
 class Spy:
-    """Stands in for `subprocess.run` and records each agent CLI call."""
+    """Stands in for `subprocess.Popen` and records each agent CLI call."""
 
     def __init__(self) -> None:
         self.calls: list[tuple[list[str], dict[str, str]]] = []
-        self.real = subprocess.run
+        self.real = subprocess.Popen
 
-    def __call__(self, cmd: list[str], **kw: Any) -> subprocess.CompletedProcess[str]:
+    def __call__(self, cmd: list[str], **kw: Any) -> subprocess.Popen[str]:
         if cmd[0] not in {"claude", "codex"}:  # git, from the trust check
             return self.real(cmd, **kw)
         self.calls.append((cmd, kw["env"]))
         if "-o" in cmd:
             Path(cmd[cmd.index("-o") + 1]).write_text("{}")
         out = json.dumps({"structured_output": {}, "result": "ok", "session_id": "s"})
-        return subprocess.CompletedProcess(cmd, 0, out, "")
+        return self.real([sys.executable, "-c", f"print({out!r})"], **kw)
 
 
 @pytest.fixture
 def spy(monkeypatch: pytest.MonkeyPatch) -> Spy:
     s = Spy()
-    monkeypatch.setattr(providers.subprocess, "run", s)
+    monkeypatch.setattr(providers.subprocess, "Popen", s)
     monkeypatch.setattr(providers.shutil, "which", lambda _: "/usr/bin/true")
     for name in providers.CREDENTIAL_ENV:
         monkeypatch.setenv(name, f"user-{name}")

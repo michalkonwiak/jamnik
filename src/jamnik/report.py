@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from enum import StrEnum
 
 from jamnik.behavior import Behavior
-from jamnik.ir import Model
+from jamnik.ir import Mode, Model
 from jamnik.loop import RunState
 from jamnik.verify import Basis, Bundle, Finding, Verdict, VerifyLevel
 
@@ -212,6 +212,18 @@ def _summary(advice: Advice, items: Sequence[ReportItem], behavior: Behavior | N
     )
 
 
+def _checked(items: Sequence[ReportItem]) -> str:
+    """The summary when only the checks ran: there is no change to take or to hold."""
+    if not items:
+        return "No check ran: this project has none JAMNIK can find."
+    passed = sum(i.status is Standing.CONFIRMED for i in items)
+    failed = sum(i.status is Standing.PROBLEM for i in items)
+    if passed == len(items):
+        return f"All checks pass ({passed})."
+    rest = len(items) - passed - failed
+    return f"{failed} failed, {passed} passed" + (f", {rest} could not run." if rest else ".")
+
+
 def build(
     bundle: Bundle,
     review: Sequence[ReviewNote] = (),
@@ -260,6 +272,9 @@ def of_run(state: RunState) -> Report | None:
     """The report of a run that reached verification."""
     if state.bundle is None:
         return None
+    if state.mode is Mode.VERIFY:
+        report = build(state.bundle)
+        return report.model_copy(update={"summary": _checked(report.items)})
     notes = (
         [ReviewNote(file=f.file, problem=f.problem) for f in state.review.findings]
         if (state.review)

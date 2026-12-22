@@ -5,8 +5,12 @@ Every number was reported by the agent CLI that made the call. A count the CLI d
 is None, not zero. Cost is the CLI's own estimate at API prices, which is not what a
 subscription bills. Nothing is priced here, because JAMNIK has no official price list to read.
 
-Two parties spend tokens. `implement` and `fix` are the agent's turns; `compile` and `review` are
-calls JAMNIK makes for itself. Reports keep them apart.
+Two parties spend tokens. `answer`, `implement` and `fix` are the agent's turns; `compile` and
+`review` are calls JAMNIK makes for itself. Reports keep them apart.
+
+A total of tokens is not a size of anything. An agent makes many model calls, and each one reads
+the whole conversation again, mostly from the provider's cache. `RunUsage` keeps the parts apart
+and says which of them made a run large (ADR 0030).
 """
 
 from __future__ import annotations
@@ -14,21 +18,24 @@ from __future__ import annotations
 import csv
 import io
 import json
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime, timedelta
 from enum import StrEnum
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
 from pydantic import Field
 
 from jamnik import store
-from jamnik.backends import TOKEN_FIELDS
+from jamnik.backends import TOKEN_FIELDS, Step
 from jamnik.ir import Model
+from jamnik.loop import RunState
 
 
 class CallRole(StrEnum):
     COMPILE = "compile"
+    ANSWER = "answer"
     IMPLEMENT = "implement"
     FIX = "fix"
     REVIEW = "review"
@@ -62,6 +69,8 @@ class ModelCall(Model):
     cost_usd: float | None
     seconds: float
     ok: bool
+    requests: int | None = Field(description="Model calls the turn made; null: not reported")
+    peak_context: int | None = Field(description="The largest conversation one of them read")
 
 
 class Totals(Model):
@@ -76,6 +85,32 @@ class Totals(Model):
     cost_usd: float | None = Field(description="Sum of the CLIs' estimates; null: none reported")
     calls_without_cost: int
     seconds: float
+
+
+class RunUsage(Model):
+    """Where one run's tokens went. The four parts add up to `processed`."""
+
+    processed: int = Field(
+        description="Every token its model calls read or wrote, repeats included"
+    )
+    fresh_input: int = Field(description="Input read for the first time")
+    cached_input: int | None = Field(description="Input read again from the cache; null: not said")
+    output: int
+    reasoning: int | None = Field(description="The part of the output that was thinking")
+    own: int = Field(description="The part JAMNIK used itself: a model compile, a model review")
+    requests: int | None = Field(description="Model calls; null: the CLI does not report them")
+    peak_context: int | None = Field(description="The largest conversation one call read")
+    cost_usd: float | None = Field(description="The CLI's estimate at API prices, not a bill")
+    budget: int = Field(description="JAMNIK's own stop for this run, not a limit of any plan")
+    budget_spent: int
+    causes: list[str] = Field(description="What made it this large, biggest first")
+
+
+BUDGET_WARNING = 0.8
+
+
+def warns(u: RunUsage) -> bool:
+    return u.budget_spent >= BUDGET_WARNING * u.budget
 
 
 class RoleUsage(Model):
@@ -225,6 +260,79 @@ def total(group: Iterable[ModelCall]) -> Totals:
     )
 
 
+def _short(tokens: int) -> str:
+    return f"{tokens / 1_000_000:.1f}M" if tokens >= 1_000_000 else f"{round(tokens / 1000)}k"
+
+
+# Below this nothing needs explaining: an agent CLI's own instructions and tools, read a few
+# times, come to about as much.
+NOTABLE = 100_000
+
+
+def _causes(steps: Sequence[Step], spent: Totals) -> list[str]:
+    if spent.tokens < NOTABLE:
+        return []
+    out: list[str] = []
+    calls = sum(1 for _ in steps)
+    again = spent.cached_input_tokens or 0
+    if calls > 1 and again * 2 >= spent.tokens:
+        out.append(
+            f"{again * 100 // spent.tokens}% is the same conversation read again: each of the "
+            f"{calls} model calls starts by reading all of it."
+        )
+    grown = [
+        (now.context - before.context - before.output, now)
+        for before, now in pairwise(steps)
+        if now.added
+    ]
+    largest = max((s.context for s in steps), default=0)
+    for growth, step in sorted(grown, key=lambda g: -g[0])[:2]:
+        if growth * 5 < largest:
+            break
+        lead = max(step.added, key=lambda s: s.chars + s.images * IMAGE_CHARS)
+        others = len(step.added) - 1
+        named = lead.label + (f" and {others} more" if others else "")
+        images = sum(s.images for s in step.added)
+        pictures = f", {images} image{'s' if images > 1 else ''} among them" if images else ""
+        out.append(f"{named}{pictures}: about {_short(growth)} tokens added to the conversation.")
+    if steps and steps[0].context * len(steps) * 4 >= spent.tokens:
+        out.append(
+            f"The agent starts at about {_short(steps[0].context)} tokens before it does anything: "
+            "its own instructions and tools, your project's agent instructions, and the request."
+        )
+    if not steps:
+        out.append("The agent CLI reported only the totals, so the largest step is not known.")
+    return out
+
+
+# How a picture compares with text when naming the largest thing read. Only for the ranking.
+IMAGE_CHARS = 6_000
+
+
+def of_run(state: RunState) -> RunUsage | None:
+    """The usage of one run, or None before its first call. The compile it came from counts when
+    a model made it."""
+    found = task_calls(state.id, state.compile_id)
+    if not found:
+        return None
+    spent = total(found)
+    requests = [c.requests for c in found]
+    return RunUsage(
+        processed=spent.tokens,
+        fresh_input=spent.input_tokens - (spent.cached_input_tokens or 0),
+        cached_input=spent.cached_input_tokens,
+        output=spent.output_tokens,
+        reasoning=spent.reasoning_tokens,
+        own=total(c for c in found if c.role in OWN_ROLES).tokens,
+        requests=None if None in requests else sum(r or 0 for r in requests),
+        peak_context=max((c.peak_context for c in found if c.peak_context), default=None),
+        cost_usd=spent.cost_usd,
+        budget=state.limits.max_tokens,
+        budget_spent=state.budget_spent,
+        causes=_causes(state.steps, spent),
+    )
+
+
 def _grouped[K](
     items: Iterable[ModelCall], key: Callable[[ModelCall], K]
 ) -> dict[K, list[ModelCall]]:
@@ -302,7 +410,11 @@ def _tasks(found: list[ModelCall], runs: dict[int, store.RunFacts]) -> list[Task
 
 
 def _workflows(found: list[ModelCall], runs: dict[int, store.RunFacts]) -> list[Workflow]:
-    by_run = {i: g for i, g in _grouped(found, lambda c: c.run_id).items() if i in runs}
+    by_run = {
+        i: g
+        for i, g in _grouped(found, lambda c: c.run_id).items()
+        if i in runs and any(c.role is CallRole.IMPLEMENT for c in g)
+    }
     groups: dict[tuple[str, str | None, str | None, str | None], list[int]] = {}
     for run_id, group in by_run.items():
         # The implementing call decides which model the run counts for.
@@ -331,6 +443,10 @@ def _workflows(found: list[ModelCall], runs: dict[int, store.RunFacts]) -> list[
 
 
 def _delivery(found: list[ModelCall], runs: dict[int, store.RunFacts]) -> Delivery:
+    """Changes only: an answer delivers no change, so its tokens are no part of a change's price."""
+    answers = {c.run_id for c in found if c.role is CallRole.ANSWER}
+    found = [c for c in found if c.role is not CallRole.ANSWER]
+    runs = {i: r for i, r in runs.items() if i not in answers}
     spent = total(found)
     taken = sum(r.closed == "taken" for r in runs.values())
     return Delivery(

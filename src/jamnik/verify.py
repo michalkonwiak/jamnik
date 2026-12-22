@@ -26,7 +26,7 @@ from pathlib import Path
 from jamnik import policy, rules, runners, sandbox, store, trust
 from jamnik.behavior import Behavior, earlier, twin_of
 from jamnik.compiler import is_known_command
-from jamnik.ir import AddTest, Model, Observe, RunCommand, StayIn, TaskSpec
+from jamnik.ir import AddTest, Mode, Model, Observe, RunCommand, StayIn, TaskSpec
 from jamnik.providers import check_env, redact
 from jamnik.repo import LANG, SECRET, Repo, git_argv, is_test
 from jamnik.runners import Outcome, narrow
@@ -638,7 +638,8 @@ def verify(
         for role in policy.CHECK_ROLES:
             if c := repo.command(role):
                 checks += _check(role, c.command, repo, changed, timeout, level, runs, run)
-    if not policy.is_read_only(spec.kind):
+    # Someone who asked for the checks gets the checks: comparing behavior runs the tests again.
+    if not policy.is_read_only(spec.kind) and spec.mode is not Mode.VERIFY:
         # Old tests only matter when the suite passes: a failing one goes back to the agent
         # anyway, and on a slow suite another run costs real time.
         suite_failed = any(c.id == "DoD-test" and c.verdict is Verdict.REFUTED for c in checks)

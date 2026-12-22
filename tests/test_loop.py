@@ -213,7 +213,7 @@ def test_a_high_risk_run_with_no_change_skips_the_review_and_keeps_the_agents_re
     assert len(fake.calls) == 1
     state = last_run(repo)
     assert state.review is None
-    assert state.status is loop.Status.INCONCLUSIVE
+    assert state.status is loop.Status.NO_CHANGE
     assert "Plan: migrate keys" in result.output
 
 

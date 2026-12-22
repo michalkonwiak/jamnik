@@ -11,6 +11,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 
+from jamnik import policy
+from jamnik.intent import READ_ONLY
 from jamnik.ir import AddTest, Answered, FromRepo, Observe, RunCommand, Stated, StayIn, TaskSpec
 
 
@@ -85,7 +87,36 @@ def _check(c: object) -> str:
             return ""
 
 
+def _facts(spec: TaskSpec) -> list[str]:
+    """The facts an agent cannot get cheaper by itself: rules and confirmed memories, and any
+    fact a requirement rests on. What every agent CLI reads or finds on its own (languages, where
+    the agent instructions are, uncommitted files) only made the prompt longer."""
+    cited = {r.origin.fact for r in spec.requirements if isinstance(r.origin, FromRepo)}
+    return [
+        f"- {f.id}: rule in {_doc_title(f.claim)} [{f.source}]"
+        if f.id.startswith("D")
+        else f"- {f.id}: {f.claim} [{f.source}]"
+        for f in spec.facts
+        if not f.id.startswith("F") or f.id in cited
+    ]
+
+
+def _question(spec: TaskSpec, max_files: int) -> list[Section]:
+    """A read-only request: what was asked, what the reply owes, and where to start."""
+    out = [
+        Section("request", "Request", [spec.raw]),
+        Section("task", "Task", [f"- {line}" for line in policy.contract(spec.mode)]),
+    ]
+    if starts := [f"- {f.path} ({f.why})" for f in spec.files[:max_files]]:
+        out.append(Section("start", "Possible starting points (found by word match)", starts))
+    if facts := _facts(spec):
+        out.append(Section("repo_facts", "Project rules that may apply", facts))
+    return out
+
+
 def sections(spec: TaskSpec, outline_lines: int, max_files: int) -> list[Section]:
+    if spec.mode in READ_ONLY:
+        return _question(spec, max_files)
     out = [Section("request", "Request", [spec.raw])]
     if spec.intent != spec.raw:
         out.append(Section("intent", "Intent", [spec.intent]))
@@ -138,19 +169,8 @@ def sections(spec: TaskSpec, outline_lines: int, max_files: int) -> list[Section
             lines.append(f"- {f.path}: {f.why}")
             lines += [f"    {s}" for s in f.outline[:outline_lines]]
         out.append(Section("context", "Context (read these first)", lines))
-    if spec.facts:
-        out.append(
-            Section(
-                "repo_facts",
-                "Repository facts",
-                [
-                    f"- {f.id}: rule in {_doc_title(f.claim)} [{f.source}]"
-                    if f.id.startswith("D")
-                    else f"- {f.id}: {f.claim} [{f.source}]"
-                    for f in spec.facts
-                ],
-            )
-        )
+    if facts := _facts(spec):
+        out.append(Section("repo_facts", "Repository facts", facts))
     out.append(
         Section("workflow", "Workflow", [f"{i}. {s}" for i, s in enumerate(spec.workflow, 1)])
     )
