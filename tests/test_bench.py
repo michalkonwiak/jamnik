@@ -158,6 +158,26 @@ def test_silent_failures_count_done_reports_that_the_tests_refute(tmp_path: Path
     assert report["jamnik-loop"]["done_precision"] == 1.0
 
 
+def test_cost_per_correct_result_charges_the_failed_trials(tmp_path: Path) -> None:
+    rows = [
+        {**row("a", "raw", 0, False, 0.1), "input_tokens": 300, "seconds": 10},
+        {**row("b", "raw", 0, True, 0.1), "input_tokens": 100, "seconds": 20},
+    ]
+    path = tmp_path / "runs.jsonl"
+    path.write_text("\n".join(map(json.dumps, rows)) + "\n")
+    result = subprocess.run(
+        [sys.executable, "-m", "evals.bench", "report", str(path)],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    report, _ = json.JSONDecoder().raw_decode(result.stdout)
+
+    assert report["raw"]["tokens_per_correct"] == 400
+    assert report["raw"]["seconds_per_correct"] == 30.0
+
+
 def test_the_retry_control_gives_the_agent_one_more_turn_without_evidence(
     monkeypatch: pytest.MonkeyPatch, fake
 ) -> None:

@@ -739,6 +739,18 @@ def _trust_in_done(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _per_correct(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """What one correct result costs: every trial's tokens and time, failed ones included,
+    divided by the trials whose hidden and original tests passed."""
+    correct = sum(bool(r["hidden_pass"] and r["regression_pass"]) for r in rows)
+    tokens = sum(r["input_tokens"] + r["output_tokens"] for r in rows)
+    seconds = sum(r["seconds"] for r in rows)
+    return {
+        "tokens_per_correct": round(tokens / correct) if correct else None,
+        "seconds_per_correct": round(seconds / correct, 1) if correct else None,
+    }
+
+
 def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     arms = sorted({r["arm"] for r in rows}, key=ARMS.index)
     out: dict[str, Any] = {}
@@ -757,6 +769,7 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "seconds": round(mean(r["seconds"] for r in rs), 1),
             "lines_changed": round(mean(r["lines_changed"] for r in rs), 1),
             **_trust_in_done(rs),
+            **_per_correct(rs),
         }
     indexed = {arm: {(r["task"], r["repeat"]): r for r in rows if r["arm"] == arm} for arm in arms}
     for arm in arms:

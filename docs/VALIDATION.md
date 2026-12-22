@@ -24,11 +24,13 @@ No single number decides. A change that improves one metric and worsens another 
 
 | Metric | How it is measured | Where |
 | --- | --- | --- |
+| Cost of a correct solution | all tokens and seconds spent, failed trials included, divided by trials whose hidden and original tests passed | `tokens_per_correct`, `seconds_per_correct` in `evals.bench report` |
 | Undetected regressions | trials reported done while the original suite or hidden tests failed | `silent_failures`, `done_precision` |
 | Requirement compliance | hidden tests written from the documented rule, not from the request | `hidden_pass` |
 | Unnecessary changes | lines and files changed against the same outcome in the other arm | `lines_changed`, `files_changed` |
 | Human interventions | clarifications answered and empty turns | `interventions` |
 | Recovery effectiveness | fix turns that turned a refuted change into a passing one, against turns spent | `jamnik_rounds` with `hidden_pass`; `jamnik runs stats` in real use |
+| Time from intent to accepted change | in the benchmark, `seconds_per_correct`; in real use, run start to `take` | `jamnik runs stats` |
 | Real retention | whether beta testers keep using it after week one | [BETA.md](BETA.md) survey; not measurable before the beta |
 
 Definitions, in `evals/bench.py`:
