@@ -19,6 +19,7 @@ Other platforms have no sandbox yet; checks there run unconfined and the evidenc
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -85,6 +86,22 @@ OFFLINE = {
 
 # Inside the checked tree: writable by nothing that runs as a check.
 PROTECTED = (".git", ".claude", ".codex", ".mcp.json")
+
+
+# Output that a sandbox denial produces: no DNS, no network, a package manager held offline, or a
+# file operation refused. A check failing with one of these may be the sandbox, not the code.
+BLOCKED = re.compile(
+    r"Operation not permitted|\bEPERM\b|nodename nor servname|Could not resolve host"
+    r"|getaddrinfo|ENOTFOUND|EAI_AGAIN|dns error|Temporary failure in name resolution"
+    r"|Network is unreachable|network connectivity is disabled|ENOTCACHED",
+    re.IGNORECASE,
+)
+
+
+def blocked(tail: str) -> str | None:
+    """The denial a failed confined check printed, if any."""
+    found = BLOCKED.search(tail)
+    return found.group(0) if found else None
 
 
 class Unavailable(RuntimeError):

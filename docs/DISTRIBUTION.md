@@ -52,9 +52,19 @@ Signing needs an Apple Developer ID certificate, which belongs to the maintainer
 
 These are the variables the Tauri CLI reads ([Tauri: macOS code signing](https://v2.tauri.app/distribute/sign/macos/)).
 
+## Checked by hand
+
+On 2026-12-22, on macOS 27.2.1 (Apple Silicon):
+
+- `uv tool install git+https://github.com/michalkonwiak/jamnik` into an empty tool directory installed `jamnik 0.1.0` in 2.4 s, and `jamnik doctor` ran.
+- `pnpm tauri build` built `JAMNIK.app` (4.56 MiB) and `JAMNIK_0.1.0_aarch64.dmg` (1.78 MiB) in 49 s. The app's resources contain `LICENSE` and `THIRD-PARTY-NOTICES.md`.
+- The built app, started with `JAMNIK_CORE` pointing at that install, started `jamnik serve`, and Core stopped when the app quit.
+
+Not checked: the release workflow itself (it runs only on a pushed tag), opening a downloaded, quarantined `.dmg`, and the app's screens in the release build.
+
 ## Known gaps
 
-- Core is installed separately from the app. Bundling Core inside the app (a self-contained Python runtime as a Tauri sidecar) would make the `.dmg` the only download; it is on the roadmap.
+- Core is installed separately from the app. Bundling Core inside the app (a self-contained Python runtime) would make the `.dmg` the only download. Before that ships: the python-build-standalone `install_only` archives do not contain the per-library license metadata (`PYTHON.json` is only in the full archives, per its [distribution docs](https://gregoryszorc.com/docs/python-build-standalone/main/distributions.html)), so the notices for statically linked libraries must come from the full archive; every bundled library must be signed for notarization; and Core should start with `python -I` so the user's `PYTHONPATH` cannot change it.
 - No automatic updates. Users install new releases by hand.
 - No Homebrew formula or cask yet.
 - No Windows or Linux desktop build. The CLI runs on Linux.

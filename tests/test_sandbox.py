@@ -198,3 +198,27 @@ def test_doctor_reports_the_check_sandbox(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setenv(sandbox.MODE_ENV, "require")
     monkeypatch.setattr(sandbox, "available", lambda: False)
     assert _sandbox_finding().level is Level.FAIL
+
+
+@seatbelt
+def test_a_check_the_sandbox_blocked_is_inconclusive_not_refuted(shop_git: Path) -> None:
+    # A refuted check would cost a fix turn the agent cannot use: the code is not at fault.
+    evidence = run_check(
+        shop_git, "import socket\nsocket.create_connection(('example.invalid', 443), timeout=3)\n"
+    )
+    verdict, reason = verify._from_run(evidence)
+    assert verdict is verify.Verdict.INCONCLUSIVE, evidence.tail
+    assert sandbox.MODE_ENV in reason
+
+
+def test_an_ordinary_failure_stays_refuted() -> None:
+    evidence = verify.Evidence(
+        command="make test",
+        exit_code=1,
+        seconds=1,
+        tail="AssertionError: 3 != 4",
+        sandbox=sandbox.SEATBELT,
+    )
+    assert verify._from_run(evidence)[0] is verify.Verdict.REFUTED
+    unconfined = evidence.model_copy(update={"tail": "Operation not permitted", "sandbox": "none"})
+    assert verify._from_run(unconfined)[0] is verify.Verdict.REFUTED

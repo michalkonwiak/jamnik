@@ -132,6 +132,12 @@ def _from_run(ev: Evidence) -> tuple[Verdict, str]:
         return Verdict.INCONCLUSIVE, f"could not start: {ev.tail}"
     if ev.exit_code == 0:
         return Verdict.CONFIRMED, "exit 0"
+    if ev.sandbox != sandbox.NONE and (denial := sandbox.blocked(ev.tail)):
+        # Not refuted: a fix turn cannot repair what the sandbox refused.
+        return Verdict.INCONCLUSIVE, (
+            f"exit {ev.exit_code}, output says {denial!r}: the check sandbox may have blocked"
+            f" network or file access; if this check needs it, run with {sandbox.MODE_ENV}=off"
+        )
     return Verdict.REFUTED, f"exit {ev.exit_code}"
 
 

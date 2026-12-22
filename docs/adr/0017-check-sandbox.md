@@ -25,7 +25,7 @@ macOS ships Seatbelt (`/usr/bin/sandbox-exec`). Apple marks the command deprecat
 
 ## Consequences
 
-- Checks that need the network (integration tests against remote services, a dependency missing from the cache) fail inside the sandbox. The failure output shows a DNS or permission error. Fix: warm the cache once outside JAMNIK, or run with `JAMNIK_CHECK_SANDBOX=off` for that repository.
+- Checks that need the network (integration tests against remote services, a dependency missing from the cache) fail inside the sandbox. A failed confined check whose output shows a denial (DNS failure, `Operation not permitted`, a package manager held offline) is `inconclusive`, not `refuted`, so a run spends no fix turn on it, and the reason names `JAMNIK_CHECK_SANDBOX=off`. Fix: warm the cache once outside JAMNIK, or run with `JAMNIK_CHECK_SANDBOX=off` for that repository. A check can print such text on purpose; that only makes the run inconclusive, never verified.
 - Caches are writable, so code under check can plant a cache entry that a later build uses. That is a residual risk.
 - Keychain items reached through system services, not through files, are not blocked by the profile. macOS asks the user before an app reads most items.
 - Tools that ignore `TMPDIR` and write to the system temporary directory fail. Python, Node, Go, and Rust respect `TMPDIR`.
