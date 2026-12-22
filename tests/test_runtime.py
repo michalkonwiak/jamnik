@@ -183,4 +183,4 @@ def test_the_desktop_shell_forwards_exactly_the_core_methods() -> None:
 
     shell = (PROTOCOL_TS.parents[2] / "src-tauri" / "src" / "lib.rs").read_text()
     block = shell[shell.index("const METHODS") : shell.index("];", shell.index("const METHODS"))]
-    assert set(re.findall(r'"([a-z.]+)"', block)) == set(runtime.METHODS)
+    assert set(re.findall(r'"([a-z._]+)"', block)) == set(runtime.METHODS)

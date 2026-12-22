@@ -44,13 +44,17 @@ The minimum window is 540 × 420 px. The 48 px toolbar reserves space for the ma
 
 Drag a separator or focus it and use the left and right arrows. Double-click to reset. Navigation starts at 246 px and the inspector at 312 px. Each panel remembers its preferred width. The window limits it to keep the document usable. Each column scrolls independently.
 
-The command menu opens with ⌘K. ⌘3 opens Usage. Use ⌘O to open a project, ⌘N for a task, and ⌘\\ for the inspector. In the editor, ⌘Enter compiles and ⌘Shift Enter starts an eligible run. Escape dismisses a drawer. Arrow keys move between enabled options in a segmented control.
+The command menu opens with ⌘K. ⌘1 opens Changes and ⌘3 opens Usage. Use ⌘O to open a project, ⌘N for a task, and ⌘\\ for the inspector. In the editor, ⌘Enter compiles and ⌘Shift Enter starts an eligible run. Escape dismisses a drawer. Arrow keys move between enabled options in a segmented control.
 
 ## Model choice and usage
 
 A model picker is a popover on the task editor and in Settings, Models. It lists what the installed CLIs report and says where the choice applies: this task, this project, or everywhere. A label never presents a requested model as the one that answered; it adds "requested".
 
 Usage reads top to bottom: totals, trend, where tokens went, what each setup delivered, tasks, plan limits. One row of filters scopes everything above the limits. A count no CLI reported says "Not reported", never 0. A change against the period before appears only when that period was fully recorded.
+
+## Changes
+
+Changes reads as the path to a commit: agent work not taken yet, files not staged, staged files, the commit message, then Push. A file opens its diff in place, and a diff with several parts offers each one. Push always opens a dialog with the target URL and the commits. An action with no undo is not offered.
 
 ## Motion and long output
 

@@ -139,7 +139,8 @@ def test_local_history_is_readable_only_by_the_user(
 
 def test_nothing_phones_home() -> None:
     """The privacy notice promises no telemetry: JAMNIK's own code opens no network connection.
-    Model traffic goes only through the agent CLIs, which the user signed in to."""
+    Model traffic goes only through the agent CLIs, which the user signed in to, and `git` talks
+    to the user's remote only when the user fetches, pulls, or pushes."""
     network = re.compile(
         r"^\s*(import|from)\s+(socket|urllib|http|requests|httpx|aiohttp)\b"
         r"|\bfetch\(|XMLHttpRequest|WebSocket\(|reqwest|ureq|plugin-http",

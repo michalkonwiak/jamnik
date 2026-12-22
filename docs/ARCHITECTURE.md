@@ -62,6 +62,8 @@ The model compile fills an 8,000-character budget with ranked doc sections. Unma
 
 `config.py` resolves which provider, model, and effort each role uses: task, project, global, default (ADR 0025). `catalog.py` asks the installed CLIs what they offer: models, efforts, sign-in state, and plan limits. `usage.py` reports what model calls cost from the `calls` table that `loop.py` and `store.record` fill.
 
+`vcs.py` works on the user's checkout: status, staging by file or hunk, commits, branches, and the remote (ADR 0026). It refuses to act on a state other than the one the caller names.
+
 `store.py` keeps compile history, evidence bundles, and the symbol-outline cache in one SQLite file (`~/.local/state/jamnik/jamnik.db`, or `$JAMNIK_HOME`). Every row is keyed by repository root.
 
 `agents.py` runs coding agents headless. `CodexAgent` uses `codex exec --json` with a workspace-write sandbox and `codex exec resume` for later turns; `ClaudeAgent` uses `claude -p --output-format json` with `acceptEdits` and lets Bash run only the repository's check commands. Each turn returns the last message, usage, and a session id. `backends.py` stays the tool-free JSON seam for compiles and reviews.

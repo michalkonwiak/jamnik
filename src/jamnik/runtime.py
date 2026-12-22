@@ -26,7 +26,19 @@ from typing import Any, Literal, TextIO, cast
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from jamnik import catalog, config, core_version, doctor, loop, memory, report, store, trust, usage
+from jamnik import (
+    catalog,
+    config,
+    core_version,
+    doctor,
+    loop,
+    memory,
+    report,
+    store,
+    trust,
+    usage,
+    vcs,
+)
 from jamnik.backends import BackendError, make_backend
 from jamnik.compiler import compile_task
 from jamnik.config import Choice
@@ -38,7 +50,7 @@ from jamnik.report import Report
 from jamnik.trust import TrustLevel
 from jamnik.verify import VerifyLevel
 
-PROTOCOL = "1.3"
+PROTOCOL = "1.4"
 PARSE_ERROR, INVALID_REQUEST, NO_METHOD, INVALID_PARAMS, INTERNAL = (
     -32700,
     -32600,
@@ -199,6 +211,48 @@ class Ok(Model):
     ok: bool = True
 
 
+class PathsParams(RepoParams):
+    paths: list[str] = Field(min_length=1, max_length=vcs.FILES_LIMIT)
+
+
+class FileDiffParams(RepoParams):
+    path: str
+    staged: bool = Field(description="The staged change, rather than what is not staged yet")
+
+
+class HunksParams(FileDiffParams):
+    hunks: list[int] = Field(min_length=1, description="Positions in the diff, from 0")
+    digest: str = Field(description="`FileDiff.digest` of the diff they were picked from")
+
+
+class CommitParams(RepoParams):
+    message: str = Field(max_length=20_000)
+    staged: str = Field(description="`GitStatus.staged` as shown to the user")
+    hooks: bool = Field(description="Run the repository's hooks, which needs trust")
+
+
+class LogParams(RepoParams):
+    limit: int = Field(default=50, ge=1, le=200)
+    skip: int = Field(default=0, ge=0)
+
+
+class ShowParams(RepoParams):
+    sha: str
+
+
+class SwitchParams(RepoParams):
+    branch: str = Field(max_length=200)
+    create: bool = False
+
+
+class PushParams(RepoParams):
+    """What the user confirmed. Core refuses when the branch or the target moved since."""
+
+    target: vcs.PushTarget
+    head: str
+    hooks: bool = Field(description="Run the repository's pre-push hook, which needs trust")
+
+
 # Each method's params model and result type. The server dispatches `runs.start` to
 # `Server.runs_start`; the schema and TypeScript exports read the same table.
 METHODS: dict[str, tuple[type[BaseModel], Any]] = {
@@ -226,6 +280,21 @@ METHODS: dict[str, tuple[type[BaseModel], Any]] = {
     "usage.calls": (UsageCallsParams, list[usage.ModelCall]),
     "usage.limits": (NoParams, list[catalog.ProviderLimits]),
     "usage.export": (UsageExportParams, Ok),
+    "git.status": (RepoParams, vcs.GitStatus),
+    "git.diff": (FileDiffParams, vcs.FileDiff),
+    "git.stage": (PathsParams, vcs.GitStatus),
+    "git.unstage": (PathsParams, vcs.GitStatus),
+    "git.stage_hunks": (HunksParams, vcs.GitStatus),
+    "git.propose": (RepoParams, vcs.MessageProposal),
+    "git.commit": (CommitParams, vcs.Commit),
+    "git.log": (LogParams, list[vcs.Commit]),
+    "git.show": (ShowParams, vcs.CommitDetail),
+    "git.branches": (RepoParams, list[vcs.Branch]),
+    "git.switch": (SwitchParams, vcs.GitStatus),
+    "git.worktrees": (RepoParams, list[vcs.Worktree]),
+    "git.fetch": (RepoParams, vcs.GitStatus),
+    "git.pull": (RepoParams, vcs.GitStatus),
+    "git.push": (PushParams, vcs.GitStatus),
     "memory.list": (RepoParams, list[memory.Memory]),
     "memory.confirm": (MemoryParams, memory.Memory),
     "memory.reject": (MemoryParams, memory.Memory),
@@ -234,7 +303,9 @@ METHODS: dict[str, tuple[type[BaseModel], Any]] = {
 
 # Methods that wait for another program. They answer from their own thread, so a slow CLI does
 # not hold up the rest of the app.
-SLOW = frozenset({"doctor", "providers.list", "usage.limits"})
+SLOW = frozenset(
+    {"doctor", "providers.list", "usage.limits", *(m for m in METHODS if m.startswith("git."))}
+)
 
 
 # Server ----------------------------------------------------------------------------------
@@ -245,6 +316,16 @@ def _repo(p: RepoParams) -> Repo:
     if not path.is_dir():
         raise RpcError(INVALID_PARAMS, f"{p.repo} is not a directory")
     return scan(path)
+
+
+def _git[T](p: RepoParams, ask: Callable[[Path], T]) -> T:
+    path = Path(p.repo).expanduser()
+    if not path.is_dir():
+        raise RpcError(INVALID_PARAMS, f"{p.repo} is not a directory")
+    try:
+        return ask(vcs.toplevel(path))
+    except vcs.GitRefused as e:
+        raise RpcError(REFUSED, str(e)) from e
 
 
 def _project(repo: Repo) -> Project:
@@ -286,7 +367,9 @@ class Server:
         self._watched: dict[int, tuple[str, tuple[object, ...] | None]] = {}
         self._watch_lock = threading.Lock()
         self._stop = threading.Event()
-        self._pool = ThreadPoolExecutor(4, thread_name_prefix="jamnik-slow")
+        # One change to a checkout at a time; git itself only reports a held index lock.
+        self._git_lock = threading.Lock()
+        self._pool = ThreadPoolExecutor(8, thread_name_prefix="jamnik-slow")
         self._poll = poll
         self._thread = threading.Thread(target=self._watch, daemon=True)
         self._thread.start()
@@ -637,6 +720,62 @@ class Server:
         except OSError as e:
             raise RpcError(REFUSED, f"cannot write {path}: {e.strerror}") from e
         return Ok()
+
+    def git_status(self, p: RepoParams) -> vcs.GitStatus:
+        return _git(p, vcs.status)
+
+    def git_diff(self, p: FileDiffParams) -> vcs.FileDiff:
+        return _git(p, lambda root: vcs.diff(root, p.path, p.staged))
+
+    def _change(self, p: RepoParams, change: Callable[[Path], object]) -> vcs.GitStatus:
+        def both(root: Path) -> vcs.GitStatus:
+            with self._git_lock:
+                change(root)
+            return vcs.status(root)
+
+        return _git(p, both)
+
+    def git_stage(self, p: PathsParams) -> vcs.GitStatus:
+        return self._change(p, lambda root: vcs.stage(root, p.paths))
+
+    def git_unstage(self, p: PathsParams) -> vcs.GitStatus:
+        return self._change(p, lambda root: vcs.unstage(root, p.paths))
+
+    def git_stage_hunks(self, p: HunksParams) -> vcs.GitStatus:
+        return self._change(
+            p, lambda root: vcs.stage_hunks(root, p.path, p.hunks, p.digest, p.staged)
+        )
+
+    def git_propose(self, p: RepoParams) -> vcs.MessageProposal:
+        return _git(p, vcs.propose_message)
+
+    def git_commit(self, p: CommitParams) -> vcs.Commit:
+        with self._git_lock:
+            return _git(p, lambda root: vcs.commit(root, p.message, p.staged, p.hooks))
+
+    def git_log(self, p: LogParams) -> list[vcs.Commit]:
+        return _git(p, lambda root: vcs.log(root, p.limit, p.skip))
+
+    def git_show(self, p: ShowParams) -> vcs.CommitDetail:
+        return _git(p, lambda root: vcs.show(root, p.sha))
+
+    def git_branches(self, p: RepoParams) -> list[vcs.Branch]:
+        return _git(p, vcs.branches)
+
+    def git_switch(self, p: SwitchParams) -> vcs.GitStatus:
+        return self._change(p, lambda root: vcs.switch(root, p.branch, p.create))
+
+    def git_worktrees(self, p: RepoParams) -> list[vcs.Worktree]:
+        return _git(p, vcs.worktrees)
+
+    def git_fetch(self, p: RepoParams) -> vcs.GitStatus:
+        return self._change(p, vcs.fetch_remote)
+
+    def git_pull(self, p: RepoParams) -> vcs.GitStatus:
+        return self._change(p, vcs.pull)
+
+    def git_push(self, p: PushParams) -> vcs.GitStatus:
+        return self._change(p, lambda root: vcs.push(root, p.target, p.head, p.hooks))
 
     def memory_list(self, p: RepoParams) -> list[memory.Memory]:
         return memory.listing(_repo(p))

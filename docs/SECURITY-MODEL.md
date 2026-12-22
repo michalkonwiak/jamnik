@@ -30,6 +30,8 @@ Out of scope: an attacker who already runs code as the user, a compromised provi
 | `jamnik verify`, MCP `verify` | Yes: the repository's check commands | Yes |
 | Headless run (`jamnik run --headless`, `runs.start`), resume | Yes: agent sessions, then the check commands | Yes |
 | Interactive `jamnik run` | The agent CLI opens in your terminal and applies its own trust prompt | No (the CLI decides) |
+| Stage, commit, switch, pull (`git.*`) | Only the repository's commit hooks, and only when the user leaves them on. They run with the user's permissions, outside the check sandbox. Clean and smudge filters from the user's git configuration run as in any git command. | For hooks |
+| `git.push` | The pre-push hook, on the same terms. Publishes the confirmed commit to the confirmed branch. | For the hook |
 | Model list and plan limits (`providers.list`, `usage.limits`) | No. Runs the user's agent CLIs (`--help`, sign-in status, and two read-only `codex app-server` methods) outside the repository. | No |
 | `jamnik runs take` | No. Applies a diff with git hooks and filters off. | No |
 
@@ -83,7 +85,7 @@ Controls:
 - Hooks are agent configuration, so they are covered by the trust hash. A hook added after trust makes the repository `changed`.
 - An agent cannot add a hook for its next turn: rule 4 compares the worktree's configuration with the trusted one before every agent turn.
 - Claude Code gets `--disallowedTools` rules that deny edits to the agent configuration files, `.claude/**`, `.codex/**`, and `.git/**` (`agents.PROTECTED_EDITS`). Rule 4 is the backstop if a tool writes there anyway.
-- Git hooks never run from JAMNIK's own git calls: every call passes `-c core.hooksPath=/dev/null` (`repo.GIT`). `tests/test_trust.py` first proves the planted `post-checkout` hook fires under plain git, then that JAMNIK's calls do not fire it.
+- Git hooks never run from JAMNIK's own git calls: every call passes `-c core.hooksPath=/dev/null` (`repo.GIT`). The exception is a commit or push the user makes in the app with hooks on: `vcs._allow_hooks` requires trust and refuses while the hooks directory in the work tree has uncommitted changes (`tests/test_vcs.py`). `tests/test_trust.py` first proves the planted `post-checkout` hook fires under plain git, then that JAMNIK's calls do not fire it.
 
 Codex also has hooks: `.codex/hooks.json` and `[hooks]` tables in `.codex/config.toml`. Codex loads project-level hooks only for projects it trusts, and it asks the user to review each non-managed hook by its hash before it runs ([Codex hooks](https://developers.openai.com/codex/hooks)). JAMNIK never passes `--trust`, and `providers.check_argv` refuses every flag that starts with `--dangerously`, including `--dangerously-bypass-hook-trust`.
 

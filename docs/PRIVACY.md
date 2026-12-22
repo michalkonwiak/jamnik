@@ -51,7 +51,7 @@ The agent CLIs keep their own session files under `~/.claude` and `~/.codex`, un
 - It never reads, stores, or forwards your Claude or OpenAI credentials. The CLIs sign you in through their own flows.
 - It never passes your provider API keys to the test and lint commands it runs to verify a change. Commands that the agent runs inside its own session inherit the CLI's environment. To keep keys out of those commands, sign the CLI in through its own login rather than with an environment variable.
 - It never includes `.env` files, private keys, or credentials files in repository scans, diffs, or change hashes.
-- It never opens a network connection of its own.
+- It never opens a network connection of its own. Fetch, pull, and push in the app run `git` against the remote you configured, when you click them; a push shows its target first.
 
 `tests/test_provider_compliance.py` checks each of these rules on every change.
 
