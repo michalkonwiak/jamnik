@@ -10,7 +10,8 @@ import pytest
 from jamnik import store, trust, verify
 from jamnik.compiler import compile_task
 from jamnik.repo import scan
-from jamnik.selection import narrow, select
+from jamnik.runners import narrow
+from jamnik.selection import select
 
 PYTHON = "/usr/bin/python3" if Path("/usr/bin/python3").exists() else sys.executable
 

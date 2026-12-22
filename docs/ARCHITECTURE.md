@@ -60,7 +60,7 @@ The model compile fills an 8,000-character budget with ranked doc sections. Unma
 
 `backends.py` runs `claude -p` or `codex exec` with a strict JSON schema, tools disabled, in a temporary directory. It sets `JAMNIK_INNER=1` so JAMNIK's own hook does not fire inside the call.
 
-`verify.py` checks a stored `TaskSpec` against the working tree. It runs the Definition of Done commands (`policy.CHECK_ROLES`) and the criterion commands that `compiler.is_known_command` accepts, each once, through `shlex.split` without a shell. Verdicts come from exit codes and git only. It returns an evidence `Bundle`, which `cli.py` stores.
+`verify.py` checks a stored `TaskSpec` against the working tree. It runs the Definition of Done commands (`policy.CHECK_ROLES`) and the criterion commands that `compiler.is_known_command` accepts, each once, through `shlex.split` without a shell. Verdicts come from exit codes and git only. It returns an evidence `Bundle`, which `cli.py` stores. Each finding records its basis (executed, static, observation, model), its limits, and an action. `behavior.py` interprets test runs as a behavior delta (added, changed, removed, untested), and `runners.py` holds what is specific to each test runner: narrowing to single files and reading failed tests. `report.py` turns a bundle and a review into the one change report the CLI and the desktop show (ADR 0023).
 
 `store.py` keeps compile history, evidence bundles, and the symbol-outline cache in one SQLite file (`~/.local/state/jamnik/jamnik.db`, or `$JAMNIK_HOME`). Every row is keyed by repository root.
 

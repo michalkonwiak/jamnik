@@ -13,9 +13,7 @@ setup, a deleted file, path aliases, a repository larger than the scan) there is
 
 from __future__ import annotations
 
-import json
 import re
-import shlex
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
@@ -35,7 +33,6 @@ DYNAMIC = re.compile(
     r"importlib\.import_module\(|__import__\(|\bimport\(\s*[^\s'\"`)]|require\(\s*[^\s'\"`)]"
 )
 TEST_MODULE = re.compile(r"(?:^|/)test_[^/]*\.py$|_test\.py$|\.(?:test|spec)\.[cm]?[jt]sx?$")
-JS_RUNNERS = ("vitest", "jest")
 
 
 @dataclass(frozen=True)
@@ -159,35 +156,27 @@ def select(repo: Repo, changed: list[str]) -> Selection:
     return Selection(tuple(sorted(tests)), f"{len(tests)} test files depend on the change")
 
 
-def _runs_js_tests_directly(argv: list[str], repo: Repo) -> bool:
-    """`npm test` and the like, when the `test` script is one vitest or jest command."""
-    if Path(argv[0]).name not in ("npm", "pnpm", "yarn") or argv[1:] not in (
-        ["test"],
-        ["run", "test"],
+def untested(repo: Repo, changed: list[str]) -> tuple[str, ...]:
+    """Changed source files that no test can observe: no test module imports them, directly or
+    not, or names their module. Errs towards calling a file tested, like `select`: a file with
+    dynamic imports counts as depending on everything."""
+    sources = [p for p in changed if p.endswith(SOURCE) and not is_test(p) and repo.exists(p)]
+    if (
+        not sources
+        or not repo.complete
+        or (any(p.endswith(JS) for p in sources) and _aliases(repo))
     ):
-        return False
-    try:
-        scripts = json.loads(repo.text("package.json") or "{}").get("scripts", {})
-    except json.JSONDecodeError:
-        return False
-    script = str(scripts.get("test", ""))
-    words = script.split()
-    return bool(words) and words[0] in JS_RUNNERS and not re.search(r"[;&|<>`$]", script)
-
-
-def narrow(command: str, tests: tuple[str, ...], repo: Repo) -> list[str] | None:
-    """The argv that runs only `tests` with the repository's test command, or None when the
-    command cannot take test files (a Makefile target, a script with several steps)."""
-    try:
-        argv = shlex.split(command)
-    except ValueError:
-        argv = []
-    python = bool(argv) and ("pytest" in argv or Path(argv[0]).name in ("pytest", "py.test"))
-    picked = [t for t in tests if t.endswith(PY if python else JS)]
-    if not argv or not picked:
-        return None
-    if python or any(Path(a).name in JS_RUNNERS for a in argv):
-        return [*argv, *picked]
-    if _runs_js_tests_directly(argv, repo):
-        return [*argv, "--", *picked] if argv[0] == "npm" else [*argv, *picked]
-    return None
+        return ()
+    graph = Graph(repo)
+    test_texts = [repo.text(t) or "" for t in graph.sources if is_test_module(t)]
+    found: list[str] = []
+    for path in sources:
+        if SHARED_SETUP.search(path):
+            continue
+        if any(is_test_module(t) for t in graph.affected([path])):
+            continue
+        names = _dotted(path) if path.endswith(PY) else []
+        if any(n in text for n in names for text in test_texts):
+            continue
+        found.append(path)
+    return tuple(found)

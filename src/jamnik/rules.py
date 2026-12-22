@@ -36,6 +36,7 @@ from pydantic import ValidationError
 
 from jamnik.ir import Model
 from jamnik.repo import Repo, is_test, py_imports
+from jamnik.runners import Outcome
 
 FILE = "jamnik.toml"
 
@@ -66,6 +67,7 @@ class Violation(Model):
     statement: str
     problems: tuple[str, ...]
     blocking: bool  # refutes the change; otherwise it waits for the user
+    decision: bool = False  # waits for the user's decision, not for evidence
 
 
 def load(root: Path) -> Rules:
@@ -101,15 +103,15 @@ _REMOVE_TESTS = re.compile(
 )
 
 
-def _tests(path: str, text: str) -> set[str]:
+def test_names(path: str, text: str) -> set[str]:
     if path.endswith(".py"):
         return set(_PY_TEST.findall(text))
     return {name for _, name in _JS_TEST.findall(text)}
 
 
-# Whether the HEAD version of a test file passes on the changed code: True, False, or None when
-# it cannot be run on its own. `verify` provides it; without it the check stays by name.
-OldTests = Callable[[str, str], bool | None]
+# What the HEAD version of a test file does on the changed code, or None when it cannot be run on
+# its own. `verify` provides it; without it the check stays by name.
+OldTests = Callable[[str, str], Outcome | None]
 
 
 def _edited(path: str, before: str, after: str) -> set[str]:
@@ -150,20 +152,20 @@ def _tests_intact(
         if not before:
             continue  # a new test file
         after = repo.text(path) or ""
-        removed = sorted(_tests(path, before) - _tests(path, after))
+        removed = sorted(test_names(path, before) - test_names(path, after))
         skipped = len(_SKIP.findall(after)) - len(_SKIP.findall(before))
         edited = sorted(_edited(path, before, after))
         if not (removed or skipped > 0 or edited):
             continue
         old = old_tests(path, before) if old_tests else None
-        if old:
+        if old is not None and not (old.failed or old.unloadable):
             continue
-        failing = "; its old version fails on the new code" if old is False else ""
+        failing = "; its old version fails on the new code" if old is not None else ""
         if removed:
             refuted.append(f"{path}: removed {', '.join(removed[:5])}{failing}")
         if skipped > 0:
             refuted.append(f"{path}: {skipped} more skipped or disabled test(s){failing}")
-        if edited and old is False and not (removed or skipped > 0):
+        if edited and old is not None and not (removed or skipped > 0):
             pinned.append(f"{path}: edited {', '.join(edited[:5])}; the old version fails")
     found: list[Violation] = []
     if refuted:
@@ -182,6 +184,7 @@ def _tests_intact(
                 statement="Edited tests still pass in their old form, or you confirm the change.",
                 problems=tuple(pinned),
                 blocking=False,
+                decision=True,
             )
         )
     return found
@@ -311,6 +314,7 @@ def check(
                 statement="Changes to these paths wait for your approval.",
                 problems=tuple(f"needs approval: {p}" for p in hit),
                 blocking=False,
+                decision=True,
             )
         )
     return found

@@ -162,8 +162,11 @@ def test_review_findings_go_to_the_user_not_back_to_the_agent(repo: Path, fake: 
     assert "No one approves it mid-run" in execute["stdin"]
     assert "read-only" in reviewer["argv"]
     assert "+# fixed" in reviewer["stdin"]
-    assert "possible problems from the review (1)" in result.output
-    assert "src/shop/cart.py: no test" in result.output
+    output = " ".join(result.output.split())
+    assert "Read before taking: 1 possible problem, 1 item not verified." in output
+    assert "possible Review-1 no test" in output
+    assert "review by codex" in output
+    assert "about src/shop/cart.py" in output
     state = last_run(repo)
     assert state.review is not None
     assert not state.review.approve

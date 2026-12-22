@@ -14,15 +14,16 @@ import typer
 from rich.console import Console
 from rich.prompt import Confirm, Prompt
 
-from jamnik import core_version, doctor, loop, memory, outcomes, sandbox, store, trust
+from jamnik import core_version, doctor, loop, memory, outcomes, report, sandbox, store, trust
 from jamnik.agents import make_agent
 from jamnik.backends import Backend, BackendError, make_backend
+from jamnik.behavior import Behavior
 from jamnik.compiler import Compiled, compile_task
 from jamnik.ir import Severity, TaskSpec
 from jamnik.render import Target, estimate_tokens, render
 from jamnik.repo import Repo, scan
 from jamnik.trace import trace_path
-from jamnik.verify import TIMEOUT_S, Behavior, Evidence, Verdict, verify
+from jamnik.verify import TIMEOUT_S, Basis, Evidence, Verdict, verify
 
 app = typer.Typer(
     help="JAMNIK compiles rough requests into grounded, verifiable task specs for coding agents.",
@@ -272,19 +273,9 @@ RUN_STYLE = {
 
 
 def _report_run(state: loop.RunState) -> None:
-    if state.bundle:
-        for f in (*state.bundle.checks, *state.bundle.criteria):
-            style = VERDICT_STYLE[f.verdict]
-            err.print(f"[{style}]{f.verdict:12}[/{style}] {f.id:13} {f.statement}")
-        _print_behavior(state.bundle.behavior)
-    if state.review and state.review.findings:
-        err.print(
-            f"[yellow]possible problems from the review ({len(state.review.findings)}); "
-            "the checks did not confirm them, read before taking:[/yellow]"
-        )
-        for f in state.review.findings:
-            err.print(f"[yellow]  {f.file}: {f.problem[:400]}[/yellow]")
-    elif state.review:
+    if found := report.of_run(state):
+        _print_report(found)
+    if state.review and not state.review.findings:
         err.print("[dim]review: no problems found[/dim]")
     if state.message:
         err.print(f"[dim]agent: {state.message[:600]}[/dim]")
@@ -449,12 +440,7 @@ def verify_cmd(
         print(bundle.model_dump_json(indent=2))
     else:
         err.print(f"[dim]spec #{target.id}: {target.spec.raw[:90]}[/dim]")
-        for f in (*bundle.checks, *bundle.criteria):
-            style = VERDICT_STYLE[f.verdict]
-            err.print(
-                f"[{style}]{f.verdict:12}[/{style}] {f.id:13} {f.statement}  [dim]{f.reason}[/dim]"
-            )
-        _print_behavior(bundle.behavior)
+        _print_report(report.build(bundle))
         err.print(
             f"[dim]{len(bundle.changed_files)} changed files, diff {bundle.diff_sha256[:12]}, "
             f"HEAD {bundle.head[:12] or '-'}[/dim]"
@@ -463,23 +449,56 @@ def verify_cmd(
     raise typer.Exit(1 if bundle.refuted else 0)
 
 
-def _print_behavior(behavior: Behavior | None) -> None:
-    """What the change's own tests say it adds, for the person to hold against the request."""
-    if behavior is None:
+STATUS_STYLE = {
+    report.Standing.PROBLEM: ("red", "problem"),
+    report.Standing.DECIDE: ("yellow", "decide"),
+    report.Standing.RISK: ("yellow", "possible"),
+    report.Standing.UNVERIFIED: ("yellow", "unverified"),
+    report.Standing.CONFIRMED: ("green", "confirmed"),
+}
+ADVICE_STYLE = {
+    report.Advice.HOLD: "red",
+    report.Advice.READ: "yellow",
+    report.Advice.TAKE: "green",
+}
+
+
+def _print_report(r: report.Report) -> None:
+    """The change report: advice first, then the behavior delta, then each item, most urgent
+    first. Items that need nothing from the person take one line."""
+    style = ADVICE_STYLE[r.advice]
+    err.print(f"[bold {style}]{r.summary}[/bold {style}]")
+    _print_behavior(r.behavior)
+    for item in r.items:
+        color, label = STATUS_STYLE[item.status]
+        model = " [dim](model)[/dim]" if item.basis is Basis.MODEL else ""
+        err.print(f"[{color}]{label:10}[/{color}] {item.id:16} {item.title}{model}")
+        if item.status is report.Standing.CONFIRMED:
+            continue
+        err.print(f"[dim]{'':27}{item.source}: {item.reason[:400]}[/dim]")
+        if item.action:
+            err.print(f"{'':27}→ {item.action}")
+
+
+def _print_behavior(b: Behavior | None) -> None:
+    """What changed in behavior, as tests show it, for the person to hold against the request."""
+    if b is None:
         return
-    if behavior.tests is None:
-        err.print(f"[dim]new behavior: not determined; {behavior.note}[/dim]")
-        return
-    if not behavior.tests and not behavior.modules:
-        err.print("[dim]new behavior: none; the changed tests pass before the change too[/dim]")
-        return
-    err.print("new behavior (the change's own tests that fail before it):")
-    for test in behavior.tests:
-        err.print(f"  {test}")
-    for module in behavior.modules:
-        err.print(f"  {module} [dim](does not load before the change: all of it is new)[/dim]")
-    if behavior.note:
-        err.print(f"[dim]  {behavior.note}[/dim]")
+    sections = (
+        ("added (the change's tests that fail before it)", b.added or ()),
+        ("added (test files that do not load before it)", b.added_files),
+        ("changed (old tests that fail on it)", b.changed),
+        ("removed (old tests that fail on it)", b.removed),
+    )
+    shown = [(title, tests) for title, tests in sections if tests]
+    if not shown and b.added is not None:
+        err.print("[dim]behavior: no test shows a change in behavior[/dim]")
+    for title, tests in shown:
+        err.print(f"behavior {title}:")
+        for test in tests[:20]:
+            err.print(f"  {test}")
+        if len(tests) > 20:
+            err.print(f"  [dim]and {len(tests) - 20} more[/dim]")
 
 
 def _print_confinement(runs: Sequence[Evidence]) -> None:

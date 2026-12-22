@@ -35,6 +35,7 @@ function run(over: Partial<RunView>): RunView {
     interrupted: false,
     failure: null,
     intent: null,
+    report: null,
     ...over,
   };
 }

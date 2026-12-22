@@ -99,6 +99,10 @@ def test_evidence_is_stored_per_repository(shop_git: Path) -> None:
         "verdict": "confirmed",
         "reason": "exit 0",
         "command": "make lint",
+        "basis": "executed",
+        "decision": False,
+        "limits": "Style and simple errors only.",
+        "action": "",
     }
 
 

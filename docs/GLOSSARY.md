@@ -74,7 +74,13 @@ Each term has one meaning in code and docs.
 
 **Old tests on new code.** The check behind `Tests-intact` and `Tests-edited`: the HEAD version of a changed test file, run against the agent's code with the trusted test command.
 
-**Behavior inventory.** What a change adds, by its own tests: the changed test files run against the code at HEAD, in a temporary worktree. A test that fails there checks something the change made true. Shown to the user to hold against the request; never a verdict (ADR 0022).
+**Behavior delta.** What a change did to the software's behavior, as tests show it: added (the change's tests fail on the code before it), changed and removed (old tests fail on the changed code), and untested (changed code no test reaches). Read next to the request; never a verdict (ADR 0023). Its first part was called the behavior inventory.
+
+**Change report.** The one view of a verified change: advice (take, read, hold), the behavior delta, and every finding with its standing (problem, decide, risk, unverified, confirmed), source, reason, limits, and action (ADR 0023).
+
+**Basis.** What a finding rests on: an executed command, static facts from git or the code, an observation only a person can make, or a model's opinion. Only executed and static findings confirm or refute.
+
+**Runner adapter.** A table entry in `runners.py` for one test runner: how to run single test files and how to read which tests failed.
 
 **Rule-grounded review.** The model review that reads the full text of the business rules the spec cites, from the trusted repository, along with the spec and the diff, and must quote the rule a change breaks. Selective: it runs only for high-risk specs today (ADR 0022).
 

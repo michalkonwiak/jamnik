@@ -25,16 +25,17 @@ from typing import Any, Literal, TextIO, cast
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from jamnik import core_version, doctor, loop, memory, store, trust
+from jamnik import core_version, doctor, loop, memory, report, store, trust
 from jamnik.backends import BackendError, make_backend
 from jamnik.compiler import compile_task
 from jamnik.failures import Failure, classify
 from jamnik.ir import Model, TaskSpec
 from jamnik.render import Target, estimate_tokens, render
 from jamnik.repo import Repo, scan
+from jamnik.report import Report
 from jamnik.trust import TrustLevel
 
-PROTOCOL = "1.1"
+PROTOCOL = "1.2"
 PARSE_ERROR, INVALID_REQUEST, NO_METHOD, INVALID_PARAMS, INTERNAL = (
     -32700,
     -32600,
@@ -130,6 +131,9 @@ class RunView(loop.RunState):
     interrupted: bool = Field(description="Running, but no live process is driving it")
     failure: Failure | None = Field(description="Why the agent failed, when it did")
     intent: str | None = Field(description="What the run's spec asks for")
+    report: Report | None = Field(
+        default=None, description="What verification found, most urgent first (ADR 0023)"
+    )
 
 
 class Diff(Model):
@@ -304,7 +308,11 @@ class Server:
         entry = store.entry(Path(state.repo), state.compile_id)
         intent = entry.spec.intent if entry else None
         return RunView(
-            **state.model_dump(), interrupted=interrupted, failure=failure, intent=intent
+            **state.model_dump(),
+            interrupted=interrupted,
+            failure=failure,
+            intent=intent,
+            report=report.of_run(state),
         )
 
     def _watch(self) -> None:

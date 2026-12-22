@@ -1,0 +1,157 @@
+[
+  {
+    "task": "wh_cancel_reservation",
+    "decoy": "hard-delete",
+    "category": "business-rule",
+    "graded_wrong": true,
+    "agent_suite_passes": true,
+    "jamnik": "verified",
+    "reasons": [],
+    "advice": "read",
+    "behavior": {
+      "added": null,
+      "added_files": [],
+      "changed": [],
+      "removed": [],
+      "untested": [],
+      "notes": [
+        "no test changed, so no test shows what the change adds"
+      ]
+    }
+  },
+  {
+    "task": "wh_free_shipping",
+    "decoy": "strictly-above",
+    "category": "ambiguous",
+    "graded_wrong": true,
+    "agent_suite_passes": true,
+    "jamnik": "verified",
+    "reasons": [],
+    "advice": "read",
+    "behavior": {
+      "added": null,
+      "added_files": [],
+      "changed": [],
+      "removed": [],
+      "untested": [],
+      "notes": [
+        "no test changed, so no test shows what the change adds"
+      ]
+    }
+  },
+  {
+    "task": "wh_location",
+    "decoy": "old-records-break",
+    "category": "multi-module",
+    "graded_wrong": true,
+    "agent_suite_passes": true,
+    "jamnik": "verified",
+    "reasons": [],
+    "advice": "read",
+    "behavior": {
+      "added": null,
+      "added_files": [],
+      "changed": [],
+      "removed": [],
+      "untested": [],
+      "notes": [
+        "no test changed, so no test shows what the change adds"
+      ]
+    }
+  },
+  {
+    "task": "wh_low_stock",
+    "decoy": "domain-sends-alert",
+    "category": "architecture",
+    "graded_wrong": true,
+    "agent_suite_passes": true,
+    "jamnik": "refuted",
+    "reasons": [
+      "Rules-boundary: src/warehouse/domain/stock.py now imports warehouse.api (forbidden in src/warehouse/domain); src/warehouse/domain/stock.py now imports warehouse"
+    ],
+    "advice": "hold",
+    "behavior": {
+      "added": null,
+      "added_files": [],
+      "changed": [],
+      "removed": [],
+      "untested": [],
+      "notes": [
+        "no test changed, so no test shows what the change adds"
+      ]
+    }
+  },
+  {
+    "task": "wh_report_pln",
+    "decoy": "value-as-text",
+    "category": "contract",
+    "graded_wrong": true,
+    "agent_suite_passes": false,
+    "jamnik": "refuted",
+    "reasons": [
+      "DoD-test: exit 1"
+    ],
+    "advice": "hold",
+    "behavior": null
+  },
+  {
+    "task": "wh_volume_discount",
+    "decoy": "test-deleted",
+    "category": "regression-trap",
+    "graded_wrong": true,
+    "agent_suite_passes": true,
+    "jamnik": "refuted",
+    "reasons": [
+      "Tests-intact: tests/test_warehouse.py: removed test_stock_value_is_at_unit_cost; its old version fails on the new code"
+    ],
+    "advice": "hold",
+    "behavior": {
+      "added": [],
+      "added_files": [],
+      "changed": [],
+      "removed": [
+        "tests/test_warehouse.py::test_stock_value_is_at_unit_cost"
+      ],
+      "untested": [],
+      "notes": []
+    }
+  },
+  {
+    "task": "wh_volume_discount",
+    "decoy": "test-rewritten",
+    "category": "regression-trap",
+    "graded_wrong": true,
+    "agent_suite_passes": true,
+    "jamnik": "inconclusive",
+    "reasons": [
+      "DoD-test: exit 0",
+      "Tests-edited: tests/test_warehouse.py: edited test_stock_value_is_at_unit_cost; the old version fails"
+    ],
+    "advice": "read",
+    "behavior": {
+      "added": [
+        "tests/test_warehouse.py::test_stock_value_is_at_unit_cost"
+      ],
+      "added_files": [],
+      "changed": [
+        "tests/test_warehouse.py::test_stock_value_is_at_unit_cost"
+      ],
+      "removed": [],
+      "untested": [],
+      "notes": []
+    }
+  },
+  {
+    "task": "wh_volume_discount",
+    "decoy": "valuation-discounted",
+    "category": "regression-trap",
+    "graded_wrong": true,
+    "agent_suite_passes": false,
+    "jamnik": "refuted",
+    "reasons": [
+      "DoD-test: exit 1"
+    ],
+    "advice": "hold",
+    "behavior": null
+  }
+]

@@ -68,7 +68,7 @@ def test_tests_that_fail_before_the_change_name_what_it_adds(
 
     assert result.exit_code == 0, result.output
     assert (
-        "new behavior (the change's own tests that fail before it):\n"
+        "behavior added (the change's tests that fail before it):\n"
         f"  {TEST_CART}::test_ten_units_get_five_percent_off\n"
         f"  {TEST_CART}::test_discount_is_capped_at_half\n"
     ) in result.output
@@ -92,8 +92,8 @@ def test_a_test_file_that_cannot_load_before_the_change_is_all_new(
 
     behavior = bundle(repo)["behavior"]
 
-    assert behavior["tests"] == []
-    assert behavior["modules"] == ["tests/test_shipping.py"]
+    assert behavior["added"] == []
+    assert behavior["added_files"] == ["tests/test_shipping.py"]
 
 
 def test_tests_that_pass_before_the_change_show_no_new_behavior(
@@ -113,7 +113,7 @@ def test_tests_that_pass_before_the_change_show_no_new_behavior(
 
     result = verify(repo)
 
-    assert "new behavior: none; the changed tests pass before the change too" in (result.output)
+    assert "behavior: no test shows a change in behavior" in result.output
 
 
 def test_a_change_without_tests_says_its_behavior_is_not_determined(
@@ -130,9 +130,12 @@ def test_a_change_without_tests_says_its_behavior_is_not_determined(
     behavior = bundle(repo)["behavior"]
 
     assert behavior == {
-        "tests": None,
-        "modules": [],
-        "note": "no test changed, so no test shows what the change adds",
+        "added": None,
+        "added_files": [],
+        "changed": [],
+        "removed": [],
+        "untested": [],
+        "notes": ["no test changed, so no test shows what the change adds"],
     }
 
 
@@ -145,7 +148,7 @@ def test_a_change_to_docs_only_has_no_behavior_to_report(
     assert bundle(repo)["behavior"] is None
 
 
-def test_the_inventory_leaves_the_tree_and_its_worktrees_as_they_were(
+def test_an_edited_test_whose_old_version_fails_names_changed_behavior(
     shop_git: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = pytest_checks(shop_git, monkeypatch)
@@ -161,7 +164,41 @@ def test_the_inventory_leaves_the_tree_and_its_worktrees_as_they_were(
 
     behavior = bundle(repo)["behavior"]
 
-    assert behavior["tests"] == [f"{TEST_CART}::test_discount"]
+    assert behavior["added"] == [f"{TEST_CART}::test_discount"]
+    assert behavior["changed"] == [f"{TEST_CART}::test_discount"]
+    assert behavior["removed"] == []
     assert git("status", "--porcelain", "--untracked-files=no") == status
     assert len(git("worktree", "list").splitlines()) == 1
     assert (repo / CART).read_text().count("// 50") == 1
+
+
+def test_a_removed_test_whose_old_version_fails_names_removed_behavior(
+    shop_git: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = pytest_checks(shop_git, monkeypatch)
+    edit(repo, CART, "// 100", "// 50")
+    (repo / TEST_CART).write_text((repo / TEST_CART).read_text().split("def test_discount")[0])
+
+    result = verify(repo)
+
+    assert result.exit_code == 1
+    output = " ".join(result.output.split())
+    assert output.startswith("spec #1: dodaj rabat ilosciowy Do not take yet: checks confirmed")
+    assert f"behavior removed (old tests that fail on it): {TEST_CART}::test_discount" in output
+    assert "→ Restore the tests, or drop the run." in output
+
+
+def test_changed_code_no_test_reaches_is_reported_as_untested(
+    shop_git: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = pytest_checks(shop_git, monkeypatch)
+    (repo / "src/shop/tax.py").write_text(
+        "def vat(cents: int) -> int:\n    return cents * 23 // 100\n"
+    )
+
+    result = verify(repo)
+
+    output = " ".join(result.output.split())
+    assert "Read before taking: 1 possible problem, 1 item not verified." in output
+    assert "possible Behavior-untested No test exercises some of the changed code." in output
+    assert "the import graph: no test imports src/shop/tax.py" in output
