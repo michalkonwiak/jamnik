@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
-from jamnik import capabilities, failures, loop, memory, refs, sandbox, store, trust
+from jamnik import capabilities, failures, loop, memory, refs, rules, sandbox, store, trust
 from jamnik.repo import Repo
 
 
@@ -97,6 +97,30 @@ def _stale_knowledge(repo: Repo) -> list[Finding]:
             )
         )
     return out
+
+
+def _rules_finding(repo: Repo) -> Finding:
+    name = "project rules"
+    try:
+        r = rules.load(trust.origin(repo.root))
+    except rules.RulesError as e:
+        return Finding(
+            name, Level.WARN, f"{e}; runs end undecided until it is fixed", f"edit {rules.FILE}"
+        )
+    parts = [
+        f"{len(r.protected)} protected" if r.protected else "",
+        f"{len(r.approve)} need approval" if r.approve else "",
+        f"{len(r.boundaries)} boundaries" if r.boundaries else "",
+        f"gates {', '.join(r.gates)}" if r.gates else "",
+        "size limits" if r.max_files is not None or r.max_lines is not None else "",
+        "existing tests must stay" if r.tests_intact else "",
+    ]
+    source = (
+        rules.FILE
+        if (trust.origin(repo.root) / rules.FILE).is_file()
+        else f"defaults (no {rules.FILE})"
+    )
+    return Finding(name, Level.OK, f"{source}: " + ", ".join(p for p in parts if p))
 
 
 def _sandbox_finding() -> Finding:
@@ -235,6 +259,7 @@ def checks(repo: Repo) -> list[Finding]:
     )
 
     found.append(_sandbox_finding())
+    found.append(_rules_finding(repo))
     found += _stale_knowledge(repo)
 
     commands = {

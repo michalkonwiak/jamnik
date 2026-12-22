@@ -20,7 +20,7 @@ from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
 
-from jamnik import policy, sandbox, store, trust
+from jamnik import policy, rules, sandbox, store, trust
 from jamnik.compiler import is_known_command
 from jamnik.ir import AddTest, Model, Observe, RunCommand, StayIn, TaskSpec
 from jamnik.providers import check_env, redact
@@ -238,6 +238,33 @@ def _within(
     return Verdict.CONFIRMED, f"changed only {', '.join(changed)}" if changed else "no file changed"
 
 
+def _rule_findings(spec: TaskSpec, repo: Repo, changed: tuple[str, ...]) -> list[Finding]:
+    """The project's rules (`jamnik.toml`), read from the trusted repository rather than the
+    tree under check, so an agent cannot loosen them. A broken rule refutes the change; a
+    change that needs approval, or a missing quality gate, leaves it undecided."""
+    try:
+        project = rules.load(trust.origin(repo.root))
+    except rules.RulesError as e:
+        return [
+            Finding(
+                id="Rules",
+                statement="jamnik.toml can be read.",
+                verdict=Verdict.INCONCLUSIVE,
+                reason=str(e),
+            )
+        ]
+    return [
+        Finding(
+            id=v.rule,
+            statement=v.statement,
+            verdict=Verdict.REFUTED if v.blocking else Verdict.INCONCLUSIVE,
+            reason="; ".join(v.problems[:5])
+            + (f"; and {len(v.problems) - 5} more" if len(v.problems) > 5 else ""),
+        )
+        for v in rules.check(project, repo, changed, spec.raw)
+    ]
+
+
 def verify(spec: TaskSpec, compile_id: int, repo: Repo, timeout: int | None = None) -> Bundle:
     runs: dict[str, Evidence] = {}
     timeout = TIMEOUT_S if timeout is None else timeout
@@ -290,6 +317,9 @@ def verify(spec: TaskSpec, compile_id: int, repo: Repo, timeout: int | None = No
                         command=c.command,
                     )
                 )
+
+    if not policy.is_read_only(spec.kind):
+        checks += _rule_findings(spec, repo, changed)
 
     criteria: list[Finding] = []
     for c in spec.criteria:

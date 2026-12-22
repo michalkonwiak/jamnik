@@ -45,7 +45,7 @@ jamnik runs stats        # what the checks caught, what you kept, what it cost
 jamnik run --resume 3    # continue run 3 after a crash
 ```
 
-A headless run creates a git worktree on a branch `jamnik/run-<id>`, runs the agent there, and calls `verify`. Refuted checks go back to the same agent session with only the failing output, up to `--max-rounds` (default 2). High-risk specs get one review from a fresh-context model call. Turns stop at `--max-tokens` or `--max-usd`. The result is committed to the run's branch. If git cannot commit (no identity), the work stays staged in the worktree. `jamnik runs show <id>` prints a run's report again; `jamnik runs take <id>` puts the run's change in your working tree as uncommitted edits and removes the worktree; `jamnik runs drop <id>` discards it. `jamnik runs stats` sums up the repository's recent runs from local data: how many times the checks refuted the agent's work (fixed by a later turn, or stopped), how many results you took or dropped, how many verified results you still dropped, and the tokens and time. Open questions in the spec do not stop a headless run: the agent settles each with the reading that changes the least and names its choice in the reply. If a run is interrupted (Ctrl-C, a closed terminal, a crash), `jamnik runs` marks it and `jamnik run --resume <id>` continues from its last checkpoint; a run another process is driving is refused. A request that limits the change ("zmień tylko src/x.py", "nie ruszaj testów", "don't touch src/y.py") gets a `Scope` criterion, and `verify` refutes a diff that breaks it. The loop is tested against fake agent CLIs and in one real session per CLI on 2026-12-21 (Codex `gpt-6.2-sol`, Claude Code `sonnet`): both passed the checks and the benchmark's hidden test on the first turn (`evals/results/headless-real-20261221.json`). Fix turns resumed the same session on both CLIs and the review call ran on Codex in a second approved check (`evals/results/headless-real-resume-review-20261221.json`, [ADR 0010](adr/0010-findings-from-real-headless-runs.md)).
+A headless run creates a git worktree on a branch `jamnik/run-<id>`, runs the agent there, and calls `verify`. Refuted checks go back to the same agent session with only the failing output, up to `--max-rounds` (default 2). A fix turn that changes nothing, or leaves the same failure with the same output, ends the run there instead of spending another turn. High-risk specs get one review from a fresh-context model call. Turns stop at `--max-tokens` or `--max-usd`. The result is committed to the run's branch. If git cannot commit (no identity), the work stays staged in the worktree. `jamnik runs show <id>` prints a run's report again; `jamnik runs take <id>` puts the run's change in your working tree as uncommitted edits and removes the worktree; `jamnik runs drop <id>` discards it. `jamnik runs stats` sums up the repository's recent runs from local data: how many times the checks refuted the agent's work (fixed by a later turn, or stopped), how many results you took or dropped, how many verified results you still dropped, and the tokens and time. Open questions in the spec do not stop a headless run: the agent settles each with the reading that changes the least and names its choice in the reply. If a run is interrupted (Ctrl-C, a closed terminal, a crash), `jamnik runs` marks it and `jamnik run --resume <id>` continues from its last checkpoint; a run another process is driving is refused. A request that limits the change ("zmień tylko src/x.py", "nie ruszaj testów", "don't touch src/y.py") gets a `Scope` criterion, and `verify` refutes a diff that breaks it. The loop is tested against fake agent CLIs and in one real session per CLI on 2026-12-21 (Codex `gpt-6.2-sol`, Claude Code `sonnet`): both passed the checks and the benchmark's hidden test on the first turn (`evals/results/headless-real-20261221.json`). Fix turns resumed the same session on both CLIs and the review call ran on Codex in a second approved check (`evals/results/headless-real-resume-review-20261221.json`, [ADR 0010](adr/0010-findings-from-real-headless-runs.md)).
 
 Verification and headless runs execute code from the repository, so they need workspace trust first:
 
@@ -55,9 +55,29 @@ jamnik trust --show      # only list it
 jamnik trust --revoke
 ```
 
-Trust covers the check commands that exist now and the files under `.claude/` and `.codex/` plus `.mcp.json`. A new check command or a change there asks for trust again. A refused command exits 3 ([SECURITY-MODEL.md](SECURITY-MODEL.md)).
+Trust covers the check commands that exist now, the files under `.claude/` and `.codex/`, `.mcp.json`, and `jamnik.toml`. A new check command or a change there asks for trust again. A refused command exits 3 ([SECURITY-MODEL.md](SECURITY-MODEL.md)).
 
 `verify` runs only commands the repository defines (the Definition of Done checks and known criterion commands), each once and without a shell. Each check and criterion gets a verdict: `confirmed` or `refuted` from an exit code or from git, or `inconclusive` with the reason, for something to observe or a command the repository does not define. A test to add counts as met when a test file changed and the test command passes. The evidence bundle (commands, exit codes, output tails, HEAD, and a hash of the diff) is stored with the compile. The exit code is 1 when anything is refuted.
+
+### Project rules
+
+`verify` and headless runs enforce rules a repository declares in `jamnik.toml`. Every rule is checked by code, not by a model:
+
+```toml
+[rules]
+protected = ["db/migrations", "src/billing/*"]   # an agent's change here is refuted
+approve = ["infra"]                               # a change here waits for you (inconclusive)
+gates = ["test", "lint", "typecheck"]             # roles the repository must define a command for
+max_files = 10                                    # refute larger changes
+max_lines = 400
+tests_intact = true                               # the default
+
+[[rules.boundaries]]
+source = "src/shop/domain"
+forbid = ["shop.web", "requests", "src/ui"]       # Python modules, JS packages, or paths with "/"
+```
+
+A pattern without `*` matches the path and everything below it. A boundary counts only imports the change added. Without the file, `Tests-intact` still applies: removing a test that existed before the change, or adding a skip or xfail marker to one, is refuted unless the request asks for it. A refuted rule goes back to the agent like a failing check; an approval or a missing gate ends the run `inconclusive` without a fix turn. `jamnik doctor` shows the rules in force. The file is covered by workspace trust, and the rules come from your checkout, so an agent cannot change them for its own run.
 
 ### From any MCP client
 

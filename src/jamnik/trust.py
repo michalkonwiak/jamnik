@@ -34,7 +34,9 @@ from jamnik.repo import Repo, git_argv, scan
 # Claude Code settings, hooks, subagents, skills, and commands under `.claude/`; Codex config,
 # hooks (`.codex/hooks.json`), and rules under `.codex/`; MCP servers in `.mcp.json`. The whole
 # directories count, so a file type a CLI adds later is covered without a JAMNIK change.
-AGENT_CONFIG = (".claude", ".codex", ".mcp.json")
+# `jamnik.toml` holds the project rules JAMNIK enforces (rules.py): loosening them needs trust
+# again, and an agent that edits them in its worktree stops its run.
+AGENT_CONFIG = (".claude", ".codex", ".mcp.json", "jamnik.toml")
 
 
 class TrustLevel(StrEnum):

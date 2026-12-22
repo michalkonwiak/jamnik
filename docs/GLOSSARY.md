@@ -65,3 +65,9 @@ Each term has one meaning in code and docs.
 **Verified delegation.** JAMNIK's product: a task handed to an agent comes back as a change in its own worktree, with a verdict decided by the repository's checks and the evidence, kept out of your branch until you take it (ADR 0020).
 
 **Silent failure.** A benchmark trial that reported done while the hidden tests or the original suite failed. For a prompt-only arm, done means the agent ended with a change; for the loop, a `verified` verdict. `done_precision` is the share of done reports whose tests passed.
+
+**Project rules.** What a repository declares in `jamnik.toml` and `verify` checks by code on every agent change: protected paths, paths that need approval, import boundaries, change-size limits, and required quality gates (`rules.py`, ADR 0021). They are read from the trusted origin repository, not from a run's worktree.
+
+**Tests intact.** The default project rule that refutes a change which removes a test that existed before it, or adds a skip or xfail marker to one, unless the request asks for that. It catches a change that turns the suite green by weakening it.
+
+**No-progress stop.** The end of a headless run's fix turns when the last turn changed no file, or left the same checks refuted with the same output. The run ends `refuted` instead of spending another turn.

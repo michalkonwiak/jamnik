@@ -37,7 +37,7 @@ Out of scope: an attacker who already runs code as the user, a compromised provi
 JAMNIK keeps a trust record per repository (the origin repository of a worktree). The record holds:
 
 - the check commands found when the user trusted the repository;
-- a SHA-256 hash over every file under `.claude/` and `.codex/`, and over `.mcp.json` (`trust.AGENT_CONFIG`). Symbolic links count by their target path and are never followed. Whole directories count, so a file type a CLI adds in a later release is covered without a JAMNIK change.
+- a SHA-256 hash over every file under `.claude/` and `.codex/`, and over `.mcp.json` and `jamnik.toml` (`trust.AGENT_CONFIG`). `jamnik.toml` holds the project rules that `verify` enforces on an agent's change; it is hashed so that neither a pulled change nor an agent in its worktree can loosen them without the user trusting the repository again. `verify` reads the rules from the origin repository, never from the worktree. Symbolic links count by their target path and are never followed. Whole directories count, so a file type a CLI adds in a later release is covered without a JAMNIK change.
 
 `trust.require` runs before each operation in the table that needs trust. It refuses with a message that starts `workspace trust:` when:
 
