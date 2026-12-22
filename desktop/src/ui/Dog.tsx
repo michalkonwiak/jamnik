@@ -102,7 +102,7 @@ export function DogBody({
     }
   }, [still, down, lying, bend, lie]);
   // The bar reaches into the neck, so no seam shows when the head moves.
-  const back = useTransform(extra, (v) => Math.max(0, v) + 25);
+  const back = useTransform(extra, (v) => Math.max(0, v) + 22);
   const head = useTransform(bend, [0, 1], [HEAD_UP, HEAD_DOWN]);
   const eyeX = useTransform(bend, [0, 1], [EYE_UP[0], EYE_DOWN[0]]);
   const eyeY = useTransform(bend, [0, 1], [EYE_UP[1], EYE_DOWN[1]]);

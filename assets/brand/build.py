@@ -28,12 +28,12 @@ NECK = [
 # The ear hangs: its root goes with the head, its tip only half the way.
 EAR = [
     ("M", (96, 5.8, 1)),
-    ("C", (106, 8, 0.98), (110, 19.6, 0.72), (107, 28.2, 0.53)),
-    ("C", (104.2, 36.4, 0.53), (95.8, 39.6, 0.53), (91, 35.4, 0.53)),
-    ("C", (87.6, 32.2, 0.53), (87.2, 27.4, 0.54), (88.6, 20, 0.71)),
-    ("C", (89.6, 27.6, 0.54), (90.6, 31, 0.53), (93.2, 32.8, 0.53)),
-    ("C", (96.8, 35, 0.53), (102, 32.4, 0.53), (104, 27, 0.55)),
-    ("C", (106.2, 20, 0.71), (103.8, 11, 0.92), (96, 5.8, 1)),
+    ("C", (106, 8, 0.97), (110, 19.6, 0.79), (107, 28.2, 0.65)),
+    ("C", (104.2, 36.4, 0.53), (95.8, 39.6, 0.5), (91, 35.4, 0.54)),
+    ("C", (87.6, 32.2, 0.59), (87.2, 27.4, 0.67), (88.6, 20, 0.78)),
+    ("C", (89.6, 27.6, 0.66), (90.6, 31, 0.61), (93.2, 32.8, 0.58)),
+    ("C", (96.8, 35, 0.55), (102, 32.4, 0.59), (104, 27, 0.67)),
+    ("C", (106.2, 20, 0.78), (103.8, 11, 0.92), (96, 5.8, 1)),
     ("Z",),
 ]
 EYE = (109.9, 11.6)
@@ -80,11 +80,11 @@ def dog(degrees: float = 0) -> str:
 
 def front(degrees: float) -> str:
     """The head and neck, which move on their own. The body behind them is a plain bar."""
-    return "M76 25 " + bent(NECK, degrees) + "L86 43 Z " + bent(EAR, degrees) + eye(degrees)
+    return "M76 25 " + bent(NECK, degrees) + "L84 43 Z " + bent(EAR, degrees) + eye(degrees)
 
 
 PROMPT = "M37 28 L44 34 L37 40 L35 38 L40 34 L35 30 Z M46 37 H55 V40 H46 Z"
-BACK = "M14 20h6v6h5 Q28 25 32 25 H64 V43 H38 V44 H24 V42 Q18 38 21 32 H14 Z "
+BACK = "M14 20h6v6h5 Q28 25 32 25 H64 V43 H24 V42 Q18 38 21 32 H14 Z "
 DOG = dog()
 LETTERS = (
     "M25 0 H39 V36 Q39 56 19 56 Q0 56 0 36 H14 Q14 44 19 44 Q25 44 25 36 Z "
@@ -172,7 +172,7 @@ def digger(ink: str, paper: str, length: float, still: bool) -> str:
     return (
         path(f"M2 8h6v6H2z M8 14h6v6H8z {BACK}{PROMPT}", ink)
         + path(hind, ink)
-        + f'<rect x="63.5" y="25" width="{length + 25}" height="18" fill="{ink}"/>'
+        + f'<rect x="63.5" y="25" width="{length + 22}" height="18" fill="{ink}"/>'
         + f'<g transform="translate({length} 0)">'
         + f'<path d="{PIT}" fill="{paper}" stroke="{ink}" stroke-width="1.2"/>'
         + f'<g class="paw">{path(fore, ink)}</g>'
