@@ -84,6 +84,7 @@ export interface Evidence {
   tail: string;
   timed_out: boolean;
   sandbox: string;
+  selected: string[];
 }
 
 /** A claim about the repository with the place it was read from. */

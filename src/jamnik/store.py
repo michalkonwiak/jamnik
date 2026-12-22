@@ -69,6 +69,13 @@ CREATE TABLE IF NOT EXISTS memory_events (
     before TEXT,
     after TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS check_times (
+    repo TEXT NOT NULL,
+    command TEXT NOT NULL,
+    seconds REAL NOT NULL,
+    at REAL NOT NULL,
+    PRIMARY KEY (repo, command)
+);
 CREATE TABLE IF NOT EXISTS outlines (
     repo TEXT NOT NULL,
     path TEXT NOT NULL,
@@ -172,6 +179,23 @@ def save_evidence(repo: Path, compile_id: int, refuted: bool, bundle_json: str) 
             (time.time(), str(repo), compile_id, int(refuted), bundle_json),
         )
         return cur.lastrowid or 0
+
+
+def record_check_time(repo: Path, command: str, seconds: float) -> None:
+    """How long the full run of a check command last took in this repository."""
+    with connect() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO check_times (repo, command, seconds, at) VALUES (?, ?, ?, ?)",
+            (str(repo), command, seconds, time.time()),
+        )
+
+
+def check_time(repo: Path, command: str) -> float | None:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT seconds FROM check_times WHERE repo = ? AND command = ?", (str(repo), command)
+        ).fetchone()
+    return float(row[0]) if row else None
 
 
 def evidence(repo: Path, limit: int = 10) -> list[str]:

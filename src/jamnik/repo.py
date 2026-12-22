@@ -249,6 +249,9 @@ class Repo:
     commands: list[CommandFact]
     agent_docs: dict[str, str]
     is_git: bool
+    # False when the scan stopped at MAX_FILES: whole-repository answers (test selection)
+    # are then unknowable.
+    complete: bool = True
     _outline_cache: dict[str, tuple[str, ...]] = field(default_factory=dict[str, tuple[str, ...]])
     _import_cache: dict[str, frozenset[str]] = field(default_factory=dict[str, frozenset[str]])
 
@@ -379,7 +382,7 @@ class Repo:
             if path.endswith(".py"):
                 found = {
                     f
-                    for name in _py_imports(path, text)
+                    for name in py_imports(path, text)
                     if len(hits := self._modules.get(name, [])) == 1 or "." in name
                     for f in hits
                 }
@@ -549,7 +552,14 @@ def scan(root: Path) -> Repo:
     candidates = listed.stdout.split("\0") if is_git else _walk(root)
     named = [f for f in candidates if f and not _skipped(f)]
     files = [f for f in _within_cap(named, MAX_FILES) if _listable(root, f)]
-    repo = Repo(root=root, files=sorted(files), commands=[], agent_docs={}, is_git=is_git)
+    repo = Repo(
+        root=root,
+        files=sorted(files),
+        commands=[],
+        agent_docs={},
+        is_git=is_git,
+        complete=is_git and len(named) <= MAX_FILES,
+    )
     repo.agent_docs = {p: t for p in AGENT_DOCS if repo.exists(p) and (t := repo.text(p))}
     repo.commands = _commands(repo)
     return repo
@@ -642,7 +652,7 @@ def _test_subject(path: str) -> str:
     return name.removeprefix("test_").removesuffix("_test")
 
 
-def _py_imports(path: str, text: str) -> set[str]:
+def py_imports(path: str, text: str) -> set[str]:
     """Dotted module names a Python file imports, with relative imports made absolute."""
     try:
         tree = ast.parse(text)

@@ -23,6 +23,7 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 - `jamnik doctor` reports workspace trust, and for each agent CLI whether it is signed in and whether it lists every flag JAMNIK passes (`capabilities.probe`, from the CLI's own `--help` and sign-in status commands; ADR 0016).
 - Failure kind `unsupported`: the agent CLI rejected an option JAMNIK passes.
 - Check sandbox on macOS (ADR 0017): repository check commands run under a Seatbelt profile with no network except localhost, writes only inside the checked tree, its own temporary directory, and package-manager caches, no reads of credential locations, and no app launching. `JAMNIK_CHECK_SANDBOX` (`auto`, `require`, `off`); evidence records `sandbox`; `jamnik verify` and `jamnik doctor` report it.
+- Test selection (ADR 0018): on a slow suite, `verify` runs the tests that depend on the change first and refutes at once when they fail; a pass still needs the full suite. No selection when the scope cannot be bounded.
 - Check sandbox review: checks can no longer read the clipboard, the keychain, or the home directory beyond toolchains and caches; they get no stdin or terminal; their whole process group is killed when they end; secret values are masked in their output; a run refuses to commit or take a tree that differs from the one it verified (`verified_tree`). Every place that reports an unconfined check says it ran without a sandbox.
 
 ### Changed

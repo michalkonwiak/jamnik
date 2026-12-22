@@ -63,7 +63,9 @@ The hook exits 0 on every error.
 
 ## Verification
 
-`jamnik verify` produces a `verify.Bundle`: `compile_id`, `at`, `head`, `diff_sha256`, `changed_files`, `checks`, `criteria`, and `runs`. Each run is an `Evidence` with `command`, `exit_code`, `seconds`, `tail`, `timed_out`, and `sandbox` (`macos-seatbelt` or `none`).
+`jamnik verify` produces a `verify.Bundle`: `compile_id`, `at`, `head`, `diff_sha256`, `changed_files`, `checks`, `criteria`, and `runs`. Each run is an `Evidence` with `command`, `exit_code`, `seconds`, `tail` (secret values masked), `timed_out`, `sandbox` (`macos-seatbelt` or `none`), and `selected` (the test files of a narrowed run, empty for a full run).
+
+When the last full run of the test command took 30 s or more, `verify` first runs the test files that depend on the change ([ADR 0018](adr/0018-test-selection.md)). If they fail, `DoD-test` is `refuted` and the reason says the full suite was not run. If they pass, the full suite runs and decides. A run records the git tree it verified (`verified_tree`) and does not commit or `take` a different one.
 
 Check commands run confined where the OS allows it ([ADR 0017](adr/0017-check-sandbox.md)). `JAMNIK_CHECK_SANDBOX` is `auto` (default: macOS Seatbelt when available, otherwise unconfined), `require` (a check that cannot be confined does not start; its verdict is `inconclusive`), or `off`. Inside the sandbox, package managers run offline (`UV_OFFLINE=1`, `npm_config_offline=true`, `PIP_NO_INDEX=1`, `YARN_ENABLE_OFFLINE_MODE=1`, `CARGO_NET_OFFLINE=true`, `GOPROXY=off`) and `TMPDIR` points to a directory removed after the check. A confined check that fails with a denial in its output (`sandbox.BLOCKED`: DNS failure, `Operation not permitted`, a package manager held offline) is `inconclusive`, not `refuted`.
 

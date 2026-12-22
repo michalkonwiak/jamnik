@@ -51,3 +51,11 @@ Each term has one meaning in code and docs.
 **Stale memory.** A memory whose source file changed since it was pinned. It is left out of compiles until it is re-pinned.
 
 **Evidence bundle.** What `jamnik verify` records: the commands it ran with exit codes and output tails, the verdicts, HEAD, and a hash of the diff.
+
+**Workspace trust.** The user's consent for one repository: its check commands and agent configuration as they were when trusted. Nothing from an untrusted or changed repository runs (ADR 0015).
+
+**Check sandbox.** The OS confinement a check command runs in, recorded per run as `sandbox` (`macos-seatbelt` or `none`). `none` means the check ran with the user's full permissions (ADR 0017).
+
+**Verified tree.** The git tree of a run's worktree right after its last verification. A run commits, and `take` applies, only that tree.
+
+**Test selection.** The test files that depend on a change, found through imports. `verify` runs them first when the full suite is slow; only their failure is final, and a pass still needs the full suite (ADR 0018).

@@ -20,11 +20,12 @@ from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
 
-from jamnik import policy, sandbox, trust
+from jamnik import policy, sandbox, store, trust
 from jamnik.compiler import is_known_command
 from jamnik.ir import AddTest, Model, Observe, RunCommand, StayIn, TaskSpec
 from jamnik.providers import check_env, redact
 from jamnik.repo import SECRET, Repo, is_test
+from jamnik.selection import is_test_module, narrow, select
 
 TAIL_CHARS = 1500
 TIMEOUT_S = 600
@@ -45,6 +46,8 @@ class Evidence(Model):
     tail: str
     timed_out: bool = False
     sandbox: str = sandbox.NONE
+    # The test files a run was narrowed to; empty for the full command.
+    selected: tuple[str, ...] = ()
 
 
 class Finding(Model):
@@ -119,29 +122,63 @@ def _execute(
         return code, out.read().decode(errors="replace")
 
 
-def run_command(command: str, repo: Repo, timeout: int = TIMEOUT_S) -> Evidence:
+def run_command(
+    command: str, repo: Repo, timeout: int = TIMEOUT_S, tests: tuple[str, ...] = ()
+) -> Evidence:
     """Run one of the repository's check commands. Only a command trusted for the repository
     (or, in a run's worktree, for the repository the run came from) runs: `trust.require`
     raises `trust.Untrusted` otherwise, before anything executes. Where the OS allows it, the
     command runs confined (`sandbox.confine`): no network, writes only inside `repo.root`.
     Secret values from the environment are masked in the stored output, which can reach an
-    agent's fix prompt."""
+    agent's fix prompt. `tests` narrows a test command to those test files (`selection`); each
+    must be a test module the scan found, so a narrowed run executes nothing the full command
+    would not."""
     trust.require(repo.root, command)
+    argv = shlex.split(command)
+    if tests:
+        if any(t.startswith("-") or not repo.exists(t) or not is_test_module(t) for t in tests):
+            raise ValueError(f"not test files of {repo.root}: {', '.join(tests)}")
+        narrowed = narrow(command, tests, repo)
+        if narrowed is None:
+            raise ValueError(f"`{command}` cannot run single test files")
+        argv = narrowed
     start = time.monotonic()
     env = check_env()
     try:
-        with sandbox.confine(shlex.split(command), repo.root, env) as box:
+        with sandbox.confine(argv, repo.root, env) as box:
             code, output = _execute(box.argv, repo.root, box.env, timeout)
     except (OSError, ValueError, sandbox.Unavailable) as e:
-        return Evidence(command=command, exit_code=None, seconds=0.0, tail=str(e))
+        return Evidence(command=command, exit_code=None, seconds=0.0, tail=str(e), selected=tests)
+    seconds = time.monotonic() - start
+    if not tests and code is not None:
+        store.record_check_time(trust.origin(repo.root), command, seconds)
     return Evidence(
         command=command,
         exit_code=code,
-        seconds=time.monotonic() - start,
+        seconds=seconds,
         tail=redact(output, env)[-TAIL_CHARS:],
         timed_out=code is None,
         sandbox=box.kind,
+        selected=tests,
     )
+
+
+SLOW_S = 30.0
+
+
+def _selected_first(
+    command: str, repo: Repo, changed: tuple[str, ...], timeout: int
+) -> Evidence | None:
+    """When the full test command is slow, run the tests that depend on the change first, so a
+    regression shows up without waiting for the whole suite. Only a failure is final: a pass
+    still needs the full suite. None when the suite is fast or the scope is unknowable."""
+    last = store.check_time(trust.origin(repo.root), command)
+    if last is None or last < SLOW_S:
+        return None
+    chosen = select(repo, list(changed))
+    if not chosen.tests or narrow(command, chosen.tests, repo) is None:
+        return None
+    return run_command(command, repo, timeout, tests=chosen.tests)
 
 
 def _from_run(ev: Evidence) -> tuple[Verdict, str]:
@@ -224,6 +261,24 @@ def verify(spec: TaskSpec, compile_id: int, repo: Repo, timeout: int = TIMEOUT_S
     else:
         for role in policy.CHECK_ROLES:
             if c := repo.command(role):
+                if role == "test" and (early := _selected_first(c.command, repo, changed, timeout)):
+                    runs[f"{c.command} (selected)"] = early
+                    verdict, reason = _from_run(early)
+                    if verdict is Verdict.REFUTED:
+                        reason = (
+                            f"{reason} on the {len(early.selected)} test files that depend on the "
+                            "change; the full suite was not run"
+                        )
+                        checks.append(
+                            Finding(
+                                id=f"DoD-{role}",
+                                statement=f"`{c.command}` passes.",
+                                verdict=verdict,
+                                reason=reason,
+                                command=c.command,
+                            )
+                        )
+                        continue
                 verdict, reason = _from_run(run(c.command))
                 checks.append(
                     Finding(
