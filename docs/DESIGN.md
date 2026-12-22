@@ -18,6 +18,8 @@ Use semantic tokens from `desktop/src/styles.css`. Components live in `desktop/s
 
 Use color for outcomes and operational state. Pair green, red, and muted yellow with explicit labels. Keep selection neutral. The workspace test allows at most five levels of difference between RGB channels on the main surfaces. This leaves room for warm grays.
 
+Charts are the one exception: `--series-agent` and `--series-own` tell the agent's tokens from JAMNIK's. They were checked for color vision and contrast against the reading surface in both themes. A legend names them, and every charted total also appears in a table or as a figure.
+
 Use the system sans at 13 px for controls and 16 px for task input. Headings use weight 600 and scale with the reading column. Use monospace for commands, paths, identifiers, and aligned values.
 
 ## First task and settings
@@ -42,7 +44,13 @@ The minimum window is 540 × 420 px. The 48 px toolbar reserves space for the ma
 
 Drag a separator or focus it and use the left and right arrows. Double-click to reset. Navigation starts at 246 px and the inspector at 312 px. Each panel remembers its preferred width. The window limits it to keep the document usable. Each column scrolls independently.
 
-The command menu opens with ⌘K. Use ⌘O to open a project, ⌘N for a task, and ⌘\\ for the inspector. In the editor, ⌘Enter compiles and ⌘Shift Enter starts an eligible run. Escape dismisses a drawer. Arrow keys move between enabled options in a segmented control.
+The command menu opens with ⌘K. ⌘3 opens Usage. Use ⌘O to open a project, ⌘N for a task, and ⌘\\ for the inspector. In the editor, ⌘Enter compiles and ⌘Shift Enter starts an eligible run. Escape dismisses a drawer. Arrow keys move between enabled options in a segmented control.
+
+## Model choice and usage
+
+A model picker is a popover on the task editor and in Settings, Models. It lists what the installed CLIs report and says where the choice applies: this task, this project, or everywhere. A label never presents a requested model as the one that answered; it adds "requested".
+
+Usage reads top to bottom: totals, trend, where tokens went, what each setup delivered, tasks, plan limits. One row of filters scopes everything above the limits. A count no CLI reported says "Not reported", never 0. A change against the period before appears only when that period was fully recorded.
 
 ## Motion and long output
 

@@ -26,6 +26,10 @@
   --running: #655820;
   --running-soft: #f5f1dc;
 
+  /* Charts only: validated for color vision and contrast on --surface. */
+  --series-agent: #2a78d6;
+  --series-own: #eb6834;
+
   --floating-shadow:
     0 1px 0 rgb(255 255 255 / 0.6) inset, 0 12px 32px -8px rgb(40 30 20 / 0.22),
     0 2px 6px rgb(40 30 20 / 0.08);
@@ -56,6 +60,9 @@
   --inconclusive-soft: #282828;
   --running: #d4c784;
   --running-soft: #302e22;
+
+  --series-agent: #3987e5;
+  --series-own: #d95926;
 
   --floating-shadow:
     0 1px 0 rgb(255 255 255 / 0.04) inset, 0 16px 40px -8px rgb(0 0 0 / 0.6), 0 2px 8px rgb(0 0 0 / 0.4);

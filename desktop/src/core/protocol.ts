@@ -671,7 +671,7 @@ export interface UsageParams {
 
 export interface UsageReport {
   totals: Totals;
-  /** The period of equal length before this one */
+  /** The period of equal length before this one; null when it was not fully recorded */
   previous: Totals | null;
   periods: Period[];
   by_role: RoleUsage[];

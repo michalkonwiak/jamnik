@@ -13,6 +13,7 @@ import { Panel, useWide } from "./app/layout";
 
 import { RunPanel } from "./app/RunPanel";
 import { Sidebar } from "./app/Sidebar";
+import { UsageView } from "./app/UsageView";
 import { useTheme } from "./app/theme";
 import { Welcome } from "./app/Welcome";
 import { call } from "./core/client";
@@ -23,7 +24,9 @@ import { Button, ErrorNote, Kbd } from "./ui/kit";
 const Palette = lazy(() => import("./app/Palette"));
 const LAST_PROJECT = "jamnik.project";
 
-export type View = { kind: "new" } | { kind: "run"; id: number };
+export type View = { kind: "new" } | { kind: "run"; id: number } | { kind: "usage" };
+
+const TITLES = { new: "New task", usage: "Usage" };
 
 export function App() {
   const client = useQueryClient();
@@ -75,7 +78,8 @@ export function App() {
     },
   });
 
-  const title = !connected || !project ? null : view.kind === "new" ? "New task" : `Run ${view.id}`;
+  const title = !connected || !project ? null : view.kind === "run" ? `Run ${view.id}` : TITLES[view.kind];
+  const hasInspector = view.kind === "new" || view.kind === "run";
   const showNav = navigation ?? (docked && !!title);
   const openRepository = add.mutate;
 
@@ -125,6 +129,9 @@ export function App() {
       } else if (key === "o") {
         e.preventDefault();
         openRepository();
+      } else if (key === "3" && project) {
+        e.preventDefault();
+        setView({ kind: "usage" });
       } else if (key === "\\" && project) {
         e.preventDefault();
         setInspector(!inspectorOpen);
@@ -222,7 +229,7 @@ export function App() {
               <button title="Settings (⌘,)" aria-label="Settings" onClick={() => setDialog("settings")}>
                 <Settings2 size={17} />
               </button>
-              {connected && project && (
+              {connected && project && hasInspector && (
                 <button
                   type="button"
                   onClick={() => setInspector(!inspectorOpen)}
@@ -266,6 +273,15 @@ export function App() {
               project={project}
               {...workspace}
             />
+          ) : view.kind === "usage" ? (
+            <UsageView
+              project={project}
+              projects={projects.data ?? []}
+              onOpenRun={(owner, id) => {
+                if (owner.root !== project.root) openProject(owner);
+                setView({ kind: "run", id });
+              }}
+            />
           ) : (
             <RunPanel key={`${project.root}#${view.id}`} project={project} runId={view.id} {...workspace} />
           )}
@@ -300,6 +316,7 @@ export function App() {
                 guide: () => setDialog("guide"),
                 settings: () => setDialog("settings"),
                 newTask: () => setView({ kind: "new" }),
+                usage: () => setView({ kind: "usage" }),
                 openRepository: () => add.mutate(),
                 toggleInspector: () => setInspector(!inspectorOpen),
                 setTheme,

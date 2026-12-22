@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  ChartColumn,
   Settings2,
   Search,
   SquarePen,
@@ -21,6 +22,7 @@ export interface PaletteActions {
   guide: () => void;
   settings: () => void;
   newTask: () => void;
+  usage: () => void;
   openRepository: () => void;
   toggleInspector: () => void;
   setTheme: (t: ThemePref) => void;
@@ -83,6 +85,11 @@ export default function Palette({
             <Item onSelect={run(actions.openRepository)} shortcut="⌘O">
               <FolderOpen size={16} /> Open a repository…
             </Item>
+            {project && (
+              <Item onSelect={run(actions.usage)} shortcut="⌘3">
+                <ChartColumn size={16} /> Usage
+              </Item>
+            )}
             {project && (
               <Item onSelect={run(actions.toggleInspector)} shortcut="⌘\">
                 <PanelRight size={16} /> Toggle the inspector

@@ -110,6 +110,7 @@ DAY = 86400
 
 def test_periods_have_no_holes_and_compare_with_the_period_before() -> None:
     now = time.time()
+    record(now - 20 * DAY, "implement", 0)
     record(now - 9 * DAY, "implement", 100)
     record(now - 5 * DAY, "implement", 300)
     record(now, "compile", 50)
@@ -124,6 +125,15 @@ def test_periods_have_no_holes_and_compare_with_the_period_before() -> None:
     assert report.periods[-1].own_tokens == 50
     months = usage.report(UsageFilter(), Bucket.MONTH).periods
     assert sum(p.totals.tokens for p in months) == 450
+
+
+def test_a_period_before_recording_began_is_not_compared_or_drawn_as_zero() -> None:
+    now = time.time()
+    record(now - 9 * DAY, "implement", 100)
+    record(now, "implement", 700)
+
+    assert usage.report(UsageFilter(since=now - 7 * DAY)).previous is None
+    assert len(usage.report(UsageFilter(since=now - 30 * DAY)).periods) == 10
 
 
 def test_filters_narrow_by_project_model_and_role() -> None:

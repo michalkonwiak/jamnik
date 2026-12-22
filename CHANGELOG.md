@@ -6,6 +6,7 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 ### Added
 
+- Usage view in the app (`⌘3`): tokens, time, and the CLI's cost estimate by day, week, or month, split between the agent and JAMNIK, by model, project, setup, and task, with tokens per taken change, the plan limits Codex reports, and CSV or JSON export.
 - Provider, model, and effort for each role (compile, implement, review), chosen per task, per project, or globally: `jamnik models`, `jamnik config`, `jamnik run --effort`, and the model picker and Settings, Models in the app. Models come from the installed CLIs, not from a list in JAMNIK (ADR 0025).
 - A ledger of every model call with role, requested and reported model, input, cached, output, and reasoning tokens, time, and the CLI's cost estimate. `jamnik usage` reports it. Protocol 1.3 adds `providers.list`, `settings.*`, and `usage.*`.
 

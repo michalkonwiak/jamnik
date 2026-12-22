@@ -86,7 +86,8 @@ export function formatTokens(n: number): string {
 }
 
 export function formatSeconds(s: number): string {
-  if (s < 60) return `${Math.round(s)}s`;
-  const m = Math.floor(s / 60);
-  return `${m}m ${Math.round(s - m * 60)}s`;
+  const all = Math.round(s);
+  const m = Math.floor(all / 60);
+  if (all < 60) return `${all}s`;
+  return m < 60 ? `${m}m ${all % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }

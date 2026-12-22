@@ -143,7 +143,7 @@ Check commands run confined where the OS allows it ([ADR 0017](adr/0017-check-sa
 11. `providers.list` returns each provider's installation, sign-in state, models, and efforts, read from its CLI. `usage.limits` returns the plan windows the provider reported, or `reason` when there are none. Both can take a second, so they and `doctor` answer from a worker thread; replies can arrive out of request order.
 12. `settings.get` returns the choices at each scope and, per role, the choice that applies with its `scope`. `settings.set` replaces one scope's choices. A null `backend` in `compile`, or a null `agent` in `runs.start`, means the settings decide ([ADR 0025](adr/0025-model-choice-and-call-ledger.md)).
 13. A run's `model` and `effort` are what JAMNIK asked for; `models` is what the CLI reported, empty when it reported nothing. The same holds for `model` and `reported` of a call in `usage.calls`.
-14. `usage.report` aggregates the recorded calls. Every count was reported by a CLI; null means no CLI reported it. `cost_usd` is the CLI's estimate at API prices. `cost_per_taken` is null unless every call in the period has a cost.
+14. `usage.report` aggregates the recorded calls. Every count was reported by a CLI; null means no CLI reported it. `cost_usd` is the CLI's estimate at API prices. `cost_per_taken` is null unless every call in the period has a cost. `previous` is null unless recording covered the whole earlier period, and `periods` never start before recording did.
 15. `usage.export` writes the filtered calls as CSV or JSON to the path the user picked.
 16. A type that differs between a request and a response (a default that is always present in a response) appears in the TypeScript as `<Type>` and `<Type>Input`.
 

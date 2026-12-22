@@ -19,6 +19,8 @@ export const keys = {
   runs: (repo: string) => ["runs", repo] as const,
   providers: ["providers"] as const,
   settings: ["settings"] as const,
+  usage: ["usage"] as const,
+  limits: ["limits"] as const,
   trust: (repo: string) => ["trust", repo] as const,
 };
 
@@ -58,6 +60,7 @@ export function useRunEvents(ready: boolean) {
         const at = runs.findIndex((r) => r.id === run.id);
         return at === -1 ? [run, ...runs] : runs.map((r) => (r.id === run.id ? run : r));
       });
+      if (run.status !== "running") void client.invalidateQueries({ queryKey: keys.usage });
     });
     return () => void unlisten.then((f) => f());
   }, [ready, client]);

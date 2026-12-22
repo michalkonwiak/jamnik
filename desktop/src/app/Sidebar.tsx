@@ -1,4 +1,4 @@
-import { FolderGit2, FolderPlus } from "lucide-react";
+import { ChartColumn, FolderGit2, FolderPlus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { View } from "../App";
 import type { CoreStatus } from "../core/client";
@@ -99,6 +99,13 @@ export function Sidebar({
               <span className="font-medium text-ink">New task</span>
               <span className="ml-auto">
                 <Kbd>⌘N</Kbd>
+              </span>
+            </Row>
+            <Row active={view.kind === "usage"} onClick={() => onView({ kind: "usage" })}>
+              <ChartColumn size={16} className="shrink-0 text-muted" />
+              <span>Usage</span>
+              <span className="ml-auto">
+                <Kbd>⌘3</Kbd>
               </span>
             </Row>
           </div>

@@ -33,6 +33,7 @@ const shortcuts = [
   ["Command menu", "⌘K"],
   ["Open repository", "⌘O"],
   ["New task", "⌘N"],
+  ["Usage", "⌘3"],
   ["Toggle navigation", "⌘B"],
   ["Toggle inspector", "⌘\\"],
   ["Compile in editor", "⌘↵"],

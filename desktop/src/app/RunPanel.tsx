@@ -1,5 +1,5 @@
 import { Modal } from "../ui/Modal";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { call } from "../core/client";
 import { tildify } from "../core/paths";
@@ -15,6 +15,7 @@ import {
 } from "../core/runs";
 import { Button, Callout, Clause, Empty, ErrorNote, Mono, Segmented, Stamp } from "../ui/kit";
 import { choiceLabel, runModel } from "../core/models";
+import { ROLE_LABEL } from "../core/usage";
 import { OutputText } from "../ui/Output";
 import { keys, useRuns } from "./core";
 import { DiffView } from "./DiffView";
@@ -315,9 +316,7 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted }:
           <Stat label="Fix rounds" value={`${run.rounds} of ${run.limits.max_rounds}`} />
         </dl>
         <Budget used={run.tokens} cap={run.limits.max_tokens} />
-        <p className="text-[11px] leading-relaxed text-faint">
-          Tokens and cost of the agent's turns, as its CLI reported them. The compile is not counted here.
-        </p>
+        <Calls project={project} run={run} />
       </section>
       <Clause title="Where">
         <dl className="flex flex-col gap-2.5 text-[12px]">
@@ -570,5 +569,39 @@ function Field({ label, value, mono }: { label: string; value: string; mono?: bo
       <dt className="eyebrow">{label}</dt>
       <dd className={`selectable break-all ${mono ? "font-mono text-[11.5px]" : ""}`}>{value}</dd>
     </div>
+  );
+}
+
+/** Every model call of this task, JAMNIK's own included. */
+function Calls({ project, run }: { project: Project; run: RunView }) {
+  const calls = useQuery({
+    queryKey: [...keys.usage, "calls", run.id, run.phase, run.rounds, run.status],
+    queryFn: () =>
+      call("usage.calls", { repo: project.root, run_id: run.id, compile_id: run.compile_id }),
+    placeholderData: keepPreviousData,
+  });
+  if (calls.error) return <ErrorNote error={calls.error} />;
+  if (!calls.data?.length) return null;
+  return (
+    <ul aria-label="Model calls" className="flex flex-col gap-2.5 text-[12px]">
+      {calls.data.map((c) => (
+        <li key={c.id} className="flex flex-col">
+          <span className="flex justify-between gap-3">
+            <span>{ROLE_LABEL[c.role]}</span>
+            <span className="tabular-nums">
+              {c.input_tokens === null ? "—" : formatTokens(c.input_tokens + (c.output_tokens ?? 0))}
+            </span>
+          </span>
+          <span className="flex justify-between gap-3 text-[11px] text-faint">
+            <span className="truncate">
+              {c.reported[0] ?? (c.model ? `${c.model}, requested` : "default model")}
+            </span>
+            <span className="shrink-0 tabular-nums">
+              {c.ok ? formatSeconds(c.seconds) : `failed, ${formatSeconds(c.seconds)}`}
+            </span>
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }

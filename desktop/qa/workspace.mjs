@@ -105,6 +105,7 @@ try {
             reason: "Stopped",
           };
         if (cmd === "plugin:dialog|open") return root;
+        if (cmd === "plugin:dialog|save") return root + "-usage.csv";
         if (cmd === "core_call") return window.rpc(p.method, p.params);
       },
     };
@@ -297,6 +298,22 @@ try {
   await button("Apply to checkout").click();
   await page.getByText("Applied 1 file", { exact: true }).waitFor();
   await shot("taken");
+  await page.keyboard.press("Meta+3");
+  await page.getByRole("heading", { name: "Usage", level: 1 }).waitFor();
+  await page.getByText("1 of 2 runs taken").waitFor();
+  await page.getByText("5-hour limit").waitFor();
+  await page.getByRole("img", { name: /: \d/ }).last().focus();
+  await shot("usage");
+  await radio("All projects").click();
+  await button("Export").click();
+  await page.getByText(/^Saved /).waitFor();
+  assert.match(readFileSync(repo + "-usage.csv", "utf8"), /implement,codex/);
+  await page.setViewportSize({ width: 540, height: 420 });
+  await page.locator(".dock").first().waitFor({ state: "detached" });
+  await shot("usage-compact");
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await page.locator("main").getByRole("button", { name: /cart/ }).first().click();
+  await page.getByLabel("Run phases").waitFor();
   await page.locator("nav[aria-label=Workspace] button").filter({ hasText: "#1" }).click();
   await button("Drop run").click();
   await shot("confirm-drop");

@@ -154,7 +154,9 @@ class UsageFilter(Model):
 
 class UsageReport(Model):
     totals: Totals
-    previous: Totals | None = Field(description="The period of equal length before this one")
+    previous: Totals | None = Field(
+        description="The period of equal length before this one; null when it was not fully recorded"
+    )
     periods: list[Period]
     by_role: list[RoleUsage]
     by_model: list[ModelUsage]
@@ -245,12 +247,15 @@ def _next(start: datetime, bucket: Bucket) -> datetime:
     return start + timedelta(days=7 if bucket is Bucket.WEEK else 1)
 
 
-def _periods(found: list[ModelCall], bucket: Bucket, f: UsageFilter, now: float) -> list[Period]:
-    """Every period in the range in local time, the empty ones too, so a gap shows as a gap."""
+def _periods(
+    found: list[ModelCall], bucket: Bucket, f: UsageFilter, now: float, first: float
+) -> list[Period]:
+    """Every period in the range in local time, the empty ones too, so a gap shows as a gap.
+    Time before recording began is left out: nothing is known about it."""
     if not found:
         return []
     groups = _grouped(found, lambda c: _start(c.at, bucket))
-    at = _start(f.since if f.since is not None else found[0].at, bucket)
+    at = _start(max(f.since, first) if f.since is not None else found[0].at, bucket)
     end = _start(min(f.until - 1, now) if f.until is not None else now, bucket)
     out: list[Period] = []
     while at <= end:
@@ -347,13 +352,15 @@ def _delivery(found: list[ModelCall], runs: dict[int, store.RunFacts]) -> Delive
 def report(f: UsageFilter, bucket: Bucket = Bucket.DAY) -> UsageReport:
     now = datetime.now().timestamp()
     found = calls(f)
+    recorded = store.calls("at = (SELECT MIN(at) FROM calls)")
+    first = _call(recorded[0]).at if recorded else None
     previous = None
-    if f.since is not None:
-        length = min(f.until or now, now) - f.since
+    length = min(f.until or now, now) - f.since if f.since is not None else 0
+    # A period recorded only in part would make any change look like growth.
+    if f.since is not None and first is not None and first <= f.since - length:
         earlier = {"since": f.since - length, "until": f.since}
         previous = total(calls(f.model_copy(update=earlier)))
     runs = store.run_facts({c.run_id for c in found if c.run_id is not None})
-    first = store.calls("id = (SELECT MIN(id) FROM calls)")
 
     def ranked[T: ModelUsage | ProjectUsage](rows: list[T]) -> list[T]:
         return sorted(rows, key=lambda r: -r.totals.tokens)
@@ -361,7 +368,7 @@ def report(f: UsageFilter, bucket: Bucket = Bucket.DAY) -> UsageReport:
     return UsageReport(
         totals=total(found),
         previous=previous,
-        periods=_periods(found, bucket, f, now),
+        periods=_periods(found, bucket, f, now, first or now),
         by_role=[
             RoleUsage(role=role, own=role in OWN_ROLES, totals=total(group))
             for role in CallRole
@@ -384,7 +391,7 @@ def report(f: UsageFilter, bucket: Bucket = Bucket.DAY) -> UsageReport:
         tasks=_tasks(found, runs),
         workflows=_workflows(found, runs),
         delivery=_delivery(found, runs),
-        first_call=_call(first[0]).at if first else None,
+        first_call=first,
     )
 
 

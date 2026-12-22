@@ -170,7 +170,7 @@ export function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className="relative isolate flex rounded-[8px] bg-sunken p-[3px]"
+      className="relative isolate grid auto-cols-fr grid-flow-col rounded-[8px] bg-sunken p-[3px] font-sans"
       onKeyDown={(e) => {
         if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) || !selected) return;
         e.preventDefault();
@@ -202,7 +202,7 @@ export function Segmented<T extends string>({
           title={o.title}
           tabIndex={o === selected ? 0 : -1}
           onClick={() => onChange(o.value)}
-          className="relative min-h-7 min-w-0 flex-1 rounded-[6px] px-2 text-[12px] font-medium text-muted hover:text-ink disabled:opacity-45 aria-checked:text-ink"
+          className="relative min-h-7 min-w-0 rounded-[6px] px-2 text-[12px] font-medium text-muted hover:text-ink disabled:opacity-45 aria-checked:text-ink"
         >
           {o.label}
         </button>
