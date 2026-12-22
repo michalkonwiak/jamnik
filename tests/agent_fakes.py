@@ -22,7 +22,7 @@ FAKE = r'''#!{python}
 import json, os, sys
 from pathlib import Path
 
-if sys.argv[1:3] in (["auth", "status"], ["login", "status"]):  # not a session either
+if sys.argv[1:3] == ["auth", "status"]:  # not a session either
     sys.exit(3)  # it cannot say
 if sys.argv[1:2] == ["sandbox"]:  # the guard's check of the permission profile; not a session
     print(os.environ.get("FAKE_SANDBOX", "readable"))

@@ -565,7 +565,15 @@ def views(shots: Path | None) -> None:
     shutil.rmtree(case.home)
 
 
+def locked() -> bool:
+    """On a locked screen an app's window is its own child, and no click arrives."""
+    session = Quartz.CGSessionCopyCurrentDictionary() or {}
+    return bool(session.get("CGSSessionScreenIsLocked"))
+
+
 def main() -> None:
+    if locked():
+        sys.exit("The screen is locked. Unlock it, and leave it so until this ends.")
     shots = Path(os.environ["SHOTS"]) if os.environ.get("SHOTS") else None
     for name in sys.argv[1:] or PARTS:
         start = time.monotonic()
