@@ -84,6 +84,11 @@ Start a session here. Update this file after each finished stage. Rules for mode
   - Dependency audit: pip-audit, `pnpm audit --prod`, and `cargo audit` found no known vulnerabilities.
   - The first sandbox job to reach a runner found two real bugs, both fixed: a run ended `verified` when a repository check was inconclusive (`69db759`), and on a Mac without xcrun's cache a failing `make` check looked like a sandbox denial (`ad30da1`).
 
+- **Product review (2026-12-22): done, ADR 0020.** The product is verified delegation; the compiler serves it. Evidence: in 249 archived benchmark trials every arm passed and none reported a false done (`silent_failures` 0.0), the compiler's questions cost first passes, and model compile cost 63.6k tokens per task on Codex. The headless loop had never been benchmarked.
+  - Added: the `jamnik-loop` benchmark arm with `silent_failures` and `done_precision` (tested with a fake agent only); `jamnik runs stats`; headless runs settle open questions instead of telling the agent to ask.
+  - Fixed in the harness: a bare `pytest` check in a loop trial found the harness's own venv. Trials now activate the run worktree's environment.
+  - Plans: [VALIDATION.md](VALIDATION.md) (hard tasks, a `raw-retry` control, budget bounds), [BETA.md](BETA.md) (closed beta, scenarios, signals), and [ROADMAP.md](ROADMAP.md) rebuilt around the validation gate.
+
 ## What the measurements say
 
 - Every arm passes every completed task on Sonnet and on `gpt-6.2-sol`. The fixture tasks do not separate the arms on correctness.
@@ -100,10 +105,10 @@ Start a session here. Update this file after each finished stage. Rules for mode
 
 ## Next tasks
 
-1. **v0.1.0 checklist ([RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md)):** run the release workflow by hand and install its `.dmg` on a clean account; merge the changelog sections. The real-session rows need a small model budget from the maintainer.
-2. **Model checks waiting for a budget:** one high-risk headless run with the unattended workflow (about 2 calls) to confirm the agent now carries the task out; one isolated Claude headless run on `shop_discount_rounding` (1 call) to compare its tokens with the 154,948 of the non-isolated run in `evals/results/headless-real-20261221.json`. The 2026-12-21 budgets (6 + 6 calls) are spent.
-3. **Client registration:** try `jamnik mcp` in Claude Code, Codex, and Cursor (the maintainer's sessions, no extra eval calls).
-4. **Benchmark stage (needs approval):** the full run with the `jamnik-offline` arm, and harder tasks that separate the arms. Plan and call budget go to the maintainer first.
+1. **Validation (needs budget):** build hard tasks and the `raw-retry` arm (free), then ask the maintainer to approve the headroom pilot (at most 120 calls) ([VALIDATION.md](VALIDATION.md)).
+2. **v0.1.0 checklist ([RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md)):** run the release workflow by hand and install its `.dmg` on a clean account; merge the changelog sections. The real-session rows need a small model budget from the maintainer.
+3. **Model checks waiting for a budget:** one high-risk headless run with the unattended workflow (about 2 calls) to confirm the agent now carries the task out; one isolated Claude headless run on `shop_discount_rounding` (1 call) to compare its tokens with the 154,948 of the non-isolated run in `evals/results/headless-real-20261221.json`. The 2026-12-21 budgets (6 + 6 calls) are spent.
+4. **Client registration:** try `jamnik mcp` in Claude Code, Codex, and Cursor (the maintainer's sessions, no extra eval calls).
 
 ## Commands
 

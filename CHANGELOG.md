@@ -26,6 +26,8 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 - Stale knowledge: a memory goes stale when a file, command, or identifier it named disappears, not only when its pinned file changes; `jamnik memory list` gives the reason. `jamnik doctor` reports stale memories and agent docs that name files or commands the repository no longer has.
 - Test selection (ADR 0018): on a slow suite, `verify` runs the tests that depend on the change first and refutes at once when they fail; a pass still needs the full suite. No selection when the scope cannot be bounded.
 - Check sandbox review: checks can no longer read the clipboard, the keychain, or the home directory beyond toolchains and caches; they get no stdin or terminal; their whole process group is killed when they end; secret values are masked in their output; a run refuses to commit or take a tree that differs from the one it verified (`verified_tree`). Every place that reports an unconfined check says it ran without a sandbox.
+- `jamnik runs stats`: what the repository's checks caught in recent runs (fixed by a later turn, or stopped), what you took and dropped, verified results you dropped, and the tokens and time. Local data only.
+- Benchmark arm `jamnik-loop` (the full headless loop) and the trust-in-done metrics `silent_failures` and `done_precision` in `evals.bench report` (ADR 0020, `docs/VALIDATION.md`).
 - The macOS app carries its own Python and Core (ADR 0019, `scripts/bundle_core.py`): it needs no separate install. Its notices cover the Python runtime and every library linked into it. `jamnik doctor` reports when `jamnik` is not on `PATH` and prints the command that links the app's launcher. The release workflow can run by hand to build the artifacts without a tag.
 
 ### Changed
@@ -40,6 +42,8 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 - A missing agent CLI now fails a run with an explanation instead of crashing the run's process.
 - `jamnik doctor` shows paths under your home directory as `~/...`.
 - The command-line reference moved from the README to `docs/CLI.md`.
+- A headless run no longer tells the agent to ask the user first when the spec has open questions; nobody can answer during the run. The agent settles each with the reading that changes the least and names its choice in the reply.
+- The product is described as verified delegation; the compiler serves verification, and model compile and the hook are opt-in experiments (ADR 0020, `docs/PRODUCT.md`).
 - Core's resumed-run process starts Python isolated (`-I`), so `PYTHONPATH` and user site-packages cannot change it.
 
 ### Fixed

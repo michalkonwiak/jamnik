@@ -2,6 +2,10 @@
 
 The pilot runs found that Sonnet solved the synthetic tasks from short raw requests. The compiler's main measured cost was clarification. This report treats the pilots as development data. The final protocol uses the reserved holdout split for its main comparison against raw prompts and pstack.
 
+## Trust in done (computed 2026-12-22)
+
+`evals.bench report` now gives each arm `silent_failures` (reported done while the hidden or original tests failed) and `done_precision`. Recomputed over all 249 archived trials (`evals/results/outcome-*.jsonl` and the local pilots in `evals/outcome/runs/`), every arm scores 0.0 and 1.0: no setup ever reported a false done. These tasks cannot show whether JAMNIK's verification helps, because there was nothing to catch. The `jamnik-loop` arm and harder tasks are the next step ([VALIDATION.md](VALIDATION.md)).
+
 ## Codex compiler comparison
 
 The compiler now uses only the cited doc section to support numeric values in a rule. Long sections go into the heading index to avoid turning a cut value such as `20000` into `20`. Rendered specs give the executor source pointers.

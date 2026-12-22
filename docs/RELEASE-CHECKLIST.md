@@ -90,6 +90,15 @@ Last reviewed: 2026-12-22, at commit `ad30da1`.
 | Linux CLI | done | CI `check` job on Ubuntu; checks run unconfined there |
 | Claude Code and Codex CLI versions | done | `capabilities.probe` reports flags a CLI no longer lists; checked against installed versions on 2026-12-21 |
 
+## Product value
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| README states only measured benefits | done | "What is not proven yet" paragraph; ADR 0020 |
+| Value against the agent alone shown on tasks with headroom | open | [VALIDATION.md](VALIDATION.md); needs budget. Not a release blocker if the README keeps saying it is unproven |
+| Closed beta run | open | [BETA.md](BETA.md); needs the maintainer to invite testers |
+| A real demonstration (recording of a real run) | open | Needs one real session; no recording of a fake agent will be published as a demo |
+
 ## Real user scenarios
 
 Each needs a real session. None needs a benchmark; together they need a small model budget.

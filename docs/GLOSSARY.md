@@ -61,3 +61,7 @@ Each term has one meaning in code and docs.
 **Test selection.** The test files that depend on a change, found through imports. `verify` runs them first when the full suite is slow; only their failure is final, and a pass still needs the full suite (ADR 0018).
 
 **Bundled Core.** The Python runtime and JAMNIK Core inside the macOS app (`Resources/core`), built by `scripts/bundle_core.py`. The app uses it unless `JAMNIK_CORE` names another Core (ADR 0019).
+
+**Verified delegation.** JAMNIK's product: a task handed to an agent comes back as a change in its own worktree, with a verdict decided by the repository's checks and the evidence, kept out of your branch until you take it (ADR 0020).
+
+**Silent failure.** A benchmark trial that reported done while the hidden tests or the original suite failed. For a prompt-only arm, done means the agent ended with a change; for the loop, a `verified` verdict. `done_precision` is the share of done reports whose tests passed.

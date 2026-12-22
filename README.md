@@ -12,7 +12,9 @@
   <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-686868">
 </p>
 
-JAMNIK sits between you and the coding agent you already use. You write a short request, in any language. JAMNIK reads the repository and turns the request into a spec: the files to read, the facts it relied on, and the checks that will decide whether the work is done. Then it runs Claude Code or Codex on that spec in a separate git worktree, runs your own tests and linters before and after, and shows each criterion as **confirmed**, **refuted**, or **inconclusive**, with the evidence. Nothing reaches your branch until you take it.
+**Your coding agent says it is done. JAMNIK checks, with your repository's own tests.**
+
+Hand a task to Claude Code or Codex through JAMNIK. The agent works in a separate git worktree. JAMNIK runs your repository's tests, linters, and type checks before and after, sends failures back to the agent, and gives you the diff with a verdict per check: **confirmed**, **refuted**, or **inconclusive**, with the command and output that decided it. Nothing reaches your branch until you take it.
 
 <p align="center">
   <img alt="The JAMNIK desktop app: a compiled Python task with its agent prompt and repository permissions" src="assets/screenshots/new-task-dark.png?v=e0a5fb55" width="900">
@@ -20,12 +22,16 @@ JAMNIK sits between you and the coding agent you already use. You write a short 
 
 ## Why
 
-A coding agent's "done" is a claim. JAMNIK checks it:
+An agent's "done" is a claim made by the same process that did the work. A skill or an `AGENTS.md` file can ask the agent to run the tests; nothing makes its claim depend on them. JAMNIK sits outside the agent:
 
-- **Specs, not prompts.** Every requirement in the spec is traced to your words or to a file in the repository. What cannot be traced becomes a visible assumption or a question, never a silent guess.
-- **Your checks decide.** Verdicts come from the commands your repository already defines (`make test`, `pytest`, `npm test`, linters, type checkers), run before and after the agent, so a test that was already failing is not blamed on the agent.
-- **Isolated by default.** The agent works on its own branch in its own worktree, without your personal MCP servers and skills. You read the diff and the verdicts, then take the change or drop it.
-- **Local-first.** No account, no server, no telemetry. The default compile makes no model call. Agents run through the CLIs you are already signed in to, on your own quota.
+- **The repository decides.** A run is `verified` only when every check your repository defines passed. Checks that already failed before the agent started are reported as such, not blamed on it.
+- **Your tree stays yours.** The agent works on its own branch in its own worktree. You read the verdict and the diff, then take the change as uncommitted edits or drop it.
+- **Repository commands run under your control.** Nothing runs until you trust the repository. On macOS, checks run in a sandbox with no network and no access to your credentials; where no sandbox exists, JAMNIK says so.
+- **Runs survive interruptions.** Every phase is checkpointed; an interrupted run resumes where it stopped.
+- **Same task, either agent.** The spec, project memory, and evidence are agent-neutral. Facts that stop matching the repository are kept from the agent.
+- **You see the cost.** `jamnik runs stats` shows what the checks caught, what you kept, and the tokens spent. No account, no server, no telemetry.
+
+What is not proven yet: that agents finish more tasks correctly with JAMNIK. On the benchmark tasks so far, every setup passed, so there was nothing to catch. The [validation plan](docs/VALIDATION.md) tests this on harder tasks and publishes the result either way.
 
 ## How it works
 
@@ -79,6 +85,7 @@ jamnik compile "rabaty się źle liczą przy 33%, popraw"         # print the sp
 jamnik run --headless -a codex "reject discounts over 100%"    # compile, run, verify in a worktree
 jamnik runs                                                    # what ran, and how it ended
 jamnik runs take 1                                             # apply run 1 to your checkout
+jamnik runs stats                                              # what the checks caught, what it cost
 ```
 
 The [command-line reference](docs/CLI.md) covers the Claude Code hook, the MCP server, memory, and every flag.
@@ -91,6 +98,7 @@ JAMNIK reports evidence, so this README does too. Details and dates are in [docs
 | --- | --- |
 | Offline compile | Tested; measured on 12 labeled requests and 25 benchmark tasks (in-sample, see [TESTING](docs/TESTING.md)) |
 | Headless runs | Tested against fake agent CLIs; one real session each on Codex and Claude Code passed, including resume and review |
+| Value against the agent alone | Not shown yet: every benchmark arm passed the fixture tasks ([outcome benchmark](docs/OUTCOME-BENCHMARK.md), [validation plan](docs/VALIDATION.md)) |
 | Verification | Tested; runs only commands the repository defines, without a shell |
 | Desktop app | Pre-release. Core protocol tested end to end with a fake agent; the app's screens have been checked in the running app, the full flow with a real agent not yet |
 | MCP server | Tested with the MCP Python SDK client; registration in each client not yet tested |
@@ -102,7 +110,7 @@ JAMNIK runs the agent CLIs you installed, as published, with the sign-in you set
 
 ## Documentation
 
-[Product](docs/PRODUCT.md) · [Architecture](docs/ARCHITECTURE.md) · [Contracts](docs/CONTRACTS.md) · [Command line](docs/CLI.md) · [Design system](docs/DESIGN.md) · [Testing](docs/TESTING.md) · [Roadmap](docs/ROADMAP.md) · [Glossary](docs/GLOSSARY.md) · [Privacy](docs/PRIVACY.md) · [Security model](docs/SECURITY-MODEL.md) · [Provider compliance](docs/PROVIDER-COMPLIANCE.md) · [EU regulatory review](docs/legal/EU-REGULATORY-REVIEW.md) · [Decisions](docs/adr/)
+[Product](docs/PRODUCT.md) · [Validation](docs/VALIDATION.md) · [Roadmap](docs/ROADMAP.md) · [Architecture](docs/ARCHITECTURE.md) · [Contracts](docs/CONTRACTS.md) · [Command line](docs/CLI.md) · [Design system](docs/DESIGN.md) · [Testing](docs/TESTING.md) · [Glossary](docs/GLOSSARY.md) · [Privacy](docs/PRIVACY.md) · [Security model](docs/SECURITY-MODEL.md) · [Provider compliance](docs/PROVIDER-COMPLIANCE.md) · [EU regulatory review](docs/legal/EU-REGULATORY-REVIEW.md) · [Decisions](docs/adr/)
 
 ## Contributing
 
