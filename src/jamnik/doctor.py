@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
-from jamnik import capabilities, failures, loop, sandbox, store, trust
+from jamnik import capabilities, failures, loop, memory, refs, sandbox, store, trust
 from jamnik.repo import Repo
 
 
@@ -54,6 +54,41 @@ def _agent_finding(cap: capabilities.Capability) -> Finding:
         )
     how = f", signed in with {cap.sign_in}" if cap.sign_in else ""
     return Finding(name, Level.OK, version + how)
+
+
+def _stale_knowledge(repo: Repo) -> list[Finding]:
+    """Agent instructions and remembered facts that name what the repository no longer has:
+    agents would act on them as if they were true."""
+    out: list[Finding] = []
+    for doc, text in repo.agent_docs.items():
+        gone = [r for r in refs.mentioned(text, symbols=False) if not refs.exists(repo, r)]
+        if gone:
+            out.append(
+                Finding(
+                    "agent instructions",
+                    Level.WARN,
+                    f"{doc} names {', '.join(refs.describe(r) for r in gone[:4])}, which the "
+                    "repository no longer has; agents read this file as current",
+                    f"update {doc}",
+                )
+            )
+    stale = [
+        (m, why)
+        for m in memory.listing(repo)
+        if m.status is memory.MemoryStatus.CONFIRMED and (why := memory.staleness(repo, m))
+    ]
+    if stale:
+        first, why = stale[0]
+        out.append(
+            Finding(
+                "memory",
+                Level.WARN,
+                f"{len(stale)} remembered facts are stale and kept from agents, e.g. #{first.id}: "
+                f"{why}",
+                "jamnik memory   (then `repin <id>` if still true, or `forget <id>`)",
+            )
+        )
+    return out
 
 
 def _sandbox_finding() -> Finding:
@@ -171,6 +206,7 @@ def checks(repo: Repo) -> list[Finding]:
     )
 
     found.append(_sandbox_finding())
+    found += _stale_knowledge(repo)
 
     commands = {
         r: c.command for r in ("test", "lint", "typecheck", "check") if (c := repo.command(r))

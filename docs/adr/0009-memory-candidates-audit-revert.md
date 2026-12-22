@@ -20,3 +20,7 @@ A model compile asks questions when a request is ambiguous in a way that matters
 - The roadmap asked that promotion be gated on the compiler eval. It is not: the eval's fixture cases cannot see a user's memories, so the gate would always pass and prove nothing. The eval gate stays the rule for automatic changes to policy tables or prompts, which JAMNIK does not make.
 - Matching is lexical (`repo.query_terms`), so a memory phrased in different words from the request may not be selected. The cap of 5 keeps the cost to the spec small.
 - Verified with deterministic tests (`tests/test_memory.py`). No real session has used it yet.
+
+## Amendment (2026-12-22): staleness by reference
+
+Most memories come from answers and name no source file, so the hash rule never made them stale. A memory now also records the references its claim made that the repository had when it was learned (`refs`, from `src/jamnik/refs.py`): paths, commands the repository defines (`make` and `just` targets, package scripts, detected check commands), and identifiers written in backticks that occur in its code. When any of them disappears, the memory is stale, left out of compiles, and `jamnik memory list` and `jamnik doctor` give the reason. Names that did not exist when the memory was learned are not recorded, so a plan ("we will add `refund_order`") never makes a memory stale. `repin` accepts the repository as it is now. Rows stored before this change get their references on first read. A claim with no checkable reference cannot go stale this way; that limit is stated, not solved.

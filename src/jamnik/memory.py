@@ -3,8 +3,9 @@
 An answer to a compiler question becomes a *candidate*. It reaches later compiles only once it
 is *confirmed*: by the user (`jamnik memory confirm`), or because the same answer to the same
 question came back. Every change is an event holding the row before and after it, so any
-change can be reverted. A fact pinned to a file records the file's hash and goes *stale* when
-the file changes, and a stale fact is not shown.
+change can be reverted. A fact goes *stale*, and is not shown, when what it rests on changed:
+the file it is pinned to (by hash), or a path, command, or identifier it named when it was
+learned that the repository no longer has (`refs`).
 
 Rows are scoped to one repository root, or to `user` for personal preferences that apply
 everywhere. A query reads its own repository and the user scope, never another repository.
@@ -18,7 +19,7 @@ import re
 import time
 from enum import StrEnum
 
-from jamnik import store
+from jamnik import refs, store
 from jamnik.ir import Fact, Model
 from jamnik.repo import Repo, query_terms
 
@@ -47,6 +48,9 @@ class Memory(Model):
     status: MemoryStatus
     seen: int
     at: float
+    # References the claim made that the repository had when it was learned (`refs`); None for
+    # rows stored before references were recorded, until `listing` fills them in.
+    refs: list[str] | None = None
 
 
 class Event(Model):
@@ -62,11 +66,20 @@ class MemoryRefused(ValueError):
     pass
 
 
-_COLUMNS = "id, scope, claim, origin, source, pin, status, seen, at"
+_COLUMNS = "id, scope, claim, origin, source, pin, status, seen, at, refs"
 
 
 def _row(r: tuple[object, ...]) -> Memory:
-    return Memory.model_validate(dict(zip(_COLUMNS.split(", "), r, strict=True)))
+    row = dict(zip(_COLUMNS.split(", "), r, strict=True))
+    row["refs"] = json.loads(str(row["refs"])) if row["refs"] is not None else None
+    return Memory.model_validate(row)
+
+
+def _refs(repo: Repo, claim: str, scope: str) -> list[str]:
+    """What a repository fact names that exists now. Personal preferences name nothing."""
+    if scope == USER:
+        return []
+    return [r for r in refs.mentioned(claim) if refs.exists(repo, r)]
 
 
 def _scope(repo: Repo, user: bool) -> str:
@@ -89,8 +102,8 @@ def _write(action: str, before: Memory | None, after: Memory) -> Memory:
     with store.connect() as conn:
         if before is None:
             cur = conn.execute(
-                "INSERT INTO memory (scope, claim, origin, source, pin, status, seen, at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO memory (scope, claim, origin, source, pin, status, seen, at, refs)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     after.scope,
                     after.claim,
@@ -100,14 +113,23 @@ def _write(action: str, before: Memory | None, after: Memory) -> Memory:
                     after.status,
                     after.seen,
                     after.at,
+                    json.dumps(after.refs) if after.refs is not None else None,
                 ),
             )
             after = after.model_copy(update={"id": cur.lastrowid or 0})
         else:
             conn.execute(
-                "UPDATE memory SET claim = ?, source = ?, pin = ?, status = ?, seen = ?"
+                "UPDATE memory SET claim = ?, source = ?, pin = ?, status = ?, seen = ?, refs = ?"
                 " WHERE id = ?",
-                (after.claim, after.source, after.pin, after.status, after.seen, after.id),
+                (
+                    after.claim,
+                    after.source,
+                    after.pin,
+                    after.status,
+                    after.seen,
+                    json.dumps(after.refs) if after.refs is not None else None,
+                    after.id,
+                ),
             )
         conn.execute(
             "INSERT INTO memory_events (at, scope, memory_id, action, before, after)"
@@ -145,16 +167,19 @@ def _pin(repo: Repo, source: str | None) -> str | None:
 
 
 def _new(repo: Repo, claim: str, source: str | None, user: bool, origin: str, status: MemoryStatus):
+    scope = _scope(repo, user)
+    claim = _check(claim)
     memory = Memory(
         id=0,
-        scope=_scope(repo, user),
-        claim=_check(claim),
+        scope=scope,
+        claim=claim,
         origin=origin,
         source=source,
         pin=_pin(repo, source),
         status=status,
         seen=1,
         at=time.time(),
+        refs=_refs(repo, claim, scope),
     )
     return _write("add" if status is MemoryStatus.CONFIRMED else "suggest", None, memory)
 
@@ -193,6 +218,7 @@ def propose(repo: Repo, question: str, answer: str) -> Memory | None:
             status=MemoryStatus.CANDIDATE,
             seen=1,
             at=time.time(),
+            refs=_refs(repo, claim, scope),
         )
         return _write("propose", None, memory)
     before = _row(r)
@@ -222,9 +248,16 @@ def forget(repo: Repo, memory_id: int) -> Memory:
 
 
 def repin(repo: Repo, memory_id: int) -> Memory:
-    """Re-check a stale fact against its file as it is now."""
+    """The user says a stale fact still holds: pin it to its file and to the references the
+    repository has as it is now."""
     before = _get(memory_id, (str(repo.root), USER))
-    return _write("repin", before, before.model_copy(update={"pin": _pin(repo, before.source)}))
+    after = before.model_copy(
+        update={
+            "pin": _pin(repo, before.source),
+            "refs": _refs(repo, before.claim, before.scope),
+        }
+    )
+    return _write("repin", before, after)
 
 
 def revert(repo: Repo, event_id: int) -> Memory:
@@ -252,7 +285,7 @@ def listing(repo: Repo, include_inactive: bool = False) -> list[Memory]:
             f"SELECT {_COLUMNS} FROM memory WHERE scope IN (?, ?) ORDER BY id",
             (str(repo.root), USER),
         ).fetchall()
-    out = [_row(r) for r in rows]
+    out = [_backfill(repo, _row(r)) for r in rows]
     if include_inactive:
         return out
     return [m for m in out if m.status in (MemoryStatus.CANDIDATE, MemoryStatus.CONFIRMED)]
@@ -278,11 +311,33 @@ def events(repo: Repo, limit: int = 20) -> list[Event]:
     ]
 
 
+def _backfill(repo: Repo, memory: Memory) -> Memory:
+    """Record references for a row stored before they were kept, as of now. Not an event: it
+    changes no claim and nothing a revert should restore."""
+    if memory.refs is not None:
+        return memory
+    found = _refs(repo, memory.claim, memory.scope)
+    with store.connect() as conn:
+        conn.execute("UPDATE memory SET refs = ? WHERE id = ?", (json.dumps(found), memory.id))
+    return memory.model_copy(update={"refs": found})
+
+
+def staleness(repo: Repo, memory: Memory) -> str | None:
+    """Why a fact no longer matches the repository, or None while it still does."""
+    if memory.source is not None:
+        text = repo.text(memory.source)
+        if text is None:
+            return f"{memory.source} no longer exists"
+        if hashlib.sha256(text.encode()).hexdigest() != memory.pin:
+            return f"{memory.source} changed since the fact was pinned"
+    gone = [r for r in memory.refs or [] if not refs.exists(repo, r)]
+    if gone:
+        return f"the repository no longer has {', '.join(refs.describe(r) for r in gone[:3])}"
+    return None
+
+
 def is_stale(repo: Repo, memory: Memory) -> bool:
-    if memory.source is None:
-        return False
-    text = repo.text(memory.source)
-    return text is None or hashlib.sha256(text.encode()).hexdigest() != memory.pin
+    return staleness(repo, memory) is not None
 
 
 def relevant(repo: Repo, raw: str, k: int = RELEVANT) -> list[Fact]:

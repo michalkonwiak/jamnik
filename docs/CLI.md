@@ -92,7 +92,7 @@ jamnik memory log                      # every change, with event ids
 jamnik memory revert 12                # undo one event
 ```
 
-A fact with `--source` goes stale when that file changes, and stale facts are left out. `--user` stores a personal preference that applies in every repository.
+A fact with `--source` goes stale when that file changes. Any fact goes stale when a file, command, or backticked identifier it named no longer exists. Stale facts are left out of compiles, `jamnik memory list` says why, and `jamnik memory repin <id>` accepts the repository as it is now. `--user` stores a personal preference that applies in every repository.
 
 ## What a spec contains
 

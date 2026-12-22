@@ -106,3 +106,83 @@ def test_a_constraint_may_cite_a_memory_and_use_only_its_numbers(shop: Path) -> 
     assert from_memory == ["Discounts above 50 percent need a manager code"]
     assert any(d.code == "J008" and "70" in d.message for d in spec.diagnostics)
     assert "M1: Discounts above 50 percent need a manager code" in backend.prompts[0]
+
+
+def test_an_answer_goes_stale_when_what_it_names_disappears(shop: Path) -> None:
+    # Answers carry no pinned file; what they name is all JAMNIK can check them against.
+    answer = "use `apply_discount` in src/shop/cart.py and run `make test`"
+    (shop / "Makefile").write_text("test:\n\ttrue\n")
+    fact = memory.propose(scan(shop), "Where do discounts live?", answer)
+    assert fact is not None
+    memory.confirm(scan(shop), fact.id)
+    assert fact.refs == [
+        "symbol:apply_discount",
+        "command:make test",
+        "path:src/shop/cart.py",
+    ]
+    asked = "gdzie są rabaty discounts"
+    assert memory_facts(shop, asked)
+
+    def rename(old: str, new: str) -> None:
+        for path in shop.rglob("*.py"):
+            path.write_text(path.read_text().replace(old, new))
+
+    rename("apply_discount", "discounted")
+
+    assert memory_facts(shop, asked) == {}
+    listed = " ".join(cli(shop, "list").output.split())
+    assert "no longer has the identifier `apply_discount`" in listed
+
+    rename("discounted", "apply_discount")
+    (shop / "Makefile").write_text("check:\n\ttrue\n")
+    assert "the command `make test`" in (memory.staleness(scan(shop), fact) or "")
+
+
+def test_names_that_never_existed_do_not_make_a_fact_stale(shop: Path) -> None:
+    fact = memory.add(scan(shop), "we plan to add src/shop/returns.py with `refund_order`")
+    assert fact.refs == []
+    assert memory.staleness(scan(shop), fact) is None
+
+
+def test_repin_accepts_the_repository_as_it_is_now(shop: Path) -> None:
+    fact = memory.add(scan(shop), "orders use `order_total_cents`")
+    orders = shop / "src/shop/orders.py"
+    orders.write_text(orders.read_text().replace("order_total_cents", "order_total"))
+    assert memory.is_stale(scan(shop), fact)
+
+    repinned = memory.repin(scan(shop), fact.id)
+
+    assert repinned.refs == []
+    assert not memory.is_stale(scan(shop), repinned)
+
+
+def test_facts_stored_before_references_were_kept_get_them_on_first_read(shop: Path) -> None:
+    from jamnik import store
+
+    fact = memory.add(scan(shop), "orders use `order_total_cents`")
+    with store.connect() as conn:
+        conn.execute("UPDATE memory SET refs = NULL WHERE id = ?", (fact.id,))
+
+    [listed] = [m for m in memory.listing(scan(shop)) if m.id == fact.id]
+
+    assert listed.refs == ["symbol:order_total_cents"]
+
+
+def test_doctor_reports_stale_facts_and_dead_names_in_agent_docs(shop: Path) -> None:
+    from jamnik.doctor import checks
+
+    (shop / "AGENTS.md").write_text(
+        "Run `make lint` before committing. Money lives in src/shop/money.py.\n"
+    )
+    fact = memory.add(scan(shop), "orders use `order_total_cents`")
+    orders = shop / "src/shop/orders.py"
+    orders.write_text(orders.read_text().replace("order_total_cents", "order_total"))
+    for path in shop.rglob("test_*.py"):
+        path.write_text(path.read_text().replace("order_total_cents", "order_total"))
+
+    found = {f.name: f for f in checks(scan(shop))}
+
+    docs = found["agent instructions"].detail
+    assert "`make lint`" in docs
+    assert "`src/shop/money.py`" in docs
+    assert f"#{fact.id}" in found["memory"].detail

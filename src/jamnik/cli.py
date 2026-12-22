@@ -468,7 +468,8 @@ def memory_list(
     """Show memories for this repository and your personal ones."""
     repo = scan(repo_root)
     for m in memory.listing(repo, include_inactive=all_):
-        stale = " [red](stale: source changed)[/red]" if memory.is_stale(repo, m) else ""
+        why = memory.staleness(repo, m)
+        stale = f" [red](stale: {why}; not shown to agents)[/red]" if why else ""
         where = "user" if m.scope == memory.USER else "repo"
         source = f" [dim][{m.source}][/dim]" if m.source else ""
         err.print(

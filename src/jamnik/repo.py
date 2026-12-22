@@ -433,6 +433,16 @@ class Repo:
         return path in self._file_set
 
     @cached_property
+    def code_words(self) -> frozenset[str]:
+        """Every identifier-like word (four characters or more) in the repository's code."""
+        return frozenset(
+            w
+            for f in self.files
+            if Path(f).suffix in LANG
+            for w in _CODE_WORD.findall(self.text(f) or "")
+        )
+
+    @cached_property
     def _file_set(self) -> frozenset[str]:
         return frozenset(self.files)
 
@@ -635,6 +645,7 @@ TEST_FILE = re.compile(
 )
 _JS_IMPORT = re.compile(r"""(?:from\s+|import\s*\(?\s*|require\(\s*)["'](\.{1,2}/[^"']+)["']""")
 _JS_EXT = (".ts", ".tsx", ".js", ".jsx", ".mjs")
+_CODE_WORD = re.compile(r"[A-Za-z_]\w{3,}")
 # The symbol an outline line names: `def apply_discount(...) :22`, `formatMoney :6`.
 _DEFINED = re.compile(
     r"^(?:(?:async\s+)?(?:def|class|function|const|interface|type|fn|func|struct|enum)\s+)?(\w{3,})",

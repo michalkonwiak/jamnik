@@ -149,6 +149,7 @@ export interface Memory {
   status: MemoryStatus;
   seen: number;
   at: number;
+  refs: string[] | null;
 }
 
 export interface MemoryParams {
