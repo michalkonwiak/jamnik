@@ -22,8 +22,10 @@ jobs:
         run: uv run python scripts/third_party.py python
   # The check sandbox exists only on macOS; on Linux its enforcement tests skip. Here they must
   # run: JAMNIK_TEST_REQUIRE_SEATBELT turns a missing sandbox into failures instead of skips.
+  # Intel, not arm64: Seatbelt is the same on both, and hosted macOS arm64 runners repeatedly
+  # did not pick up jobs ("not acquired ... after multiple attempts", December 2026).
   sandbox:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 20
     env:
       JAMNIK_TEST_REQUIRE_SEATBELT: "1"
@@ -32,8 +34,10 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --locked
       - run: uv run pytest -rs
+  # Nothing here is macOS-specific (Chrome drives the UI, the license check names its target),
+  # so it runs where hosted capacity is reliable. The macOS app itself is built by release.yml.
   desktop:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
       run:
@@ -76,6 +80,10 @@ jobs:
             echo "::error title=pnpm test:workspace failed::$msg"
           fi
           exit "$status"
+      - name: system libraries for Tauri on Linux
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
       - run: cargo fmt --check
         working-directory: desktop/src-tauri
       - run: cargo clippy --all-targets -- -D warnings
