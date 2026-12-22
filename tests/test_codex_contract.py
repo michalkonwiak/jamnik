@@ -217,6 +217,8 @@ def test_a_codex_in_the_users_own_folder_does_not_open_what_is_beside_it(
     folder: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert REAL
+    if Path(REAL).read_bytes()[:2] == b"#!":
+        pytest.skip("npm's launcher is a script that only runs from its package")
     exe = tmp_path / folder / "codex"
     exe.parent.mkdir(parents=True)
     try:

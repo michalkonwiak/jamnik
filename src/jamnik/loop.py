@@ -984,7 +984,7 @@ def _verify(state: RunState, spec: TaskSpec, reviewer: Backend | None) -> RunSta
     tree = snapshot(state)
     update: dict[str, object] = {
         "bundle": bundle,
-        "files": bundle.changed_files,
+        "files": list(bundle.changed_files),
         "verified_tree": tree,
         "evidence_ids": [*state.evidence_ids, evidence_id],
     }
@@ -1205,7 +1205,7 @@ def _finish(state: RunState, spec: TaskSpec) -> RunState:
             "status": status,
             "commit": commit or state.commit,
             "note": note,
-            "files": changed,
+            "files": list(changed),
             # `take` and a further message compare with it, whether or not checks ran.
             "verified_tree": state.verified_tree or snapshot(state),
         }
