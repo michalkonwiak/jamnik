@@ -20,8 +20,9 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import threading
 import time
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from enum import StrEnum
 from pathlib import Path
@@ -633,28 +634,58 @@ def _over_budget(state: RunState) -> bool:
     )
 
 
-def _progress(state: RunState) -> Callable[[Live], None]:
-    """Checkpoints the turn in progress now and then, so a front end can show it."""
-    last = 0.0
+class _Progress:
+    """Checkpoints the turn in progress now and then, so a front end can show it. What comes in
+    between two checkpoints is saved by a timer: an agent can go quiet for minutes afterwards."""
 
-    def tell(live: Live) -> None:
-        nonlocal last
-        new_session = live.session and live.session != state.session
-        if (now := time.monotonic()) - last >= PROGRESS_EVERY_S or (new_session and not last):
-            last = now
-            # With the session on record, a turn that is cut off goes on where it was.
-            save(state.model_copy(update={"live": live, "session": live.session or state.session}))
+    def __init__(self, state: RunState) -> None:
+        self._state = state
+        self._last = -PROGRESS_EVERY_S
+        self._waiting: threading.Timer | None = None
+        self._over = False
+        self._lock = threading.Lock()
 
-    return tell
+    def __call__(self, live: Live) -> None:
+        with self._lock:
+            if self._waiting:
+                self._waiting.cancel()
+            wait = self._last + PROGRESS_EVERY_S - time.monotonic()
+            if wait <= 0:
+                self._save(live)
+                return
+            self._waiting = threading.Timer(wait, self._late, [live])
+            self._waiting.daemon = True
+            self._waiting.start()
+
+    def _late(self, live: Live) -> None:
+        with self._lock:
+            if not self._over:
+                self._save(live)
+
+    def _save(self, live: Live) -> None:
+        self._last = time.monotonic()
+        # With the session on record, a turn that is cut off goes on where it was.
+        session = live.session or self._state.session
+        save(self._state.model_copy(update={"live": live, "session": session}))
+
+    def __enter__(self) -> _Progress:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        """Nothing is saved after this, so a late checkpoint never replaces the turn's result."""
+        with self._lock:
+            self._over = True
+            if self._waiting:
+                self._waiting.cancel()
 
 
-def _limit(state: RunState) -> Limit:
+def _limit(state: RunState, progress: _Progress) -> Limit:
     cap = state.limits
     return Limit(
         tokens=cap.max_tokens - state.budget_spent,
         usd=None if cap.max_usd is None else cap.max_usd - state.cost_usd + state.budgeted_usd,
         context=cap.max_context,
-        progress=_progress(state),
+        progress=progress,
     )
 
 
@@ -672,12 +703,14 @@ def _agent_turn(state: RunState, agent: Agent, prompt: str, spec: TaskSpec) -> R
     before = {} if state.isolated else _stamps(repo)
     turn: Turn
     forked = state.basis.session if state.basis else None
-    if state.session:
-        turn = agent.resume(state.session, prompt, state.worktree, allowed, _limit(state))
-    elif forked:
-        turn = agent.fork(forked, prompt, state.worktree, allowed, _limit(state))
-    else:
-        turn = agent.start(prompt, state.worktree, allowed, _limit(state))
+    with _Progress(state) as progress:
+        limit = _limit(state, progress)
+        if state.session:
+            turn = agent.resume(state.session, prompt, state.worktree, allowed, limit)
+        elif forked:
+            turn = agent.fork(forked, prompt, state.worktree, allowed, limit)
+        else:
+            turn = agent.start(prompt, state.worktree, allowed, limit)
     usage = turn.usage
     if turn.session_usage and state.session_usage:
         usage = usage.since(state.session_usage)

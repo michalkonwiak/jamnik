@@ -144,6 +144,27 @@ def test_a_first_turn_that_was_cut_off_goes_on_in_its_session(repo: Path, fake: 
     assert asked["stdin"] == loop.CONTINUE
 
 
+def test_what_the_agent_said_last_shows_while_it_is_quiet(
+    repo: Path, fake: Fake, client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def said(text: str) -> dict[str, object]:
+        return {"type": "item.completed", "item": {"type": "agent_message", "text": text}}
+
+    fake.steps({"stream": [said("First."), said("Then this.")], "hang": 20})
+    compiled = client.call("compile", repo=str(repo), request="is the cart right?", mode="ask")
+    started = client.call(
+        "runs.start", repo=str(repo), compile_id=compiled["compile_id"], agent="codex"
+    )
+    params = {"repo": str(repo), "run_id": started["run_id"]}
+
+    def shown() -> str:
+        live = client.call("runs.show", **params)["live"]
+        return live["says"] if live else ""
+
+    client.wait(lambda: shown() == "Then this.")
+    client.call("runs.cancel", **params)
+
+
 def test_a_front_end_carries_an_answer_out(repo: Path, fake: Fake, client: Client) -> None:
     first = analysed(repo, fake)
     compiled = client.call(
