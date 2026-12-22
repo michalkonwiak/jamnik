@@ -1,24 +1,91 @@
 """Generate JAMNIK artwork. Run with Python 3 and librsvg installed."""
 
+import math
 import subprocess
 from pathlib import Path
 
 HERE = Path(__file__).parent
-INK, PAPER = "#191919", "#f7f7f7"
+APP = HERE.parent.parent / "desktop/src/ui/dog-shape.ts"
+INK, PAPER, COBALT = "#141416", "#f4f4f6", "#1448ff"
 
-DOG = (
-    "M2 8h6v6H2z M8 14h6v6H8z M14 20h6v6h5 Q28 25 32 25 H80 "
-    "Q86 25 88 17 C90 7 96 3 104 3 Q114 3 116 13 L121 13 Q120 9 125 9 Q128 9 127 14 "
-    "Q126 16 125 16 Q126 26 113 27 H108 L105 36 Q104 41 98 43 "
-    "V51 Q104 51 104 57 Q104 59 102 59 H94 Q90 59 90 55 L88 43 "
-    "H38 L34 51 Q40 51 40 57 Q40 59 38 59 H28 Q24 59 24 55 V42 "
-    "Q18 38 21 32 H14 Z "
-    "M99 10 Q96 9 94 13 L88 25 C84 35 99 39 101 29 L102 15 "
-    "Q102 12 100 12 L98 28 C97 34 88 32 91 26 Z "
-    "M107 13 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 "
-    "M110 19 Q116 22 121 18 Q118 25 111 22 Q109 21 110 19 Z "
-    "M37 28 L44 34 L37 40 L35 38 L40 34 L35 30 Z M46 37 H55 V40 H46 Z"
-)
+# The head from the withers to the chest, as absolute points. The third number says how far a
+# point follows the head when it bends: 0 stays with the body, 1 goes all the way.
+NECK = [
+    ("L", (76, 25, 0)),
+    ("Q", (84.5, 25, 0.3), (86.5, 16, 1)),
+    ("C", (88.2, 6.8, 1), (94, 1.8, 1), (101, 1.8, 1)),
+    ("C", (107.4, 1.8, 1), (111, 5, 1), (113.2, 8.8, 1)),
+    ("Q", (115.4, 11.2, 1), (119, 12, 1)),
+    ("L", (121, 12.3, 1)),
+    ("Q", (122, 11.7, 1), (124, 11.8, 1)),
+    ("Q", (128, 12.1, 1), (128, 15.8, 1)),
+    ("Q", (128, 20.4, 1), (123.4, 21, 1)),
+    ("Q", (116, 22, 1), (111.5, 25.4, 1)),
+    ("Q", (108.6, 27.6, 1), (107.4, 31, 0.8)),
+    ("L", (105, 37.5, 0.4)),
+    ("Q", (103.5, 42, 0), (98, 43, 0)),
+]
+# The ear hangs: its root goes with the head, its tip only half the way.
+EAR = [
+    ("M", (96, 5.8, 1)),
+    ("C", (106, 8, 0.98), (110, 19.6, 0.72), (107, 28.2, 0.53)),
+    ("C", (104.2, 36.4, 0.53), (95.8, 39.6, 0.53), (91, 35.4, 0.53)),
+    ("C", (87.6, 32.2, 0.53), (87.2, 27.4, 0.54), (88.6, 20, 0.71)),
+    ("C", (89.6, 27.6, 0.54), (90.6, 31, 0.53), (93.2, 32.8, 0.53)),
+    ("C", (96.8, 35, 0.53), (102, 32.4, 0.53), (104, 27, 0.55)),
+    ("C", (106.2, 20, 0.71), (103.8, 11, 0.92), (96, 5.8, 1)),
+    ("Z",),
+]
+EYE = (109.9, 11.6)
+EYE_RADIUS = 2.2
+HINGE = (92, 34)
+# How far the nose goes down to dig or to sniff, in degrees.
+DOWN = 44
+
+
+def turned(x: float, y: float, degrees: float) -> tuple[float, float]:
+    a = math.radians(degrees)
+    dx, dy = x - HINGE[0], y - HINGE[1]
+    return (
+        round(HINGE[0] + dx * math.cos(a) - dy * math.sin(a), 2),
+        round(HINGE[1] + dx * math.sin(a) + dy * math.cos(a), 2),
+    )
+
+
+def bent(shape: list[tuple], degrees: float) -> str:
+    parts = []
+    for command, *points in shape:
+        at = (turned(x, y, degrees * w) for x, y, w in points)
+        parts.append(command + " ".join(f"{x:g} {y:g}" for x, y in at))
+    return " ".join(parts) + " "
+
+
+def eye(degrees: float) -> str:
+    x, y = turned(*EYE, degrees)
+    r = EYE_RADIUS
+    return f"M{x - r:g} {y:g} a{r} {r} 0 1 0 {2 * r} 0 a{r} {r} 0 1 0 {-2 * r} 0 "
+
+
+def dog(degrees: float = 0) -> str:
+    return (
+        "M2 8h6v6H2z M8 14h6v6H8z M14 20h6v6h5 Q28 25 32 25 "
+        + bent(NECK, degrees)
+        + "V51 Q104 51 104 57 Q104 59 102 59 H94 Q90 59 90 55 L88 43 "
+        "H38 L34 51 Q40 51 40 57 Q40 59 38 59 H28 Q24 59 24 55 V42 Q18 38 21 32 H14 Z "
+        + bent(EAR, degrees)
+        + eye(degrees)
+        + PROMPT
+    )
+
+
+def front(degrees: float) -> str:
+    """The head and neck, which move on their own. The body behind them is a plain bar."""
+    return "M76 25 " + bent(NECK, degrees) + "L86 43 Z " + bent(EAR, degrees) + eye(degrees)
+
+
+PROMPT = "M37 28 L44 34 L37 40 L35 38 L40 34 L35 30 Z M46 37 H55 V40 H46 Z"
+BACK = "M14 20h6v6h5 Q28 25 32 25 H64 V43 H38 V44 H24 V42 Q18 38 21 32 H14 Z "
+DOG = dog()
 LETTERS = (
     "M25 0 H39 V36 Q39 56 19 56 Q0 56 0 36 H14 Q14 44 19 44 Q25 44 25 36 Z "
     "M41 56 L59 0 H77 L95 56 H80 L77 46 H59 L56 56 Z M62 35 H74 L68 13 Z "
@@ -45,15 +112,25 @@ def lockup(ink: str) -> str:
 
 
 def tile(size: int, margin: int) -> str:
+    """The head, the chest, and a body that runs out of the tile: it is longer than the icon."""
     side = size - 2 * margin
+    scale = side / 78
+    body = bent(NECK, 0)
+    bust = (
+        f"M-20 25 {body}V51 Q104 51 104 57 Q104 59 102 59 H94 Q90 59 90 55 L88 43 H-20 Z "
+        + bent(EAR, 0)
+        + eye(0)
+    )
     return svg(
         size,
         size,
-        f'<rect x="{margin}" y="{margin}" width="{side}" height="{side}" '
-        f'rx="{side * 0.225}" fill="{INK}"/>'
-        + path(
-            DOG, PAPER, f"translate({size / 2} {size / 2}) scale({side / 149}) translate(-64 -32)"
-        ),
+        f'<clipPath id="tile"><rect x="{margin}" y="{margin}" width="{side}" height="{side}" '
+        f'rx="{side * 0.225:g}"/></clipPath><g clip-path="url(#tile)">'
+        f'<rect width="{size}" height="{size}" fill="{COBALT}"/>'
+        f'<g transform="translate({margin} {margin}) scale({scale:.5g}) translate(-57.5 8.5)">'
+        + path(bust, "#ffffff")
+        + path(PROMPT, COBALT, "translate(26 0)")
+        + "</g></g>",
     )
 
 
@@ -68,22 +145,78 @@ def character() -> str:
     )
 
 
-def hero(ink: str, paper: str, social: bool = False) -> str:
-    scene = (
-        f'<rect width="900" height="300" fill="{paper}"/>'
-        f'<g transform="translate(48 98) scale(1.12)">{lockup(ink)}</g>'
-        f'<text x="52" y="214" fill="{ink}" font-family="Helvetica, Arial, sans-serif" '
-        'font-size="22">Check agent changes with your own tests.</text>'
-        f'<g transform="translate(562 0)">{character()}</g>'
+PIT = "M88 59 V63 H93 V67 H99 V71 H118 V67 H124 V63 H129 V59"
+DIRT = [(112, 52, 34, -30), (116, 54, 24, -44), (110, 50, 44, -18), (120, 55, 14, -36)]
+DIGGING = """
+.dirt{transform:translate(calc(var(--x)*.6),var(--y))}
+.paw{transform-box:fill-box;transform-origin:50% 0;animation:dig .32s linear infinite}
+.head{transform-origin:92px 34px;animation:nod .64s ease-in-out infinite}
+.dirt{animation:fly .64s linear infinite}
+@keyframes dig{0%,100%{transform:rotate(-26deg)}50%{transform:rotate(22deg)}}
+@keyframes nod{50%{transform:rotate(4deg)}}
+@keyframes fly{0%{transform:none;opacity:1}50%{transform:translate(calc(var(--x)*.6),var(--y))}
+90%{opacity:1}100%{transform:translate(var(--x),4px);opacity:0}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+"""
+
+
+def digger(ink: str, paper: str, length: float, still: bool) -> str:
+    """The dachshund at work, `length` longer than itself, its paws in the ground."""
+    fore = "M88 40 V43 L90 55 Q90 59 94 59 H102 Q104 59 104 57 Q104 51 98 51 V40 Z"
+    hind = "M24 42 V55 Q24 59 28 59 H38 Q40 59 40 57 Q40 51 34 51 L38 43 V42 Z"
+    dirt = "".join(
+        f'<rect class="dirt" x="{x + dx * 0.6 * still:g}" y="{y + dy * still}" width="4" height="4" fill="{ink}" '
+        f'style="--x:{dx}px;--y:{dy}px;animation-delay:-{i * 0.16:g}s"/>'
+        for i, (x, y, dx, dy) in enumerate(DIRT)
     )
-    if social:
-        return svg(
-            1280,
-            640,
-            f'<rect width="1280" height="640" fill="{paper}"/>'
-            f'<g transform="translate(10 110) scale(1.4)">{scene}</g>',
-        )
-    return svg(900, 300, scene)
+    return (
+        path(f"M2 8h6v6H2z M8 14h6v6H8z {BACK}{PROMPT}", ink)
+        + path(hind, ink)
+        + f'<rect x="63.5" y="25" width="{length + 25}" height="18" fill="{ink}"/>'
+        + f'<g transform="translate({length} 0)">'
+        + f'<path d="{PIT}" fill="{paper}" stroke="{ink}" stroke-width="1.2"/>'
+        + f'<g class="paw">{path(fore, ink)}</g>'
+        + f'<g class="paw" style="animation-delay:-.16s">{path(fore, ink)}</g>'
+        + f'<g class="head">{path(front(DOWN), ink)}</g>{dirt}</g>'
+    )
+
+
+def scene(ink: str, paper: str, still: bool = False) -> str:
+    """The wordmark above a dachshund as long as the page."""
+    return (
+        ("" if still else f"<style>{DIGGING}</style>")
+        + f'<rect width="900" height="300" fill="{paper}"/>'
+        f'<g transform="translate(48 44)">{path(LETTERS, ink)}</g>'
+        f'<text x="50" y="134" fill="{ink}" font-family="Helvetica, Arial, sans-serif" '
+        'font-size="20">Check agent changes with your own tests.</text>'
+        f'<rect y="255.7" width="900" height="1.6" fill="{ink}"/>'
+        f'<g transform="translate(48 167.5) scale(1.5)">{digger(ink, paper, 372, still)}</g>'
+    )
+
+
+def social() -> str:
+    return svg(
+        1280,
+        640,
+        f'<rect width="1280" height="640" fill="{COBALT}"/>'
+        f'<g transform="translate(0 106) scale(1.4222)">{scene("#ffffff", COBALT, still=True)}</g>',
+    )
+
+
+def app_shape() -> str:
+    """The same drawing for the app, cut so that the parts can move."""
+    parts = {
+        "BACK": BACK + PROMPT,
+        "HEAD_UP": front(0).strip(),
+        "HEAD_DOWN": front(DOWN).strip(),
+        "PIT": PIT,
+    }
+    lines = [f'export const {name} =\n  "{data}";' for name, data in parts.items()]
+    for name, degrees in (("EYE_UP", 0), ("EYE_DOWN", DOWN)):
+        x, y = turned(*EYE, degrees)
+        lines.append(f"export const {name} = [{x:g}, {y:g}] as const;")
+    lines.append(f"export const EYE_RADIUS = {EYE_RADIUS};")
+    return "// Generated by assets/brand/build.py.\n" + "\n".join(lines) + "\n"
 
 
 def main() -> None:
@@ -96,12 +229,13 @@ def main() -> None:
         "lockup-mono.svg": svg(434, 64, lockup("currentColor")),
         "app-icon.svg": tile(1024, 100),
         "favicon.svg": tile(64, 0),
-        "hero-light.svg": hero(INK, PAPER),
-        "hero-dark.svg": hero(PAPER, INK),
-        "social-preview.svg": hero(PAPER, INK, social=True),
+        "hero-light.svg": svg(900, 300, scene(INK, PAPER)),
+        "hero-dark.svg": svg(900, 300, scene("#f3f3f6", "#0b0b0c")),
+        "social-preview.svg": social(),
     }
     for name, text in files.items():
         (HERE / name).write_text(text)
+    APP.write_text(app_shape())
     for name, width in [("app-icon", 1024), ("social-preview", 1280)]:
         subprocess.run(
             ["rsvg-convert", "-w", str(width), HERE / f"{name}.svg", "-o", HERE / f"{name}.png"],
