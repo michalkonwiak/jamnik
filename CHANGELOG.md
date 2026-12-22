@@ -40,6 +40,11 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 - `jamnik doctor` shows paths under your home directory as `~/...`.
 - The command-line reference moved from the README to `docs/CLI.md`.
 
+### Fixed
+
+- `AGENTS.md`, the instructions for agents working on JAMNIK, had been replaced by a self-reference; it is restored and current.
+- `jamnik doctor` no longer reports agent docs for naming a file by its basename or relative to a subpackage, a script defined in a subpackage's `package.json`, or an npm built-in command, and reports a symlinked `CLAUDE.md` once.
+
 ## 0.1.0 (unreleased)
 
 The first version: the grounded task compiler (offline by default, Claude Code or Codex optional), `verify` with confirmed, refuted, and inconclusive verdicts, headless runs in git worktrees with fix rounds, review, budgets, checkpoints, and resume, the Claude Code hook, the MCP server, memory with audit and revert, and `jamnik doctor`.

@@ -60,7 +60,12 @@ def _stale_knowledge(repo: Repo) -> list[Finding]:
     """Agent instructions and remembered facts that name what the repository no longer has:
     agents would act on them as if they were true."""
     out: list[Finding] = []
+    seen: set[Path] = set()
     for doc, text in repo.agent_docs.items():
+        real = (repo.root / doc).resolve()
+        if real in seen:  # CLAUDE.md is often a symlink to AGENTS.md
+            continue
+        seen.add(real)
         gone = [r for r in refs.mentioned(text, symbols=False) if not refs.exists(repo, r)]
         if gone:
             out.append(

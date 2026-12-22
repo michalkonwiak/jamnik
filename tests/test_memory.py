@@ -186,3 +186,40 @@ def test_doctor_reports_stale_facts_and_dead_names_in_agent_docs(shop: Path) -> 
     assert "`make lint`" in docs
     assert "`src/shop/money.py`" in docs
     assert f"#{fact.id}" in found["memory"].detail
+
+
+def test_doctor_does_not_flag_names_that_resolve_below_the_root_or_in_a_subpackage(
+    shop: Path,
+) -> None:
+    from jamnik.doctor import checks
+
+    (shop / "web").mkdir()
+    (shop / "web/package.json").write_text('{"scripts": {"tauri": "tauri", "test": "vitest"}}')
+    (shop / "web/src-tauri").mkdir()
+    (shop / "web/src-tauri/tauri.conf.json").write_text("{}")
+    (shop / "AGENTS.md").write_text(
+        "Totals live in `cart.py` and src/shop/orders.py. In web/, run `pnpm install`, "
+        "`pnpm run tauri build --config src-tauri/tauri.conf.json`, `npm test`, `pnpm vitest`, "
+        "and `npm ci`. Deploy with `pnpm run deploy` and check `make release`; the old "
+        "src/shop/basket.py is gone.\n"
+    )
+    (shop / "CLAUDE.md").symlink_to("AGENTS.md")
+
+    reports = [f for f in checks(scan(shop)) if f.name == "agent instructions"]
+
+    assert len(reports) == 1, [r.detail for r in reports]
+    detail = reports[0].detail
+    assert "`pnpm run deploy`" in detail
+    assert "`make release`" in detail
+    assert "`src/shop/basket.py`" in detail
+    for fine in (
+        "cart.py",
+        "orders.py",
+        "pnpm install",
+        "pnpm run tauri",
+        "tauri.conf.json",
+        "npm test",
+        "pnpm vitest",
+        "npm ci",
+    ):
+        assert fine not in detail, fine
