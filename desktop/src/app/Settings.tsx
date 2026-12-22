@@ -34,6 +34,7 @@ const shortcuts = [
   ["Open repository", "⌘O"],
   ["New task", "⌘N"],
   ["Changes", "⌘1"],
+  ["Pull requests", "⌘2"],
   ["Usage", "⌘3"],
   ["Toggle navigation", "⌘B"],
   ["Toggle inspector", "⌘\\"],

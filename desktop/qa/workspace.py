@@ -9,6 +9,7 @@ from pathlib import Path
 
 from jamnik.capabilities import flags_used
 from tests.agent_fakes import FAKE, FIXED, MAKEFILE, Fake, cart, worktree_of
+from tests.gh_fake import FakeGh, pull
 
 root = Path(sys.argv[1]).resolve()
 repo = root / "shop"
@@ -65,7 +66,18 @@ fake.steps(
     {"fail": "ERROR: You've hit your usage limit. Try again later."},
     {"sleep": 30},
     {"write": {cart(str(retry_tree)): FIXED}, "message": "Updated cart.py."},
-    {"output": {"approve": True, "findings": []}},
+    {
+        "output": {
+            "approve": False,
+            "findings": [
+                {"file": "src/shop/cart.py", "problem": "A negative percent raises the total."}
+            ],
+        }
+    },
+)
+FakeGh(root).save(
+    signed_in=False,
+    pulls=[pull(headRefName="discount-limit"), pull(number=5, title="Old", state="MERGED")],
 )
 os.environ.update(FAKE_LOG=str(fake.log), FAKE_SCRIPT=str(fake.script))
 os.execv(sys.executable, [sys.executable, "-m", "jamnik", "serve"])

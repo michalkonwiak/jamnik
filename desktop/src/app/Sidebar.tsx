@@ -1,4 +1,4 @@
-import { ChartColumn, FileDiff, FolderGit2, FolderPlus } from "lucide-react";
+import { ChartColumn, FileDiff, FolderGit2, GitPullRequest, FolderPlus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { View } from "../App";
 import type { CoreStatus } from "../core/client";
@@ -106,6 +106,13 @@ export function Sidebar({
               <span>Changes</span>
               <span className="ml-auto">
                 <Kbd>⌘1</Kbd>
+              </span>
+            </Row>
+            <Row active={view.kind === "pulls"} onClick={() => onView({ kind: "pulls" })}>
+              <GitPullRequest size={16} className="shrink-0 text-muted" />
+              <span>Pull requests</span>
+              <span className="ml-auto">
+                <Kbd>⌘2</Kbd>
               </span>
             </Row>
             <Row active={view.kind === "usage"} onClick={() => onView({ kind: "usage" })}>

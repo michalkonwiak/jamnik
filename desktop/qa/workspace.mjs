@@ -1,6 +1,6 @@
 import { chromium } from "playwright";
-import { spawn } from "node:child_process";
-import { readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -327,6 +327,57 @@ try {
   await page.locator(".dock").first().waitFor({ state: "detached" });
   await shot("history-compact");
   await page.setViewportSize({ width: 1280, height: 820 });
+  // From here the remote has a GitHub address and a scripted gh answers for it. Nothing pushes.
+  const git = (...args) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+  git("remote", "set-url", "origin", "https://github.com/acme/shop.git");
+  const gh = (change) => {
+    const path = join(home, "gh.json");
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), ...change }));
+  };
+  await page.keyboard.press("Meta+2");
+  await page.getByText("gh auth login --hostname github.com").waitFor();
+  await shot("pulls-signed-out");
+  gh({ signed_in: true, head: git("rev-parse", "HEAD") });
+  await button("Check again").click();
+  await page.getByRole("button", { name: /Cap discounts/ }).waitFor();
+  await shot("pulls");
+  await page.getByRole("button", { name: /Cap discounts/ }).click();
+  await page.getByText("CI failed: ci / lint.").waitFor();
+  await shot("pull");
+  await page.getByLabel("Reply").fill("Negative values are rejected now.");
+  await button("Post reply to GitHub").click();
+  await button("Post reply to GitHub").waitFor({ state: "detached" });
+  await radio("Changes").click();
+  await page.getByText("percent = min(percent, 100)").waitFor();
+  await radio("Evidence").click();
+  await button("Review this pull request").click();
+  await page.getByText("A negative percent raises the total.").waitFor();
+  await shot("pull-review");
+  await button("Add to comment").click();
+  assert.match(await page.getByLabel("Comment", { exact: true }).inputValue(), /A negative percent/);
+  await page.setViewportSize({ width: 540, height: 420 });
+  await page.locator(".dock").first().waitFor({ state: "detached" });
+  await shot("pull-compact");
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await button("Prepare a fix").click();
+  assert.match(await field.inputValue(), /What about a negative percent/);
+  await field.fill("");
+  await page.keyboard.press("Meta+2");
+  await button("New pull request").click();
+  await page.getByText(/verification part comes from run #2/).waitFor();
+  await page.getByLabel("Title").fill("Reject discounts above 100%");
+  await shot("pull-new");
+  await button("Create on GitHub").click();
+  await page.getByRole("heading", { name: "Reject discounts above 100%" }).waitFor();
+  await radio("Evidence").click();
+  await page.getByText("run #2", { exact: true }).waitFor();
+  await shot("pull-evidence");
+  const published = readFileSync(join(home, "gh.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line).argv)
+    .filter((argv) => ["create", "comment"].includes(argv[1]) || argv.includes("POST"));
+  assert.equal(published.length, 2, "only the reply and the pull request were published");
   await page.keyboard.press("Meta+3");
   await page.getByRole("heading", { name: "Usage", level: 1 }).waitFor();
   await page.getByText("1 of 2 runs taken").waitFor();

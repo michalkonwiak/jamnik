@@ -2,6 +2,7 @@ import {
   BookOpen,
   ChartColumn,
   FileDiff,
+  GitPullRequest,
   Settings2,
   Search,
   SquarePen,
@@ -24,6 +25,7 @@ export interface PaletteActions {
   settings: () => void;
   newTask: () => void;
   changes: () => void;
+  pulls: () => void;
   usage: () => void;
   openRepository: () => void;
   toggleInspector: () => void;
@@ -90,6 +92,11 @@ export default function Palette({
             {project && (
               <Item onSelect={run(actions.changes)} shortcut="⌘1">
                 <FileDiff size={16} /> Changes
+              </Item>
+            )}
+            {project && (
+              <Item onSelect={run(actions.pulls)} shortcut="⌘2">
+                <GitPullRequest size={16} /> Pull requests
               </Item>
             )}
             {project && (

@@ -21,6 +21,7 @@ export const keys = {
   settings: ["settings"] as const,
   usage: ["usage"] as const,
   limits: ["limits"] as const,
+  pulls: (repo: string) => ["pulls", repo] as const,
   git: (repo: string) => ["git", repo] as const,
   trust: (repo: string) => ["trust", repo] as const,
 };

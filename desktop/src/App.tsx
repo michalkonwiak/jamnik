@@ -14,6 +14,7 @@ import { Panel, useWide } from "./app/layout";
 import { RunPanel } from "./app/RunPanel";
 import { Sidebar } from "./app/Sidebar";
 import { ChangesView } from "./app/ChangesView";
+import { PullsView } from "./app/PullsView";
 import { UsageView } from "./app/UsageView";
 import { useTheme } from "./app/theme";
 import { Welcome } from "./app/Welcome";
@@ -25,9 +26,9 @@ import { Button, ErrorNote, Kbd } from "./ui/kit";
 const Palette = lazy(() => import("./app/Palette"));
 const LAST_PROJECT = "jamnik.project";
 
-export type View = { kind: "new" } | { kind: "run"; id: number } | { kind: "changes" } | { kind: "usage" };
+export type View = { kind: "new" } | { kind: "run"; id: number } | { kind: "changes" } | { kind: "pulls" } | { kind: "usage" };
 
-const TITLES = { new: "New task", changes: "Changes", usage: "Usage" };
+const TITLES = { new: "New task", changes: "Changes", pulls: "Pull requests", usage: "Usage" };
 
 export function App() {
   const client = useQueryClient();
@@ -131,9 +132,9 @@ export function App() {
       } else if (key === "o") {
         e.preventDefault();
         openRepository();
-      } else if ((key === "1" || key === "3") && project) {
+      } else if ((key === "1" || key === "2" || key === "3") && project) {
         e.preventDefault();
-        setView({ kind: key === "1" ? "changes" : "usage" });
+        setView({ kind: ({ 1: "changes", 2: "pulls", 3: "usage" } as const)[key] });
       } else if (key === "\\" && project) {
         e.preventDefault();
         setInspector(!inspectorOpen);
@@ -283,6 +284,18 @@ export function App() {
               drafts={messages}
               onOpenRun={(id) => setView({ kind: "run", id })}
             />
+          ) : view.kind === "pulls" ? (
+            <PullsView
+              key={project.root}
+              project={project}
+              onChanges={workspace.onChanges}
+              onTask={(text) => {
+                // An unfinished request stays; the new task goes below it.
+                const kept = drafts.get(project.root)?.trim();
+                drafts.set(project.root, kept ? `${kept}\n\n${text}` : text);
+                setView({ kind: "new" });
+              }}
+            />
           ) : view.kind === "usage" ? (
             <UsageView
               project={project}
@@ -327,6 +340,7 @@ export function App() {
                 settings: () => setDialog("settings"),
                 newTask: () => setView({ kind: "new" }),
                 changes: () => setView({ kind: "changes" }),
+                pulls: () => setView({ kind: "pulls" }),
                 usage: () => setView({ kind: "usage" }),
                 openRepository: () => add.mutate(),
                 toggleInspector: () => setInspector(!inspectorOpen),

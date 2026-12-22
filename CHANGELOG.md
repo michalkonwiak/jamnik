@@ -6,6 +6,7 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 ### Added
 
+- Pull requests view in the app (`⌘2`): list, create with a description proposed from what JAMNIK verified, conversation, changes, CI, what blocks the merge, replies, fixes as task drafts, and a model review on request. Uses your `gh` sign-in. Protocol 1.5 adds `pulls.*` (ADR 0027).
 - Changes view in the app (`⌘1`): the checkout's diff, staging by file or part, commits with a message proposed from the run, history, branches, fetch, fast-forward pull, and a confirmed push. Protocol 1.4 adds `git.*` (ADR 0026).
 - Usage view in the app (`⌘3`): tokens, time, and the CLI's cost estimate by day, week, or month, split between the agent and JAMNIK, by model, project, setup, and task, with tokens per taken change, the plan limits Codex reports, and CSV or JSON export.
 - Provider, model, and effort for each role (compile, implement, review), chosen per task, per project, or globally: `jamnik models`, `jamnik config`, `jamnik run --effort`, and the model picker and Settings, Models in the app. Models come from the installed CLIs, not from a list in JAMNIK (ADR 0025).
