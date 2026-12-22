@@ -73,7 +73,7 @@ Each task in `evals/outcome/tasks.json` has a `split` and a `category`.
 | Smoke | `dev`, `v2`, `holdout` | 25 | Every agent solves them. Overhead and harness checks only, not value. |
 | Diagnostic | `diagnostic` | 4 | One engineering failure mode each, in the `warehouse` fixture: a regression trap with a temptation to edit a test (`wh_volume_discount`), a change across domain, storage, and API (`wh_location`), an architecture rule (`wh_low_stock`), and a business rule with an ADR (`wh_cancel_reservation`). |
 | Diagnostic holdout | `diagnostic-holdout` | 2 | A contract (`wh_report_pln`) and an ambiguous request settled by the docs (`wh_free_shipping`). Chosen before any run as the two ids with the lowest SHA-256. `evals.bench run` skips them unless `--split diagnostic-holdout` is given. |
-| Representative | `real`, `real-holdout` | 20 | Changes from werkzeug and click, selected by the rule below (`evals/real/tasks.json`). Not yet runnable by `evals.bench`. |
+| Representative | `real`, `real-holdout` | 20 | Changes from werkzeug and click, selected by the rule below (`evals/real/tasks.json`). Run with `evals.bench run --source real`. |
 
 Diagnostic tasks show *how* JAMNIK and the agent behave on a failure mode. They are not a sample of real work, so their pass rates are never reported as the product's success rate. The representative set is the one for claims.
 
@@ -118,6 +118,17 @@ Deviations from the rule as first written, all made before any task was graded:
 - babel is not mined yet: its tests need CLDR data built at each commit.
 - Three environment problems in the miner excluded candidates wrongly and were fixed before the final run: unpinned pytest, missing project dependencies, and a stripped `PATH`. The exclusion reasons that remain are in `candidates.json`.
 - Two kept tasks are unusual and stay, because removing them after seeing them would be choosing: click "Stable" (a merge of the stable branch) and click "Parser rewrite 2" (a large change).
+
+### Representative tasks: harness
+
+`evals/real/harness.py` makes and grades a task's working copy, with no model call:
+
+- The working copy is the upstream repository at the commit before the change, with 50 commits of history up to it and nothing after, so the agent cannot find the solution in git.
+- Its `.venv` holds the test dependencies pinned in the change's `uv.lock`, the same ones the selection rule used, and the project installed editable. A JAMNIK run's worktree gets the same environment.
+- Grading copies the change's version of `tests/` into the result. The change's own test files decide whether the task was solved. The whole suite decides whether anything else broke.
+- `uv run python -m evals.real.harness validate` checks every non-holdout task: the change's tests fail at the base, pass with the upstream fix applied, and the suite passes with it. Holdout tasks run only when `--split real-holdout` names them. Result on 2026-12-22: 14 of 14 non-holdout tasks pass all three conditions. The holdout was not run.
+
+`uv run python -m evals.bench run --source real --arms raw` runs them in the benchmark. It needs `JAMNIK_LLM_BUDGET` like every model-backed run, and the manifest records the source and the harness. A real task has no clarification text: if the agent asks, the simulated user answers that no more detail is available.
 
 ## Tasks that can show a difference
 
@@ -174,7 +185,7 @@ Review measurement (approved, 7 calls, done): 3 of 3 wrong changes flagged for t
 
 | Proposal | Calls | Needs |
 | --- | --- | --- |
-| Stage 3: `raw` on the 14 non-holdout real tasks, once | up to 28 | approval, and the harness support for `evals/real` tasks | The earlier plan of 120 and 780 calls is not approved and is replaced by these stages.
+| Stage 3: `raw` on the 14 non-holdout real tasks, once | up to 28 | approval (harness ready, see above) | The earlier plan of 120 and 780 calls is not approved and is replaced by these stages.
 
 ## In real use
 

@@ -267,3 +267,31 @@ def test_the_review_measurement_needs_an_approved_budget(monkeypatch: pytest.Mon
     assert result.exit_code == 2
     assert "to review: decoy wh_free_shipping/strictly-above" in result.output
     assert "JAMNIK_LLM_BUDGET" in result.output
+
+
+def test_real_tasks_keep_their_holdout_and_are_prepared_and_graded_by_the_harness(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from evals import bench
+    from evals.real import harness
+
+    tasks = bench.load_tasks(bench.REAL)
+    held_out = {t.id for t in tasks if bench.is_holdout(t)}
+    assert held_out
+    assert not held_out & {t.id for t in bench.select_tasks(tasks, None, None)}
+    with pytest.raises(typer.BadParameter, match="unknown source"):
+        bench.load_tasks("elsewhere")
+
+    calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        harness, "prepare", lambda task, dest: calls.append(("prepare", task["id"])) or dest
+    )
+    monkeypatch.setattr(
+        harness,
+        "grade",
+        lambda task, workdir: calls.append(("grade", task["id"])) or (True, False, "tail"),
+    )
+    task = bench.select_tasks(tasks, None, None)[0]
+    assert bench.prepare(task, tmp_path) == tmp_path
+    assert bench.grade(task, tmp_path) == (True, False, "tail")
+    assert calls == [("prepare", task.id), ("grade", task.id)]

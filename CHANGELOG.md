@@ -39,7 +39,7 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 - A failing check in the change report shows the end of its output, in the CLI and the desktop.
 - `jamnik --help` says what JAMNIK does and which three commands to run first.
 - Requests that ask to build something ("dodaj review …") are no longer read as a read-only review.
-- Benchmark: `evals.bench replay` and `evals.bench review`, and 20 representative tasks from real repositories selected by a fixed rule (`evals/real/`).
+- Benchmark: `evals.bench replay` and `evals.bench review`, and 20 representative tasks from real repositories selected by a fixed rule (`evals/real/`), and a harness that prepares and grades them (`evals.real.harness`, `evals.bench run --source real`).
 - The macOS app carries its own Python and Core (ADR 0019, `scripts/bundle_core.py`): it needs no separate install. Its notices cover the Python runtime and every library linked into it. `jamnik doctor` reports when `jamnik` is not on `PATH` and prints the command that links the app's launcher. The release workflow can run by hand to build the artifacts without a tag.
 
 ### Changed

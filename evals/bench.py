@@ -37,6 +37,7 @@ from typing import Annotated, Any
 import typer
 
 from evals.quota import BudgetError, RateLimited, check_limit, require_budget
+from evals.real import harness
 from jamnik.backends import BackendError, CodexCli, CodexTurn, read_codex_turn
 from jamnik.compiler import compile_task, strict_schema
 from jamnik.providers import agent_env
@@ -49,6 +50,10 @@ ROOT = Path(__file__).parent / "outcome"
 RUNS = ROOT / "runs"
 PROJECT = ROOT.parents[1]
 HIDDEN_DIR = ".bench_hidden"
+FIXTURES = "fixtures"
+REAL = "real"
+# A real task's request is an issue or pull request title; nobody can answer for its author.
+REAL_CLARIFY = "No more detail is available. Decide from the repository and say what you assumed."
 ARMS = ("raw", "jamnik", "pstack", "jamnik+pstack", "jamnik-offline", "jamnik-loop", "raw-retry")
 # The headless loop: offline spec, the agent in a worktree, the fixture's own checks before
 # and after, fix turns on refuted checks, and JAMNIK's verdict. The other arms only change the
@@ -139,7 +144,23 @@ def is_holdout(task: Task) -> bool:
     return task.split.endswith("holdout")
 
 
-def load_tasks() -> list[Task]:
+def load_tasks(source: str = FIXTURES) -> list[Task]:
+    """The synthetic fixture tasks, or with `source=REAL` the real-repository tasks of
+    evals/real, which have no clarification text of their own."""
+    if source == REAL:
+        return [
+            Task(
+                id=t["id"],
+                repo=t["repo"],
+                split=t["split"],
+                raw=t["request"],
+                clarify=REAL_CLARIFY,
+                category=REAL,
+            )
+            for t in harness.load()
+        ]
+    if source != FIXTURES:
+        raise typer.BadParameter(f"unknown source {source!r}: use {FIXTURES} or {REAL}")
     return [Task(**t) for t in json.loads((ROOT / "tasks.json").read_text())]
 
 
@@ -163,6 +184,8 @@ def protocol_manifest(skill: str) -> dict[str, Any]:
         Path(__file__),
         Path(__file__).with_name("quota.py"),
         ROOT / "tasks.json",
+        PROJECT / "evals/real/tasks.json",
+        PROJECT / "evals/real/harness.py",
         PROJECT / "uv.lock",
     ]
     sources.extend((PROJECT / "src/jamnik").glob("*.py"))
@@ -239,6 +262,8 @@ def python_env(path: Path) -> None:
 
 
 def prepare(task: Task, dest: Path) -> Path:
+    if task.category == REAL:
+        return harness.prepare(harness.by_id(task.id), dest)
     shutil.copytree(
         ROOT / "repos" / task.repo, dest, ignore=shutil.ignore_patterns(*IGNORED_IN_DIFF)
     )
@@ -265,6 +290,8 @@ def overlay(task: Task, workdir: Path, source: Path | None = None) -> None:
 
 
 def grade(task: Task, workdir: Path, *, base: bool = False) -> tuple[bool, bool, str]:
+    if task.category == REAL:
+        return harness.grade(harness.by_id(task.id), workdir)
     hidden = workdir / HIDDEN_DIR
     hidden.mkdir(exist_ok=True)
     fixture = ROOT / "repos" / task.repo
@@ -411,8 +438,9 @@ def execute(
                 if "jamnik" in arm
                 else task.raw
             )
+            place = "in this repository" if task.category == REAL else "on this synthetic fixture"
             prompt = (
-                "Work only on this synthetic fixture. Leave edits in the working tree. "
+                f"Work only {place}. Leave edits in the working tree. "
                 "Do not delegate, publish, or use the network.\n\n"
             )
             if "pstack" in arm:
@@ -466,7 +494,10 @@ def loop_trial(task: Task, workdir: Path, model: str, result: Result) -> Path:
             result.extra.setdefault("risk", compiled.spec.risk)
             limits = loop.Limits(max_rounds=LOOP_ROUNDS)
             state = loop.start(compiled.spec, compile_id, repo, "codex", model, limits)
-            if not is_node(workdir):
+            if task.category == REAL:
+                harness.environment(harness.by_id(task.id), Path(state.worktree))
+                activate(Path(state.worktree))
+            elif not is_node(workdir):
                 python_env(Path(state.worktree))
                 activate(Path(state.worktree))
             state = loop.drive(state, compiled.spec, make_agent("codex", model))
@@ -766,6 +797,9 @@ def run(
     ] = None,
     tasks: Annotated[str | None, typer.Option(help="Comma-separated task ids")] = None,
     out: Annotated[Path | None, typer.Option(help="JSONL to append to (resumes)")] = None,
+    source: Annotated[
+        str, typer.Option(help=f"{FIXTURES}, or {REAL} for the real-repository tasks")
+    ] = FIXTURES,
 ) -> None:
     """Run tasks in every arm and append results to JSONL."""
     chosen = list(dict.fromkeys(a.strip() for a in arms.split(",")))
@@ -779,8 +813,8 @@ def run(
         skill = PSTACK_SKILL.read_text()
     if repeats < 1 or workers < 1:
         raise typer.BadParameter("repeats and workers must be positive")
-    selected = select_tasks(load_tasks(), split, tasks)
-    if any(is_node(ROOT / "repos" / task.repo) for task in selected):
+    selected = select_tasks(load_tasks(source), split, tasks)
+    if source == FIXTURES and any(is_node(ROOT / "repos" / task.repo) for task in selected):
         node_dir()
     RUNS.mkdir(parents=True, exist_ok=True)
     path = out or RUNS / f"bench-{datetime.now(UTC):%Y%m%dT%H%M%SZ}.jsonl"
@@ -788,6 +822,7 @@ def run(
     manifest = {
         **protocol_manifest(skill),
         "tasks": [t.id for t in selected],
+        "source": source,
         "arms": chosen,
         "model": model,
         "compile_model": compile_model,
@@ -993,10 +1028,11 @@ def report(
         manifest_path = path.with_suffix(".manifest.json")
         manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
         planned_arms = manifest.get("arms", list(ARMS[:4]))
-        planned_tasks = set(manifest.get("tasks", [t.id for t in load_tasks()]))
+        known = load_tasks(manifest.get("source", FIXTURES))
+        planned_tasks = set(manifest.get("tasks", [t.id for t in known]))
         expected = {
             (task.id, arm, repeat)
-            for task in load_tasks()
+            for task in known
             if (split is None or task.split == split) and task.id in planned_tasks
             for arm in planned_arms
             for repeat in range(expected_repeats)

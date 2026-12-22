@@ -97,7 +97,7 @@ Start a session here. Update this file after each finished stage. Rules for mode
   - Rule-grounded review: the high-risk review reads the cited doc rules from the origin repository. Measured with 7 approved Codex calls (`evals/results/review-measurement-20261222.json`): 3 of 3 wrong changes flagged for the right rule, 2 of 4 correct ones flagged, the unrequested rule missed. Its findings now go to the user, not back to the agent.
   - Change report (ADR 0023): the behavior delta (added, changed, removed, untested), an evidence basis on every finding, one report with advice for the CLI and the desktop (protocol 1.2), and runner adapters (`runners.py`; pytest parsed, vitest and jest narrowed only). Replay, no model call: the 4 correct pilot changes get `take`; none of the 8 decoys does (5 `hold`, 3 `read` only because they changed no test).
   - Adaptive verification (ADR 0024): lazy baseline (a passing run no longer runs the checks at the base; 97 s on JAMNIK, measured once with overlapping load) and levels fast, standard, deep. Parallel checks and result caching deferred with reasons.
-  - Real tasks: 20 from werkzeug and click by the fixed rule (`evals/real/`, 6 holdout). babel not mined yet. `evals.bench` cannot run them yet.
+  - Real tasks: 20 from werkzeug and click by the fixed rule (`evals/real/`, 6 holdout). babel not mined yet. `evals.bench run --source real` runs them (harness `evals/real/harness.py`, validated without model calls: 14 of 14 non-holdout tasks fail at the base and pass with the upstream fix, suite included; holdout not run).
   - Dogfooding started ([DOGFOODING.md](DOGFOODING.md)): offline compile and `verify` on JAMNIK's own change found a misclassification (fixed) and a real test failure.
 
 ## What the measurements say
@@ -116,7 +116,7 @@ Start a session here. Update this file after each finished stage. Rules for mode
 
 ## Next tasks
 
-1. **Validation:** the 7-call review measurement is done (ADR 0022). Free next: make `evals.bench` run `evals/real` tasks (upstream checkout at `base`, pinned environment, grade with the change's tests and the suite), then mine babel. Stage 3 (up to 28 calls) needs both and an approval.
+1. **Validation:** the 7-call review measurement is done (ADR 0022). The real-task harness is done: `evals.bench run --source real` (docs/VALIDATION.md). Free next: mine babel. Stage 3 (up to 28 calls) needs an approval and does not need babel.
 2. **Dogfooding:** keep using offline compile and `verify` on JAMNIK changes and log what happens in [DOGFOODING.md](DOGFOODING.md). Open items there: the trust prompt lists `ruff format`; sandboxed `verify` is about 50% slower than an unsandboxed run.
 3. **v0.1.0 checklist ([RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md)):** run the release workflow by hand and install its `.dmg` on a clean account; merge the changelog sections. The real-session rows need a small model budget from the maintainer.
 4. **Model checks waiting for a budget:** one high-risk headless run with the unattended workflow (about 2 calls) to confirm the agent now carries the task out; one isolated Claude headless run on `shop_discount_rounding` (1 call) to compare its tokens with the 154,948 of the non-isolated run in `evals/results/headless-real-20261221.json`. The 2026-12-21 budgets (6 + 6 calls) are spent.
