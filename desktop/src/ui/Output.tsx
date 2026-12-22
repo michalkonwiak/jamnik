@@ -7,9 +7,10 @@ interface OutputProps<T> {
   rows: readonly T[];
   render: (row: T) => ReactNode;
   follow?: boolean;
+  tall?: boolean;
 }
 
-export function OutputRows<T>({ label, rows, render, follow = false }: OutputProps<T>) {
+export function OutputRows<T>({ label, rows, render, follow = false, tall = false }: OutputProps<T>) {
   const viewport = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   const list = useVirtualizer({
@@ -30,7 +31,7 @@ export function OutputRows<T>({ label, rows, render, follow = false }: OutputPro
         role="region"
         aria-label={label}
         tabIndex={scrollable ? 0 : undefined}
-        className="max-h-[52vh] overflow-auto [overflow-anchor:none] [scrollbar-gutter:stable]"
+        className={`overflow-auto [overflow-anchor:none] [scrollbar-gutter:stable] ${tall ? "max-h-[max(220px,calc(100vh-210px))]" : "max-h-[52vh]"}`}
       >
         {!full ? (
           <div className="relative" style={{ height: list.getTotalSize() }}>
@@ -51,9 +52,9 @@ export function OutputRows<T>({ label, rows, render, follow = false }: OutputPro
         )}
       </div>
       {scrollable && (
-        <div className="flex items-center justify-between gap-2 border-t border-line px-3 py-1.5 font-sans text-[12px] text-muted select-none">
+        <div className="flex items-center justify-between gap-2 px-1 pt-2 font-sans text-[12px] text-faint select-none">
           <span>{rows.length.toLocaleString()} lines</span>
-          <button type="button" className="hover:text-ink" onClick={() => setFull(!full)}>
+          <button type="button" className="link hover:text-ink" onClick={() => setFull(!full)}>
             {full ? "Use compact view" : "Show all for selection"}
           </button>
         </div>
@@ -66,7 +67,7 @@ export function OutputText({ text, label, prose = false }: { text: string; label
   const { wrap } = useContext(PreferencesContext);
   const lines = useMemo(() => text.split(/\r?\n/), [text]);
   return (
-    <div className={prose ? "text-[14px]" : "rounded-md bg-sunken p-3 font-mono text-[12px]"}>
+    <div className={prose ? "text-[14px]" : "bg-sunken p-3.5 font-mono text-[11px]"}>
       <div
         className={`output-text selectable leading-[21px] ${wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre"}`}
       >

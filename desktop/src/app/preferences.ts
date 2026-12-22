@@ -37,7 +37,7 @@ export function parsePreferences(raw: string | null): Preferences {
 export const PreferencesContext = createContext(defaults);
 export function useMotionPreference() {
   const system = useReducedMotion();
-  return useContext(PreferencesContext).reducedMotion || system;
+  return useContext(PreferencesContext).reducedMotion || system === true;
 }
 
 export function usePreferences() {

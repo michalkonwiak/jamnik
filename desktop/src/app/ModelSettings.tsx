@@ -3,7 +3,7 @@ import { useState } from "react";
 import { call } from "../core/client";
 import { blocked } from "../core/models";
 import type { Choice, ModelSettings as Saved, Project, Resolved } from "../core/protocol";
-import { Button, Dot, Empty, ErrorNote, Inline, Segmented } from "../ui/kit";
+import { Button, ErrorNote, Inching, Inline, Mark, Quiet, Segmented } from "../ui/kit";
 import { keys, useModelSettings, useProviders } from "./core";
 import { ModelPicker } from "./ModelPicker";
 
@@ -48,7 +48,7 @@ export function ModelSettings({ project }: { project: Project | null }) {
 
   return (
     <>
-      <div className="mb-5">
+      <div className="mb-6">
         <Segmented
           label="Applies to"
           value={scope}
@@ -69,19 +69,13 @@ export function ModelSettings({ project }: { project: Project | null }) {
           const applies: Resolved = data[role];
           const own = saved?.[role] ?? null;
           return (
-            <div key={role} className="mb-5">
+            <div key={role} className="mb-6">
               <div className="mb-1.5 flex items-baseline justify-between gap-3">
-                <h4 className="text-[13px] font-medium">{title}</h4>
+                <h4 className="text-[13.5px] font-semibold">{title}</h4>
                 {own ? (
-                  <button
-                    type="button"
-                    className="text-[11.5px] text-faint hover:text-ink"
-                    onClick={() => save.mutate({ role, choice: null, project: scope === "project" })}
-                  >
-                    Reset
-                  </button>
+                  <Quiet onClick={() => save.mutate({ role, choice: null, project: scope === "project" })}>Reset</Quiet>
                 ) : (
-                  <span className="text-[11.5px] text-faint">from {SOURCE[applies.scope]}</span>
+                  <span className="text-[12px] text-faint">from {SOURCE[applies.scope]}</span>
                 )}
               </div>
               <ModelPicker
@@ -104,14 +98,14 @@ export function ModelSettings({ project }: { project: Project | null }) {
             {providers.isFetching ? "Checking…" : "Check again"}
           </Button>
         </div>
-        {!providers.data && providers.isFetching && <Empty>Asking the installed CLIs…</Empty>}
+        {!providers.data && providers.isFetching && <Inching label="Asking the installed CLIs…" />}
         <ErrorNote error={providers.error} />
         {providers.data?.map((p) => {
           const problem = blocked(p);
           return (
-            <div key={p.name} className="border-t border-line py-3 first-of-type:border-t-0">
+            <div key={p.name} className="py-3">
               <div className="flex items-center gap-2 text-[13px] font-medium">
-                <Dot tone={problem ? "inconclusive" : p.signed_in ? "confirmed" : "neutral"} />
+                <Mark tone={problem ? "inconclusive" : p.signed_in ? "confirmed" : "neutral"} />
                 {p.label}
                 <span className="ml-auto text-[12px] font-normal text-faint">
                   {!p.installed
@@ -129,7 +123,7 @@ export function ModelSettings({ project }: { project: Project | null }) {
               </p>
               {p.installed && (
                 <details className="mt-1 text-[12px] text-faint">
-                  <summary className="cursor-default hover:text-ink">What it reports</summary>
+                  <summary className="link w-fit">What it reports</summary>
                   <p className="selectable">
                     {p.models.length} models, from <Inline text={p.source} />.
                   </p>

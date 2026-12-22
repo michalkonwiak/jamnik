@@ -1,11 +1,11 @@
 import type { Advice, Behavior, Report, ReportItem, Standing } from "../core/protocol";
 import type { Tone } from "../core/runs";
-import { Callout, Clause, Empty, Mono, Stamp } from "../ui/kit";
+import { Callout, Clause, Empty, Inline, Mono } from "../ui/kit";
 import { OutputText } from "../ui/Output";
 import { Ledger, Line } from "./SpecView";
 
-// The change report from the Core (ADR 0023): advice first, then what changed in behavior, then
-// what needs the person, then what was confirmed. The Core decides every status; this only
+// The change report from the Core (ADR 0023): advice first, then what needs the person, then what
+// changed in behavior, then what was confirmed. The Core decides every status; this only
 // lays them out.
 
 const ADVICE_TONE: Record<Advice, "refuted" | "confirmed" | "neutral"> = {
@@ -24,22 +24,33 @@ const STANDING: Record<Standing, { tone: Tone; label: string }> = {
   confirmed: { tone: "confirmed", label: "confirmed" },
 };
 
-export function ReportView({ report, preexisting }: { report: Report; preexisting: string[] }) {
+export function ReportView({
+  report,
+  preexisting,
+  decided = true,
+}: {
+  report: Report;
+  preexisting: string[];
+  /** False while the summary stands next to the buttons that act on it. */
+  decided?: boolean;
+}) {
   const open = report.items.filter((i) => i.status !== "confirmed");
   const confirmed = report.items.filter((i) => i.status === "confirmed");
   return (
-    <div className="flex flex-col gap-6">
-      <Callout tone={ADVICE_TONE[report.advice]} title={report.summary}>
-        {report.level === "fast"
-          ? "Fast verification: only the tests that depend on the change ran."
-          : `${LEVEL[report.level]} verification.`}
-        {report.not_run.map((n) => (
-          <span key={n} className="block text-faint">
-            Not run: {n}
-          </span>
-        ))}
-      </Callout>
-      {report.behavior && <BehaviorDelta behavior={report.behavior} />}
+    <div className="flex flex-col gap-9">
+      <div className="flex flex-col gap-3">
+        {decided && <Callout tone={ADVICE_TONE[report.advice]} title={report.summary} />}
+        <p className="text-[12.5px] leading-relaxed text-faint">
+          {report.level === "fast"
+            ? "Fast verification: only the tests that depend on the change ran."
+            : `${LEVEL[report.level]} verification.`}
+          {report.not_run.map((n) => (
+            <span key={n} className="block">
+              Not run: {n}
+            </span>
+          ))}
+        </p>
+      </div>
       {open.length > 0 && (
         <Clause title="Needs you" aside={open.length}>
           <Ledger>
@@ -49,6 +60,7 @@ export function ReportView({ report, preexisting }: { report: Report; preexistin
           </Ledger>
         </Clause>
       )}
+      {report.behavior && <BehaviorDelta behavior={report.behavior} />}
       {confirmed.length > 0 && (
         <Clause title="Confirmed" aside={confirmed.length}>
           <Ledger>
@@ -68,21 +80,22 @@ function ItemLine({ item, preexisting }: { item: ReportItem; preexisting: boolea
   return (
     <Line
       id={item.id}
-      idTone={item.status === "problem" ? "error" : undefined}
+      tone={standing.tone}
       note={
         <>
           <span className="text-muted">{item.source}</span>
-          {item.reason && ` · ${item.reason}`}
-          {item.basis === "model" && " · a model's opinion, not a check"}
-          {preexisting && " · already failing before the run"}
-          {detail && item.action && <span className="mt-1 block text-ink/80">→ {item.action}</span>}
+          {item.reason && <span className="ml-3">{item.reason}</span>}
+          {item.basis === "model" && <span className="ml-3">a model's opinion, not a check</span>}
+          {preexisting && <span className="ml-3">already failing before the run</span>}
+          {detail && item.action && <span className="mt-1 block text-[13px] text-ink">{item.action}</span>}
           {detail && item.limits && <span className="block">{item.limits}</span>}
-
         </>
       }
-      trailing={<Stamp tone={standing.tone}>{standing.label}</Stamp>}
+      trailing={detail && standing.label}
     >
-      <span className="selectable">{item.title}</span>
+      <span className="selectable">
+        <Inline text={item.title} />
+      </span>
       {detail && item.output && (
         <div className="order-last mt-1.5">
           <OutputText label={`Output of ${item.source}`} text={item.output} />
@@ -105,18 +118,18 @@ function BehaviorDelta({ behavior }: { behavior: Behavior }) {
     (s) => s.values.length > 0,
   );
   return (
-    <Clause title="Behavior" aside="by tests, compare with your request">
+    <Clause title="Behavior" aside="compare with your request">
       {shown.length === 0 && behavior.added !== null && <Empty>No test shows a change in behavior.</Empty>}
       {shown.map((s) => (
         <div key={s.key} className="flex flex-col gap-1">
-          <p className="text-[13px]">
-            <span className="font-medium">{s.title}</span>{" "}
-            <span className="text-[11.5px] text-faint">{s.hint}</span>
+          <p className="flex flex-wrap items-baseline gap-x-3 text-[13px]">
+            <span className="font-medium">{s.title}</span>
+            <span className="text-[12px] text-faint">{s.hint}</span>
           </p>
-          <ul className="flex flex-col gap-0.5 pl-3">
+          <ul className="flex flex-col gap-0.5">
             {s.values.map((v) => (
               <li key={v} className="selectable break-all">
-                <Mono className="text-[11.5px]">{v}</Mono>
+                <Mono>{v}</Mono>
               </li>
             ))}
           </ul>

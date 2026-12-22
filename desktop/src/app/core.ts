@@ -56,7 +56,7 @@ export function useInitialize(ready: boolean) {
 
 /** Apply every `run.event` to the cached run list of its repository. `onEnd` hears about a run
  * that stopped working, in any project. */
-export function useRunEvents(ready: boolean, onEnd: () => void) {
+export function useRunEvents(ready: boolean, onEnd: (run: RunView) => void) {
   const client = useQueryClient();
   const ended = useRef(onEnd);
   useEffect(() => {
@@ -64,17 +64,23 @@ export function useRunEvents(ready: boolean, onEnd: () => void) {
   });
   useEffect(() => {
     if (!ready) return;
+    const working = new Set<number>();
     const unlisten = onNotification("run.event", ({ run }) => {
-      client.setQueryData<RunView[]>(keys.runs(run.repo), (runs) => {
+      const key = keys.runs(run.repo);
+      const before = client.getQueryData<RunView[]>(key)?.find((r) => r.id === run.id);
+      if (before?.status === "running" && !before.interrupted) working.add(run.id);
+      client.setQueryData<RunView[]>(key, (runs) => {
         // A list not read yet stays unread: one run is not the project's history.
         if (!runs) return undefined;
         const at = runs.findIndex((r) => r.id === run.id);
         return at === -1 ? [run, ...runs] : runs.map((r) => (r.id === run.id ? run : r));
       });
-      if (run.status !== "running" || run.interrupted) {
+      if (run.status === "running" && !run.interrupted) working.add(run.id);
+      else {
         void client.invalidateQueries({ queryKey: keys.usage });
         void client.invalidateQueries({ queryKey: keys.openRuns });
-        ended.current();
+        // Taking or dropping a finished run is an event too, but not its end.
+        if (working.delete(run.id)) ended.current(run);
       }
     });
     return () => void unlisten.then((f) => f());

@@ -1,11 +1,10 @@
 import { useState } from "react";
-import { ShieldCheck } from "lucide-react";
 // Workspace trust: what JAMNIK would execute in this repository, and the user's decision.
 // Core enforces trust; this panel only shows Core's inventory and asks.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { call } from "../core/client";
 import type { Surface, SurfaceKind, Trust } from "../core/protocol";
-import { Button, Clause, Empty, ErrorNote, Mono } from "../ui/kit";
+import { Button, ErrorNote, Inching, Mono, Quiet } from "../ui/kit";
 import { keys } from "./core";
 
 const KIND: Record<SurfaceKind, string> = {
@@ -46,28 +45,24 @@ export function TrustReview({ root, expanded = true }: { root: string; expanded?
   if (!t || t.level === "trusted") return null;
   if (!disclosed && !expanded && t.level !== "changed")
     return (
-      <button
-        className="flex items-center gap-2 border-y border-line py-3 text-left text-xs font-medium text-muted hover:text-ink"
-        onClick={() => setDisclosed(true)}
-      >
-        <ShieldCheck size={16} />
+      <Quiet className="self-start !text-[13px]" onClick={() => setDisclosed(true)}>
         Review repository permissions
-      </button>
+      </Quiet>
     );
   const runs = t.surfaces.filter((s) => s.runs);
   const idle = t.surfaces.filter((s) => !s.runs);
   return (
     <section
       aria-labelledby="trust-title"
-      className="rise flex flex-col gap-3 border-y border-running/40 py-4"
+      className="rise flex flex-col gap-4 bg-running-soft p-4"
     >
       <div className="flex flex-col gap-1.5">
-        <h2 id="trust-title" className="text-[13.5px] font-medium">
+        <h2 id="trust-title" className="text-[13.5px] font-semibold">
           {t.level === "changed"
             ? "This repository changed since you trusted it"
             : "Review repository permissions"}
         </h2>
-        <p className="text-[12px] leading-relaxed text-muted">
+        <p className="text-[12.5px] leading-relaxed text-ink/85">
           Agents and checks can run code with your permissions. Trust this project only if you recognize the
           commands and files below.
         </p>
@@ -90,7 +85,7 @@ export function TrustReview({ root, expanded = true }: { root: string; expanded?
         <Button variant="primary" disabled={!t.owned || act.isPending} onClick={() => act.mutate("grant")}>
           {act.isPending ? "Trusting…" : t.level === "changed" ? "Trust again" : "Trust repository"}
         </Button>
-        <span className="text-[11.5px] text-faint">Trust applies to the listed configuration.</span>
+        <span className="text-[12px] text-muted">Trust applies to the listed configuration.</span>
       </div>
       <ErrorNote error={act.error ?? trust.error} />
     </section>
@@ -101,16 +96,16 @@ function Surfaces({ title, items }: { title: string; items: Surface[] }) {
   if (items.length === 0) return null;
   return (
     <div className="flex flex-col gap-2">
-      <span className="eyebrow">{title}</span>
+      <span className="text-[12.5px] font-medium">{title}</span>
       <ul className="flex flex-col gap-1.5">
         {items.map((s, i) => (
           <li key={`${s.kind}:${s.source}:${s.detail}`} className="flex flex-col gap-0.5">
             {(items[i - 1]?.kind !== s.kind || items[i - 1]?.source !== s.source) && (
-              <span className="text-[11.5px] text-faint">
-                {KIND[s.kind]} · <span className="font-mono text-[10.5px]">{s.source}</span>
+              <span className="text-[12px] text-muted">
+                {KIND[s.kind]} <span className="font-mono text-[10.5px]">{s.source}</span>
               </span>
             )}
-            <Mono className="selectable break-words text-muted">{s.detail}</Mono>
+            <Mono className="selectable break-words">{s.detail}</Mono>
           </li>
         ))}
       </ul>
@@ -123,7 +118,7 @@ export function Permissions({ root }: { root: string }) {
   const trust = useTrust(root);
   const act = useTrustAction(root);
   const t = trust.data;
-  if (!t) return trust.error ? <ErrorNote error={trust.error} /> : <Empty>Reading permissions…</Empty>;
+  if (!t) return trust.error ? <ErrorNote error={trust.error} /> : <Inching label="Reading permissions…" />;
   if (t.level !== "trusted") return <TrustReview root={root} />;
   return (
     <>
@@ -152,17 +147,18 @@ export function TrustStatus({ root }: { root: string }) {
   if (!t || t.level !== "trusted") return null;
   const checks = t.surfaces.filter((s) => s.kind === "check").length;
   return (
-    <Clause title="Workspace trust" aside="trusted">
-      <p className="text-[11.5px] leading-relaxed text-faint">
-        JAMNIK may run {checks} check command{checks === 1 ? "" : "s"} and start agents here. A new check
-        command or changed agent configuration asks again.
-      </p>
-      <div>
-        <Button variant="ghost" onClick={() => act.mutate("revoke")} disabled={act.isPending}>
+    <section className="flex flex-col gap-1.5">
+      <h3 className="flex items-baseline justify-between text-[13px] font-semibold">
+        Trusted
+        <Quiet onClick={() => act.mutate("revoke")} disabled={act.isPending}>
           Revoke trust
-        </Button>
-      </div>
+        </Quiet>
+      </h3>
+      <p className="text-[12px] leading-relaxed text-faint">
+        JAMNIK may run {checks} check command{checks === 1 ? "" : "s"} and start agents here. A new check command or
+        changed agent configuration asks again.
+      </p>
       <ErrorNote error={act.error} />
-    </Clause>
+    </section>
   );
 }

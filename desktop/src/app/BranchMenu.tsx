@@ -1,11 +1,11 @@
-import { ChevronDown, GitBranch } from "lucide-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { call } from "../core/client";
 import { ago } from "../core/git";
 import type { GitStatus, Project } from "../core/protocol";
-import { Button, Empty, ErrorNote } from "../ui/kit";
+import { Button, Empty, ErrorNote, Glyph, Inching } from "../ui/kit";
 import { Popover } from "../ui/Popover";
+import { Trail } from "../ui/Stretch";
 import { keys } from "./core";
 
 const SHOWN = 40;
@@ -24,12 +24,12 @@ export function BranchMenu({
     <Popover
       label={`Branch: ${status.branch ?? "detached"}`}
       width={360}
-      triggerClass="flex h-8 min-w-0 max-w-72 items-center gap-2 rounded-[7px] border border-line-strong bg-raised px-2.5 text-[12.5px] hover:border-faint/60"
+      triggerClass="flex h-8 min-w-0 max-w-full items-center gap-2.5 text-[14px] font-semibold"
       trigger={
         <>
-          <GitBranch size={14} className="shrink-0 text-faint" />
+          <Glyph name="branch" className="text-faint" />
           <span className="truncate">{status.branch ?? `detached at ${status.head?.slice(0, 8)}`}</span>
-          <ChevronDown size={13} className="shrink-0 text-faint" />
+          <Glyph name="down" size={8} className="text-faint" />
         </>
       }
     >
@@ -60,9 +60,9 @@ function Branches({ project, onDone }: { project: Project; onDone: (s: GitStatus
   const found = (list.data ?? []).filter((b) => b.name.toLowerCase().includes(term.toLowerCase()));
   const exists = list.data?.some((b) => b.name === term);
   return (
-    <div className="flex flex-col gap-2 p-2">
+    <div className="flex flex-col gap-3 pt-3 pb-1.5">
       <form
-        className="flex gap-2"
+        className="flex gap-2 px-3"
         onSubmit={(e) => {
           e.preventDefault();
           if (term) go.mutate({ branch: term, create: !exists });
@@ -74,7 +74,7 @@ function Branches({ project, onDone }: { project: Project; onDone: (s: GitStatus
           placeholder="Find or create a branch"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="h-8 min-w-0 flex-1 rounded-[7px] border border-line-strong bg-surface px-2.5 text-[12.5px]"
+          className="field h-8 flex-1"
         />
         {term && (
           <Button type="submit" disabled={go.isPending || !list.data}>
@@ -83,19 +83,22 @@ function Branches({ project, onDone }: { project: Project; onDone: (s: GitStatus
         )}
       </form>
       <ErrorNote error={go.error ?? list.error} />
-      {list.isPending && <Empty>Reading branches…</Empty>}
-      <ul className="flex max-h-72 flex-col overflow-y-auto">
+      {list.isPending && <Inching label="Reading branches…" className="px-3" />}
+      <Trail className="max-h-72 overflow-y-auto">
+      <ul className="flex flex-col">
         {found.slice(0, SHOWN).map((b) => (
           <li key={`${b.remote}/${b.name}`}>
             <button
               type="button"
+              data-row
+              aria-current={b.current ? "true" : undefined}
               disabled={b.current || b.worktree !== null || go.isPending}
               title={b.worktree ? `Open in ${b.worktree}` : b.subject}
               onClick={() => go.mutate({ branch: b.name, create: false })}
-              className="flex w-full items-baseline gap-3 rounded-[7px] px-2 py-1.5 text-left text-[12.5px] enabled:hover:bg-sunken disabled:text-faint"
+              className="flex w-full items-baseline gap-3 px-3 py-1.5 text-left text-[13px] disabled:text-faint"
             >
               <span className="truncate">{b.name}</span>
-              <span className="ml-auto shrink-0 text-[11.5px] text-faint">
+              <span className="ml-auto shrink-0 text-[12px] text-faint">
                 {b.current
                   ? "current"
                   : b.worktree
@@ -108,7 +111,12 @@ function Branches({ project, onDone }: { project: Project; onDone: (s: GitStatus
           </li>
         ))}
       </ul>
-      {found.length > SHOWN && <Empty>Type to narrow down {found.length} branches.</Empty>}
+      </Trail>
+      {found.length > SHOWN && (
+        <div className="px-3 pb-2">
+          <Empty>Type to narrow down {found.length} branches.</Empty>
+        </div>
+      )}
     </div>
   );
 }

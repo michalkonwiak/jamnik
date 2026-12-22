@@ -1,7 +1,7 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { motion } from "motion/react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { useMotionPreference } from "../app/preferences";
-import { X } from "lucide-react";
+import { Glyph } from "./Glyph";
 
 export function Modal({
   title,
@@ -14,7 +14,7 @@ export function Modal({
   onClose: () => void;
   className?: string;
 }) {
-  const reduced = useMotionPreference();
+  const still = useMotionPreference();
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = ref.current!;
@@ -23,9 +23,9 @@ export function Modal({
   }, []);
   return (
     <motion.dialog
-      initial={reduced ? false : { opacity: 0, y: 7, scale: 0.985 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ type: "spring", stiffness: 540, damping: 40 }}
+      initial={still ? false : { opacity: 0, y: 14, scaleX: 0.94, scaleY: 0.98 }}
+      animate={{ opacity: 1, y: 0, scaleX: 1, scaleY: 1 }}
+      transition={{ type: "spring", stiffness: 520, damping: 36, opacity: { duration: 0.12 } }}
       ref={ref}
       aria-label={title}
       className={`modal ${className}`}
@@ -35,15 +35,10 @@ export function Modal({
       }}
     >
       <div className="flex max-h-[inherit] flex-col">
-        <header className="flex shrink-0 items-center justify-between border-b border-line px-5 py-3">
-          <h2 className="text-[15px] font-semibold">{title}</h2>
-          <button
-            type="button"
-            className="rounded-md p-1.5 text-muted hover:bg-sunken"
-            aria-label={`Close ${title}`}
-            onClick={onClose}
-          >
-            <X size={16} />
+        <header className="flex shrink-0 items-center justify-between py-3 pr-3 pl-6">
+          <h2 className="display text-[17px]">{title}</h2>
+          <button type="button" className="icon-btn" aria-label={`Close ${title}`} onClick={onClose}>
+            <Glyph name="cross" />
           </button>
         </header>
         {children}

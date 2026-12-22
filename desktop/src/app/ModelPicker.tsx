@@ -1,9 +1,9 @@
-import { Check, ChevronDown, CornerDownLeft } from "lucide-react";
 import { useState } from "react";
 import { blocked, choiceLabel, effortsFor, validModel } from "../core/models";
 import type { Choice, Provider } from "../core/protocol";
-import { Empty, Inline, Segmented } from "../ui/kit";
+import { Button, Glyph, Inching, Inline, Segmented } from "../ui/kit";
 import { Popover } from "../ui/Popover";
+import { Trail } from "../ui/Stretch";
 
 /** Provider, model, and reasoning effort for one role, from what the installed CLIs report. */
 export function ModelPicker({
@@ -33,15 +33,15 @@ export function ModelPicker({
     <Popover
       label={`${label}: ${text}`}
       disabled={disabled}
-      triggerClass={`group flex min-w-0 items-center gap-1.5 rounded-[7px] text-left text-[12.5px] disabled:opacity-50 ${
+      triggerClass={`flex min-w-0 items-center gap-2.5 text-left text-[13px] disabled:opacity-50 ${
         look === "field"
-          ? "h-8 w-full border border-line-strong bg-raised px-2.5 hover:border-faint/60"
-          : "h-8 px-2 text-muted hover:bg-sunken hover:text-ink"
+          ? "field h-9 w-full"
+          : "-ml-1 h-8 px-1 font-medium text-muted hover:text-ink"
       }`}
       trigger={
         <>
           <span className="truncate">{text}</span>
-          <ChevronDown size={13} className="ml-auto shrink-0 text-faint" />
+          <Glyph name="down" size={8} className="ml-auto text-faint" />
         </>
       }
     >
@@ -81,7 +81,7 @@ function Choices({
   const names = [...(offline ? ["offline"] : []), "claude", "codex"] as Choice["provider"][];
 
   return (
-    <div className="flex flex-col gap-3 p-3">
+    <div className="flex flex-col gap-4 p-4">
       <Segmented
         label="Provider"
         value={value.provider}
@@ -94,19 +94,20 @@ function Choices({
           label: name === "offline" ? "Offline" : name === "claude" ? "Claude Code" : "Codex",
         }))}
       />
-      {loading && !providers && <Empty>Asking the installed CLIs…</Empty>}
+      {loading && !providers && <Inching label="Asking the installed CLIs…" />}
       {problem && (
-        <p role="status" className="selectable px-1 text-[12px] leading-relaxed text-running">
+        <p role="status" className="selectable text-[12.5px] leading-relaxed text-running">
           <Inline text={problem} />
         </p>
       )}
       {value.provider === "offline" && (
-        <p className="px-1 text-[12px] leading-relaxed text-faint">
+        <p className="text-[12.5px] leading-relaxed text-muted">
           The plan is built on this Mac from your request and the repository. No tokens are used.
         </p>
       )}
       {provider?.installed && (
         <>
+          <Trail className="-mx-4">
           <div role="radiogroup" aria-label="Model" className="flex flex-col">
             <Option
               checked={!value.model}
@@ -124,8 +125,9 @@ function Choices({
               />
             ))}
           </div>
+          </Trail>
           <form
-            className="flex items-center gap-1.5 border-t border-line pt-3"
+            className="flex items-center gap-2"
             onSubmit={(e) => {
               e.preventDefault();
               if (validModel(other)) pick(other);
@@ -137,20 +139,15 @@ function Choices({
               spellCheck={false}
               value={other}
               onChange={(e) => setOther(e.target.value.trim())}
-              className="h-7 min-w-0 flex-1 rounded-[6px] border border-line bg-surface px-2 font-mono text-[11.5px]"
+              className="field h-8 flex-1 font-mono text-[11px]"
             />
-            <button
-              type="submit"
-              aria-label="Use this model"
-              disabled={!validModel(other) || other === value.model}
-              className="flex size-7 items-center justify-center rounded-[6px] text-muted hover:bg-sunken disabled:opacity-40"
-            >
-              {!listed && other === value.model ? <Check size={14} /> : <CornerDownLeft size={14} />}
-            </button>
+            <Button type="submit" aria-label="Use this model" disabled={!validModel(other) || other === value.model}>
+              Use
+            </Button>
           </form>
           {efforts.length > 0 && (
-            <div className="flex flex-col gap-1.5 border-t border-line pt-3">
-              <span className="eyebrow px-1">Reasoning effort</span>
+            <div className="flex flex-col gap-2">
+              <span className="text-[12px] text-faint">Reasoning effort</span>
               <div role="radiogroup" aria-label="Reasoning effort" className="flex flex-wrap gap-1">
                 {[{ id: null, description: "The CLI chooses" }, ...efforts].map((e) => (
                   <button
@@ -160,7 +157,7 @@ function Choices({
                     aria-checked={value.effort === e.id}
                     title={e.description ?? undefined}
                     onClick={() => onChange({ ...value, effort: e.id })}
-                    className="h-7 rounded-[6px] px-2.5 text-[12px] text-muted hover:bg-sunken aria-checked:bg-accent-soft aria-checked:font-medium aria-checked:text-ink"
+                    className="btn ghost !h-7 !px-2.5 aria-checked:!bg-accent-soft aria-checked:!text-ink"
                   >
                     {e.id ?? "default"}
                   </button>
@@ -191,13 +188,14 @@ function Option({
       role="radio"
       aria-checked={checked}
       onClick={onSelect}
-      className="flex items-start gap-2 rounded-[7px] px-2 py-1.5 text-left hover:bg-sunken aria-checked:bg-accent-soft"
+      data-row
+      className="grid grid-cols-[12px_minmax(0,1fr)] gap-x-3 px-4 py-2 text-left"
     >
-      <span className="min-w-0 flex-1">
-        <span className="block text-[12.5px] font-medium">{name}</span>
-        {note && <span className="block text-[11.5px] leading-snug text-faint">{note}</span>}
+      <Glyph name="check" className={`mt-1 ${checked ? "" : "invisible"}`} />
+      <span className="min-w-0">
+        <span className="block text-[13px] font-medium">{name}</span>
+        {note && <span className="block text-[12px] leading-snug text-faint">{note}</span>}
       </span>
-      {checked && <Check size={14} className="mt-0.5 shrink-0" />}
     </button>
   );
 }

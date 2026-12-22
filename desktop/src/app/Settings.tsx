@@ -1,16 +1,7 @@
 import { useState } from "react";
-import {
-  Check,
-  Cpu,
-  Keyboard,
-  Monitor,
-  Moon,
-  Palette,
-  SlidersHorizontal,
-  Sun,
-  Activity,
-} from "lucide-react";
-import { Button, Empty, Kbd, Segmented, Switch } from "../ui/kit";
+import { Button, Dog, Empty, Kbd, Segmented, Switch } from "../ui/kit";
+import { Stretch } from "../ui/Stretch";
+import { useWide } from "./layout";
 import { ModelSettings } from "./ModelSettings";
 import { Modal } from "../ui/Modal";
 import type { ThemePref } from "./theme";
@@ -18,33 +9,28 @@ import { defaults, type usePreferences } from "./preferences";
 import type { Project, Initialized } from "../core/protocol";
 import { tildify } from "../core/paths";
 
-const tabs = [
-  ["Appearance", Palette],
-  ["Models", Cpu],
-  ["Runs", SlidersHorizontal],
-  ["Shortcuts", Keyboard],
-  ["System", Activity],
-] as const;
-export type SettingsTab = (typeof tabs)[number][0];
+const tabs = ["Appearance", "Models", "Runs", "Shortcuts", "System"] as const;
+export type SettingsTab = (typeof tabs)[number];
 const shortcuts = [
-  ["Settings", "⌘,"],
-  ["Command menu", "⌘K"],
-  ["Open repository", "⌘O"],
   ["New task", "⌘N"],
-  ["Changes", "⌘1"],
-  ["Pull requests", "⌘2"],
-  ["Usage", "⌘3"],
-  ["Project", "⌘4"],
-  ["Toggle navigation", "⌘B"],
-  ["Toggle inspector", "⌘\\"],
-  ["Compile in editor", "⌘↵"],
-  ["Start in editor", "⌘⇧↵"],
-  ["Dismiss dialog", "Esc"],
+  ["Compile the request", "⌘↵"],
+  ["Start the run", "⌘⇧↵"],
+  ["Search and commands", "⌘K"],
+  ["Work", "⌘1"],
+  ["Changes", "⌘2"],
+  ["Pull requests", "⌘3"],
+  ["Usage", "⌘4"],
+  ["Project", "⌘5"],
+  ["Show or hide runs", "⌘B"],
+  ["Show or hide details", "⌘\\"],
+  ["Move in a list", "↑ ↓"],
+  ["Open repository", "⌘O"],
+  ["Settings", "⌘,"],
 ];
 const themes = [
-  ["system", "System", Monitor],
-  ["light", "Light", Sun],
-  ["dark", "Dark", Moon],
+  ["system", "System"],
+  ["light", "Light"],
+  ["dark", "Dark"],
 ] as const;
 
 export function Settings({
@@ -66,39 +52,42 @@ export function Settings({
 }) {
   const [tab, setTab] = useState<SettingsTab>(initial);
   const { values, update, error } = preferences;
+  const wide = useWide(680);
   return (
     <Modal title="Settings" className="settings" onClose={onClose}>
       <div className="settings-layout">
-        <nav aria-label="Settings sections">
-          {tabs.map(([name, Icon]) => (
-            <button key={name} aria-current={tab === name ? "page" : undefined} onClick={() => setTab(name)}>
-              <Icon size={16} />
+        <nav aria-label="Settings sections" className="relative flex flex-col max-[679px]:flex-row max-[679px]:px-3">
+          <Stretch key={String(wide)} at={tab} axis={wide ? "y" : "x"} className={wide ? "left-0 w-[3px] bg-signal" : "bottom-0 h-[3px] bg-signal"} />
+          {tabs.map((name) => (
+            <button
+              key={name}
+              type="button"
+              data-stretch={name}
+              aria-current={tab === name ? "page" : undefined}
+              onClick={() => setTab(name)}
+              className="h-9 min-w-0 px-6 text-left text-[13.5px] font-medium text-muted transition-colors duration-100 hover:text-ink focus-visible:-outline-offset-3 aria-current:text-ink max-[679px]:px-2.5"
+            >
               {name}
             </button>
           ))}
         </nav>
-        <section key={tab} className="rise min-w-0 overflow-y-auto p-6">
+        <section key={tab} className="rise min-w-0 overflow-y-auto px-6 pt-2 pb-8">
           {tab === "Appearance" && (
             <>
               <h3>Theme</h3>
               <div className="grid grid-cols-3 gap-3" role="group" aria-label="Theme">
-                {themes.map(([id, label, Icon]) => (
+                {themes.map(([id, label]) => (
                   <button
                     key={id}
+                    type="button"
                     className="theme-option"
                     aria-pressed={theme === id}
                     onClick={() => setTheme(id)}
                   >
                     <span className={`theme-sample ${id}`} aria-hidden>
-                      <i />
-                      <i />
-                      <i />
+                      <Dog height={26} reach={theme === id ? 96 : 52} />
                     </span>
-                    <span className="flex items-center gap-1.5">
-                      <Icon size={14} />
-                      {label}
-                      {theme === id && <Check size={14} className="ml-auto" />}
-                    </span>
+                    {label}
                   </button>
                 ))}
               </div>
@@ -192,7 +181,7 @@ export function Settings({
                 {shortcuts.map(([name, key]) => (
                   <div
                     key={name}
-                    className="flex items-center justify-between gap-4 border-b border-line py-2.5"
+                    className="flex items-center justify-between gap-4 py-1.5 text-[13px]"
                   >
                     <dt>{name}</dt>
                     <dd>
@@ -219,13 +208,13 @@ function System({ core }: { core?: Initialized }) {
   return (
     <>
       <h3>JAMNIK Core</h3>
-      <div className="font-mono text-xs">
-        {core ? `v${core.core_version} · Protocol ${core.protocol}` : "Disconnected"}
+      <div className="text-[13px] text-muted">
+        {core ? `v${core.core_version}, protocol ${core.protocol}` : "Disconnected"}
       </div>
       {core && (
         <div className="setting-row">
           <h3>Your data</h3>
-          <p className="selectable break-all font-mono">{tildify(core.data_dir)}</p>
+          <p className="selectable break-all">{tildify(core.data_dir)}</p>
         </div>
       )}
     </>

@@ -1,18 +1,14 @@
-import { useMotionPreference } from "../app/preferences";
-import { motion } from "motion/react";
-// Design-system primitives. Every screen builds on these and the tokens in styles.css.
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+// JAMNIK's components. Every screen is built from these and the tokens in styles.css.
+import { type ButtonHTMLAttributes, type ReactNode, useId } from "react";
 import type { Tone } from "../core/runs";
+import { Dog } from "./Dog";
+import { Glyph, type GlyphName } from "./Glyph";
+import { fillFrom } from "./motion";
+import { Inching, Stretch } from "./Stretch";
+
+export { Dog, Glyph, Inching };
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
-
-const VARIANTS: Record<Variant, string> = {
-  primary: "primary shadow-[0_1px_0_rgb(255_255_255/0.12)_inset,0_1px_2px_rgb(0_0_0/0.2)]",
-  secondary:
-    "bg-raised text-ink border border-line-strong hover:border-faint/60 active:bg-sunken shadow-[0_1px_1px_rgb(0_0_0/0.04)]",
-  ghost: "text-muted hover:text-ink hover:bg-sunken",
-  danger: "text-refuted border border-refuted/35 hover:bg-refuted-soft",
-};
 
 export function Button({
   variant = "secondary",
@@ -21,104 +17,106 @@ export function Button({
   children,
   shortcut,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: Variant;
-  size?: "md" | "lg";
-  shortcut?: string;
-}) {
-  const height = size === "lg" ? "h-10 px-4 text-[13px]" : "h-8 px-3 text-[12.5px]";
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: "md" | "lg"; shortcut?: string }) {
   return (
     <button
       type="button"
-      className={`inline-flex items-center justify-center gap-2 rounded-[7px] font-medium whitespace-nowrap transition-[background,border,color,opacity] duration-100 select-none disabled:pointer-events-none disabled:opacity-40 ${height} ${VARIANTS[variant]} ${className}`}
+      onPointerEnter={fillFrom}
+      className={`btn ${variant} ${size === "lg" ? "large" : ""} ${className}`}
       {...props}
     >
       {children}
-      {shortcut && <Kbd onDark={variant === "primary"}>{shortcut}</Kbd>}
+      {shortcut && <kbd className="font-sans text-[11.5px] opacity-65">{shortcut}</kbd>}
     </button>
   );
 }
 
-export function Kbd({ children, onDark = false }: { children: ReactNode; onDark?: boolean }) {
-  const look = onDark ? "text-current/80" : "text-faint border border-line bg-surface";
+/** A small action inside a line of text or at the end of a row. */
+export function Quiet({
+  children,
+  label,
+  className = "",
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { label?: string }) {
   return (
-    <kbd
-      className={`inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] px-1 font-mono text-[10.5px] leading-none ${look}`}
+    <button
+      type="button"
+      aria-label={label}
+      className={`link shrink-0 text-[12px] text-muted hover:text-ink disabled:opacity-40 ${className}`}
+      {...props}
     >
       {children}
-    </kbd>
+    </button>
   );
 }
 
-const DOT: Record<Tone, string> = {
-  confirmed: "bg-confirmed",
-  refuted: "bg-refuted",
-  inconclusive: "bg-inconclusive",
-  running: "bg-running pulse",
-  neutral: "bg-faint/60",
-};
-
-export function Dot({ tone, className = "" }: { tone: Tone; className?: string }) {
-  return (
-    <span aria-hidden className={`inline-block size-[7px] shrink-0 rounded-full ${DOT[tone]} ${className}`} />
-  );
+export function Kbd({ children }: { children: ReactNode }) {
+  return <kbd className="font-sans text-[11.5px] whitespace-nowrap text-faint">{children}</kbd>;
 }
 
-const STAMP: Record<Tone, string> = {
-  confirmed: "text-confirmed border-confirmed/40 bg-confirmed-soft",
-  refuted: "text-refuted border-refuted/40 bg-refuted-soft",
-  inconclusive: "text-inconclusive border-inconclusive/40 bg-inconclusive-soft",
-  running: "text-running border-running/40 bg-running-soft",
-  neutral: "text-muted border-line-strong bg-sunken",
+const MARK: Record<Tone, { glyph: GlyphName; color: string }> = {
+  confirmed: { glyph: "check", color: "text-confirmed" },
+  refuted: { glyph: "cross", color: "text-refuted" },
+  inconclusive: { glyph: "ring", color: "text-inconclusive" },
+  running: { glyph: "block", color: "text-running alive" },
+  neutral: { glyph: "dot", color: "text-faint" },
 };
 
-/** A verdict or state, set like an inspection stamp: the word always carries the meaning. */
-export function Stamp({ tone = "neutral", children }: { tone?: Tone; children: ReactNode }) {
+/** The shape of an outcome. Shape and color say the same thing, so neither is needed alone. */
+export function Mark({ tone, size = 12, className = "" }: { tone: Tone; size?: number; className?: string }) {
+  const m = MARK[tone];
+  return <Glyph name={m.glyph} size={size} className={`${m.color} ${className}`} />;
+}
+
+/** An outcome in words, with its mark. */
+export function Status({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
-    <span
-      className={`inline-flex h-[20px] shrink-0 items-center gap-1.5 rounded-[4px] border px-1.5 font-mono text-[10.5px] font-medium tracking-[0.06em] uppercase ${STAMP[tone]}`}
-    >
+    <span className="inline-flex items-center gap-2 text-[13px] font-semibold whitespace-nowrap">
+      <Mark tone={tone} />
       {children}
     </span>
   );
 }
 
-export function Eyebrow({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <div className={`eyebrow ${className}`}>{children}</div>;
-}
-
-/** A titled part of a sheet, separated by a hairline rule. */
-export function Clause({
-  title,
-  aside,
-  children,
-}: {
-  title: string;
-  aside?: ReactNode;
-  children: ReactNode;
-}) {
+/** A titled part of a page. The title and the space above it do the separating. */
+export function Clause({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-3 border-t border-line pt-4">
-      <header className="flex items-baseline justify-between gap-3">
-        <h3 className="eyebrow">{title}</h3>
-        {aside != null && <div className="font-mono text-[10.5px] text-faint">{aside}</div>}
+    <section className="flex flex-col gap-3">
+      <header className="flex min-h-7 items-center justify-between gap-3">
+        <h3 className="text-[14px] font-semibold tracking-[-0.01em]">{title}</h3>
+        {aside != null && <div className="text-[12px] text-faint">{aside}</div>}
       </header>
       {children}
     </section>
   );
 }
 
-export function Empty({ children }: { children: ReactNode }) {
-  return <p className="text-[12.5px] text-faint">{children}</p>;
+/** Reference material: there when wanted, one line when not. */
+export function Fold({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
+  return (
+    <details className="fold group">
+      <summary className="flex w-fit list-none items-center gap-2.5 text-[13.5px] font-medium text-muted hover:text-ink">
+        <Glyph name="right" size={8} className="transition-transform duration-150 group-open:rotate-90" />
+        {title}
+        {count !== undefined && <span className="font-mono text-[10.5px] text-faint">{count}</span>}
+      </summary>
+      <div className="mt-3 flex flex-col gap-3">{children}</div>
+    </details>
+  );
 }
 
-const CALLOUT: Record<"refuted" | "confirmed" | "running" | "neutral", string> = {
-  refuted: "border-refuted/30 bg-refuted-soft text-refuted",
-  confirmed: "border-confirmed/30 bg-confirmed-soft text-confirmed",
-  running: "border-running/30 bg-running-soft text-running",
-  neutral: "border-line bg-sunken/70 text-muted",
-};
+export function Empty({ children }: { children: ReactNode }) {
+  return <p className="max-w-[62ch] text-[12.5px] leading-relaxed text-faint">{children}</p>;
+}
 
+const CALLOUT = {
+  refuted: "bg-refuted-soft",
+  confirmed: "bg-confirmed-soft",
+  running: "bg-running-soft",
+  neutral: "bg-inconclusive-soft",
+} as const;
+
+/** Something the user has to know before going on. */
 export function Callout({
   tone = "neutral",
   title,
@@ -131,13 +129,13 @@ export function Callout({
   actions?: ReactNode;
 }) {
   return (
-    <div
-      role={tone === "refuted" ? "alert" : "status"}
-      className={`rise flex flex-col gap-1.5 rounded-[9px] border px-3.5 py-3 text-[12.5px] ${CALLOUT[tone]}`}
-    >
-      {title && <p className="font-semibold">{title}</p>}
-      {children && <div className="selectable leading-relaxed text-ink/80">{children}</div>}
-      {actions && <div className="mt-1.5 flex flex-wrap gap-2">{actions}</div>}
+    <div role={tone === "refuted" ? "alert" : "status"} className={`rise flex gap-3 px-4 py-3.5 ${CALLOUT[tone]}`}>
+      <Mark tone={tone === "neutral" ? "inconclusive" : tone} className="mt-[4px]" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5 text-[13px]">
+        {title && <p className="font-semibold">{title}</p>}
+        {children && <div className="selectable leading-relaxed text-ink/85">{children}</div>}
+        {actions && <div className="mt-1.5 flex flex-wrap gap-2">{actions}</div>}
+      </div>
     </div>
   );
 }
@@ -151,60 +149,73 @@ export function Mono({ children, className = "" }: { children: ReactNode; classN
   return <code className={`font-mono text-[11.5px] ${className}`}>{children}</code>;
 }
 
+const SEGMENTS = {
+  choice: {
+    list: "w-fit max-w-full bg-ink/9 p-[3px] [clip-path:var(--stepped)]",
+    mark: "inset-y-[3px] -z-10 bg-pick",
+    item: "h-[26px] px-3 text-[12.5px] focus-visible:-outline-offset-2 aria-checked:text-ink",
+  },
+  tabs: {
+    list: "max-w-full gap-5",
+    mark: "bottom-0 h-[3px] bg-signal",
+    item: "h-9 text-[13.5px] aria-checked:text-ink",
+  },
+  rail: {
+    list: "flex-col",
+    mark: "left-0 w-[3px] bg-signal",
+    item: "h-9 px-4 text-left text-[13.5px] focus-visible:-outline-offset-3 aria-checked:text-ink",
+  },
+} as const;
+
+/** One of a few. As `tabs` or a `rail` it names parts of a page; as `choice` it sets a value. */
 export function Segmented<T extends string>({
   value,
   options,
   onChange,
   label,
+  look = "choice",
 }: {
   value: T | null;
-  options: { value: T; label: string; disabled?: boolean; title?: string }[];
+  options: { value: T; label: ReactNode; count?: number; disabled?: boolean; title?: string }[];
   onChange: (v: T) => void;
   label: string;
+  look?: "tabs" | "choice" | "rail";
 }) {
-  const index = options.findIndex((o) => o.value === value);
-  const reduced = useMotionPreference();
   const available = options.filter((o) => !o.disabled);
   const selected = available.find((o) => o.value === value) ?? available[0];
+  const style = SEGMENTS[look];
   return (
     <div
       role="radiogroup"
       aria-label={label}
-      className="relative isolate grid auto-cols-fr grid-flow-col rounded-[8px] bg-sunken p-[3px] font-sans"
+      className={`relative isolate flex ${style.list}`}
       onKeyDown={(e) => {
         if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) || !selected) return;
         e.preventDefault();
         const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1;
-        const index = (available.indexOf(selected) + step + available.length) % available.length;
-        const next = available[index]!;
+        const next = available[(available.indexOf(selected) + step + available.length) % available.length]!;
         e.currentTarget.querySelectorAll("button")[options.indexOf(next)]?.focus();
         onChange(next.value);
       }}
     >
-      {index >= 0 && (
-        <span aria-hidden className="pointer-events-none absolute inset-[3px] -z-10">
-          <motion.span
-            initial={false}
-            style={{ width: `${100 / options.length}%` }}
-            animate={{ x: `${index * 100}%` }}
-            transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 560, damping: 39 }}
-            className="block h-full rounded-[6px] bg-raised shadow-sm"
-          />
-        </span>
-      )}
+      <Stretch key={look} at={value} axis={look === "rail" ? "y" : "x"} className={style.mark} />
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
           role="radio"
+          data-stretch={o.value}
           aria-checked={value === o.value}
           disabled={o.disabled}
           title={o.title}
           tabIndex={o === selected ? 0 : -1}
           onClick={() => onChange(o.value)}
-          className="relative min-h-7 min-w-0 rounded-[6px] px-2 text-[12px] font-medium text-muted hover:text-ink disabled:opacity-45 aria-checked:text-ink"
+          className={`relative min-w-0 truncate font-medium text-muted transition-colors duration-100 enabled:hover:text-ink disabled:opacity-40 ${style.item}`}
         >
           {o.label}
+          {o.count !== undefined && (
+            <span className="ml-1.5 font-mono text-[10.5px] text-faint">{o.count}</span>
+          )}
         </button>
       ))}
     </div>
@@ -220,21 +231,26 @@ export function Switch({
   onChange: (v: boolean) => void;
   label: ReactNode;
 }) {
+  const id = useId();
   return (
-    <label className="flex cursor-default items-center justify-between gap-3 text-[12.5px] text-muted">
+    <label htmlFor={id} className="group flex cursor-pointer items-center justify-between gap-4 text-[12.5px] text-muted">
       <span>{label}</span>
       <button
+        id={id}
         type="button"
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`relative h-[18px] w-[30px] shrink-0 rounded-full transition-colors ${
-          checked ? "bg-accent" : "bg-line-strong"
+        className={`relative h-[18px] w-[34px] shrink-0 transition-colors duration-150 [clip-path:var(--stepped)] [--step:2px] focus-visible:-outline-offset-2 ${
+          checked ? "bg-signal" : "bg-line-strong"
         }`}
       >
+        {/* The knob stretches across and pulls itself together on the other side. */}
         <span
-          className={`absolute top-[2px] left-[2px] size-[14px] rounded-full bg-accent-ink shadow transition-transform ${
-            checked ? "translate-x-[12px]" : ""
+          className={`absolute inset-y-[4px] bg-raised transition-[left,right] ${
+            checked
+              ? "right-[5px] left-[19px] !bg-signal-ink [transition-duration:220ms,90ms]"
+              : "right-[19px] left-[5px] [transition-duration:90ms,220ms]"
           }`}
         />
       </button>
@@ -242,18 +258,13 @@ export function Switch({
   );
 }
 
-export function Sygnet({ className = "" }: { className?: string }) {
-  return <span aria-hidden className={`sygnet ${className}`} />;
-}
-
-/** Core's messages mark commands and paths with backticks; show those parts as code. */
+/** Command names in backticks, set in mono. */
 export function Inline({ text }: { text: string }) {
-  const parts = text.split(/`([^`]+)`/g);
   return (
     <>
-      {parts.map((part, i) =>
-        i % 2 === 1 ? (
-          <code key={i} className="rounded-[4px] bg-sunken px-1 font-mono text-[0.92em]">
+      {text.split(/`([^`]+)`/).map((part, i) =>
+        i % 2 ? (
+          <code key={i} className="font-mono text-[0.92em] text-ink">
             {part}
           </code>
         ) : (

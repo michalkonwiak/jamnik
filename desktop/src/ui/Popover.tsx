@@ -1,6 +1,6 @@
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 
-const GAP = 6;
+const GAP = 4;
 const EDGE = 8;
 
 /** A panel anchored to its trigger, in the browser's top layer: Escape and an outside click close

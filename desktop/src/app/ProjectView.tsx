@@ -1,19 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RefreshCw } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { call } from "../core/client";
 import { ago, counted } from "../core/git";
 import { actionLabel, memoryGroups, undoable } from "../core/memory";
 import { tildify } from "../core/paths";
 import type { MemoryView, Project } from "../core/protocol";
-import { Button, Clause, Empty, ErrorNote, Mono, Segmented, Switch } from "../ui/kit";
+import { Button, Clause, Empty, ErrorNote, Fold, Inching, Quiet, Segmented, Switch } from "../ui/kit";
 import { Modal } from "../ui/Modal";
 import { keys, useDoctor } from "./core";
 import { Findings, findingsSummary } from "./Findings";
+import { DOCKED, useWide } from "./layout";
 import { Permissions } from "./TrustPanel";
-
-const FIELD =
-  "min-w-0 rounded-[8px] border border-line-strong bg-raised px-3 text-[13px] focus-visible:outline-offset-0";
 
 type Tab = "memory" | "permissions" | "setup";
 
@@ -26,58 +23,75 @@ export function ProjectView({ project, onRemoved }: { project: Project; onRemove
     mutationFn: () => call("projects.remove", { repo: project.root }),
     onSuccess: onRemoved,
   });
+  const docked = useWide(DOCKED);
+  const sections = (
+    <Segmented
+      look={docked ? "rail" : "tabs"}
+      label="Project section"
+      value={tab}
+      onChange={setTab}
+      options={[
+        { value: "memory", label: "Memory" },
+        { value: "permissions", label: "Permissions" },
+        { value: "setup", label: "Setup" },
+      ]}
+    />
+  );
+  const name = (
+    <div className="flex min-w-0 flex-col gap-2">
+      <h1 className="display text-[clamp(22px,2.4vw,30px)] wrap-anywhere">{project.name}</h1>
+      <p className="selectable text-[12px] break-all text-faint">{tildify(project.root)}</p>
+    </div>
+  );
+  const removal = (
+    <Quiet className="self-start" onClick={() => setRemoving(true)}>
+      Remove from list
+    </Quiet>
+  );
   return (
-    <div className="document rise min-w-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex flex-col gap-7 pb-20">
-        <header className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1.5">
-            <h1 className="display truncate text-[30px]">{project.name}</h1>
-            <Mono className="selectable break-all text-muted">{tildify(project.root)}</Mono>
+    <>
+      {docked && (
+        <div className="flex w-[268px] shrink-0 flex-col gap-8 py-10 pl-8">
+          {name}
+          <div className="-ml-4">{sections}</div>
+          <div className="mt-auto">{removal}</div>
+        </div>
+      )}
+      <div className="document min-w-0 flex-1 overflow-y-auto">
+        <div className={`sheet !mx-0 flex !max-w-[820px] flex-col gap-8 ${docked ? "!pt-10" : ""}`}>
+          {!docked && (
+            <>
+              {name}
+              {sections}
+            </>
+          )}
+          <div key={tab} className="rise flex min-w-0 flex-col gap-8">
+            {tab === "memory" && <Memory project={project} />}
+            {tab === "permissions" && <Permissions root={project.root} />}
+            {tab === "setup" && (
+              <Clause
+                title={doctor.data ? `Setup: ${findingsSummary(doctor.data)}` : "Setup"}
+                aside={
+                  <Quiet disabled={doctor.isFetching} onClick={() => void doctor.refetch()}>
+                    {doctor.isFetching ? "Checking…" : "Check again"}
+                  </Quiet>
+                }
+              >
+                <Findings doctor={doctor} />
+              </Clause>
+            )}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Segmented
-              label="Project section"
-              value={tab}
-              onChange={setTab}
-              options={[
-                { value: "memory", label: "Memory" },
-                { value: "permissions", label: "Permissions" },
-                { value: "setup", label: "Setup" },
-              ]}
-            />
-            <Button variant="ghost" className="ml-auto" onClick={() => setRemoving(true)}>
-              Remove from list
-            </Button>
-          </div>
-        </header>
-        {tab === "memory" && <Memory project={project} />}
-        {tab === "permissions" && <Permissions root={project.root} />}
-        {tab === "setup" && (
-          <Clause
-            title="Setup"
-            aside={
-              <span className="flex items-center gap-3">
-                {doctor.data && findingsSummary(doctor.data)}
-                <Button className="font-sans" disabled={doctor.isFetching} onClick={() => void doctor.refetch()}>
-                  <RefreshCw size={13} className={doctor.isFetching ? "animate-spin" : ""} />
-                  Check again
-                </Button>
-              </span>
-            }
-          >
-            <Findings doctor={doctor} />
-          </Clause>
-        )}
+          {!docked && removal}
         {removing && (
           <Modal title="Remove project" className="confirmation" onClose={() => setRemoving(false)}>
-            <div className="flex flex-col gap-4 p-5 text-[13px] leading-relaxed">
+            <div className="flex flex-col gap-4 px-6 pb-6 text-[13px] leading-relaxed">
               <p>
                 {project.name} leaves the list. Its files, runs, memory, and trust stay, and come back when
                 you open the repository again.
               </p>
               <ErrorNote error={remove.error} />
               <div className="flex justify-end gap-2">
-                <Button onClick={() => setRemoving(false)}>Cancel</Button>
+                <Button variant="ghost" onClick={() => setRemoving(false)}>Cancel</Button>
                 <Button variant="primary" disabled={remove.isPending} onClick={() => remove.mutate()}>
                   Remove
                 </Button>
@@ -85,8 +99,9 @@ export function ProjectView({ project, onRemoved }: { project: Project; onRemove
             </div>
           </Modal>
         )}
+        </div>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -132,13 +147,13 @@ function Memory({ project }: { project: Project }) {
 
   return (
     <>
-      <p className="max-w-[62ch] text-[13px] leading-relaxed text-muted">
+      <p className="max-w-[62ch] text-[13.5px] leading-relaxed text-muted">
         Facts JAMNIK adds to a plan when they fit the request. Nothing is used until you confirm it, and a fact
         stops being used when the code it names changes.
       </p>
       <AddFact project={project} onAdded={settle} />
       <ErrorNote error={act.error ?? facts.error} />
-      {facts.isPending && <Empty>Reading memory…</Empty>}
+      {facts.isPending && <Inching label="Reading memory…" />}
       {g.waiting.length > 0 && (
         <Clause title="Waiting for you" aside={g.waiting.length}>
           {g.waiting.map((m) => (
@@ -177,11 +192,8 @@ function Memory({ project }: { project: Project }) {
       )}
       <ErrorNote error={events.error} />
       {!!events.data?.length && (
-        <details>
-          <summary className="cursor-pointer text-xs font-medium text-muted">
-            Recent changes ({events.data.length})
-          </summary>
-          <ul className="mt-3 flex flex-col gap-1">
+        <Fold title="Recent changes" count={events.data.length}>
+          <ul className="flex flex-col gap-1">
             {events.data.map((e) => (
               <li key={e.id} className="flex min-h-8 items-center gap-3 text-[12.5px]">
                 <span className="min-w-0 flex-1">
@@ -202,7 +214,7 @@ function Memory({ project }: { project: Project }) {
               </li>
             ))}
           </ul>
-        </details>
+        </Fold>
       )}
     </>
   );
@@ -212,12 +224,12 @@ function Fact({ fact: m, children }: { fact: MemoryView; children: ReactNode }) 
   return (
     <div className="flex flex-wrap items-start gap-x-4 gap-y-1">
       <div className="flex min-w-[200px] flex-1 flex-col gap-0.5">
-        <span className="selectable text-[13px] leading-relaxed wrap-anywhere">{m.claim}</span>
+        <span className="selectable text-[14px] leading-relaxed wrap-anywhere">{m.claim}</span>
         {m.stale && <span className="text-[12px] text-running">{m.stale}</span>}
-        <span className="flex flex-wrap gap-x-3 text-[11.5px] text-faint">
+        <span className="flex flex-wrap gap-x-4 text-[12px] text-faint">
           {/* An answer's claim already holds its question. */}
           <span>{m.origin.startsWith("answer to:") ? "your answer to a question" : m.origin}</span>
-          {m.source && <span className="font-mono text-[11px]">{m.source}</span>}
+          {m.source && <span className="font-mono text-[10.5px]">{m.source}</span>}
           {m.scope === "user" && <span>all projects</span>}
           {m.seen > 1 && <span>{counted(m.seen, "time")}</span>}
         </span>
@@ -255,7 +267,7 @@ function AddFact({ project, onAdded }: { project: Project; onAdded: () => void }
     );
   return (
     <form
-      className="flex flex-col gap-3"
+      className="rise flex flex-col gap-4 bg-ink/4 p-5"
       onSubmit={(e) => {
         e.preventDefault();
         if (claim.trim()) add.mutate();
@@ -265,7 +277,7 @@ function AddFact({ project, onAdded }: { project: Project; onAdded: () => void }
         <span className="text-[12px] text-faint">Fact</span>
         <input
           autoFocus
-          className={`${FIELD} h-9`}
+          className="field h-9"
           value={claim}
           maxLength={1000}
           placeholder="Prices are stored in cents."
@@ -279,7 +291,7 @@ function AddFact({ project, onAdded }: { project: Project; onAdded: () => void }
         <label className="flex flex-col gap-1.5">
           <span className="text-[12px] text-faint">File it rests on, optional</span>
           <input
-            className={`${FIELD} h-9 font-mono text-[12px]`}
+            className="field h-9 font-mono text-[11.5px]"
             value={source}
             placeholder="src/money.py"
             onChange={(e) => {
@@ -296,7 +308,7 @@ function AddFact({ project, onAdded }: { project: Project; onAdded: () => void }
         <Button type="submit" variant="primary" disabled={!claim.trim() || add.isPending}>
           Save fact
         </Button>
-        <Button onClick={() => setOpen(false)}>Cancel</Button>
+        <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
       </div>
     </form>
   );

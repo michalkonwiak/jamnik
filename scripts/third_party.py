@@ -188,8 +188,16 @@ def npm_packages() -> list[tuple[str, str, str, list[str]]]:
 
 
 def font() -> list[tuple[str, str, str, list[str]]]:
-    ofl = DESKTOP / "src" / "fonts" / "OFL.txt"
-    return [("Instrument Serif", "font", "OFL-1.1", [ofl.read_text().strip()])]
+    fonts = DESKTOP / "src" / "fonts"
+    return [
+        (
+            name,
+            "font",
+            "OFL-1.1",
+            [(fonts / f"OFL-{name.replace(' ', '')}.txt").read_text().strip()],
+        )
+        for name in ("Mona Sans", "Martian Mono")
+    ]
 
 
 def notices(packages: list[tuple[str, str, str, list[str]]]) -> str:

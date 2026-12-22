@@ -1,4 +1,3 @@
-import { ArrowLeft, ExternalLink } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { call } from "../core/client";
@@ -6,10 +5,15 @@ import { ago, counted } from "../core/git";
 import { choiceLabel } from "../core/models";
 import type { ForgeState, Project, Pull, PullEvidence, PullsParams, Review, Thread } from "../core/protocol";
 import { checkTask, READY_TONE, standing, threadTask } from "../core/pulls";
-import { Button, Callout, Clause, Dot, Empty, ErrorNote, Mono, Segmented, Stamp, Switch } from "../ui/kit";
+import { Button, Callout, Clause, Empty, ErrorNote, Glyph, Inching, Mark, Mono, Quiet, Segmented, Status, Switch } from "../ui/kit";
 import { CopyButton } from "../ui/CopyButton";
+import { useMenu } from "../ui/Menu";
+import { carry } from "../ui/motion";
+import { Trail } from "../ui/Stretch";
 import { keys, useModelSettings } from "./core";
 import { DiffView } from "./DiffView";
+import { BackTo, Split } from "./layout";
+import { useMotionPreference } from "./preferences";
 import { ReportView } from "./ReportView";
 
 type Filter = NonNullable<PullsParams["state"]>;
@@ -28,64 +32,82 @@ export function PullsView({ project, ...actions }: { project: Project } & Action
     queryFn: () => call("pulls.state", { repo: project.root }),
     staleTime: 60_000,
   });
-  return (
-    <div className="document rise min-w-0 flex-1 overflow-y-auto" key={String(open)}>
-      <div className="mx-auto flex flex-col gap-7 pb-20">
-        {state.isPending ? (
-          <p role="status" className="text-muted">
-            Asking the hosting service…
-          </p>
-        ) : state.error ? (
-          <ErrorNote error={state.error} />
-        ) : !state.data.ready ? (
-          <Unavailable state={state.data} onRetry={() => void state.refetch()} busy={state.isFetching} />
-        ) : open === "new" ? (
-          <NewPull project={project} repo={state.data.repo!} onDone={setOpen} onChanges={actions.onChanges} />
-        ) : open !== null ? (
-          <PullPage project={project} number={open} onBack={() => setOpen(null)} {...actions} />
-        ) : (
-          <PullList project={project} repo={state.data.repo!} onOpen={setOpen} />
-        )}
+  if (!state.data?.ready)
+    return (
+      <div className="document min-w-0 flex-1 overflow-y-auto">
+        <div className="sheet flex min-h-full flex-col justify-center">
+          <h1 className="sr-only">Pull requests</h1>
+          {state.isPending ? (
+            <Inching label="Asking the hosting service…" />
+          ) : state.data ? (
+            <Unavailable state={state.data} onRetry={() => void state.refetch()} busy={state.isFetching} />
+          ) : (
+            <ErrorNote error={state.error} />
+          )}
+        </div>
       </div>
-    </div>
+    );
+  const repo = state.data.repo!;
+  return (
+    <>
+      <h1 className="sr-only">Pull requests</h1>
+      <Split
+        chosen={open !== null}
+        list={<PullList project={project} repo={repo} open={open} onOpen={setOpen} />}
+        detail={
+          <div className="sheet flex min-h-full flex-col gap-7">
+            <BackTo label="Pull requests" onClick={() => setOpen(null)} />
+            {open === "new" ? (
+              <NewPull project={project} repo={repo} onDone={setOpen} onChanges={actions.onChanges} />
+            ) : open !== null ? (
+              <PullPage key={open} project={project} number={open} {...actions} />
+            ) : (
+              <div className="m-auto">
+                <Empty>Choose a pull request, or open one from this branch.</Empty>
+              </div>
+            )}
+          </div>
+        }
+      />
+    </>
   );
 }
 
 function Unavailable({ state, onRetry, busy }: { state: ForgeState; onRetry: () => void; busy: boolean }) {
   return (
-    <>
-      <h1 className="display text-[30px]">Pull requests</h1>
-      <div className="flex max-w-lg flex-col items-start gap-3 text-[13px] leading-relaxed text-muted">
-        <p className="font-medium text-ink">{state.reason}</p>
-        {state.fix && (
-          <>
-            <p>
-              JAMNIK works through the GitHub CLI, which keeps your sign-in. Run this in a terminal, then check
-              again.
-            </p>
-            <div className="flex items-center gap-2">
-              <Mono className="selectable rounded-[6px] bg-sunken px-2.5 py-1.5 text-ink">{state.fix}</Mono>
-              <CopyButton text={state.fix} label="Copy" />
-            </div>
-          </>
-        )}
-        <Button disabled={busy} onClick={onRetry}>
-          {busy ? "Checking…" : "Check again"}
-        </Button>
-      </div>
-    </>
+    <div className="flex max-w-xl flex-col items-start gap-4 text-[13.5px] leading-relaxed text-muted">
+      <p className="display text-[28px] text-ink">{state.reason}</p>
+      {state.fix && (
+        <>
+          <p>
+            JAMNIK works through the GitHub CLI, which keeps your sign-in. Run this in a terminal, then check again.
+          </p>
+          <div className="flex max-w-full items-center gap-2 bg-ink/6 py-1 pr-1 pl-4">
+            <Mono className="selectable min-w-0 truncate text-ink">{state.fix}</Mono>
+            <CopyButton text={state.fix} label="Copy" />
+          </div>
+        </>
+      )}
+      <Button variant="primary" disabled={busy} onClick={onRetry}>
+        {busy ? "Checking…" : "Check again"}
+      </Button>
+    </div>
   );
 }
 
 function PullList({
   project,
   repo,
+  open,
   onOpen,
 }: {
   project: Project;
   repo: string;
+  open: number | "new" | null;
   onOpen: (n: number | "new") => void;
 }) {
+  const still = useMotionPreference();
+  const [menu, openMenu] = useMenu();
   const [filter, setFilter] = useState<Filter>("open");
   const list = useQuery({
     queryKey: [...keys.pulls(project.root), "list", filter],
@@ -94,67 +116,79 @@ function PullList({
   });
   return (
     <>
-      <header className="flex flex-col gap-4">
-        <h1 className="display text-[30px]">Pull requests</h1>
-        <div className="flex flex-wrap items-center gap-3">
-          <Segmented
-            label="State"
-            value={filter}
-            options={[
-              { value: "open", label: "Open" },
-              { value: "merged", label: "Merged" },
-              { value: "closed", label: "Closed" },
-            ]}
-            onChange={setFilter}
-          />
-          <span className="text-[12.5px] text-faint">{repo}</span>
-          <Button className="ml-auto" disabled={list.isFetching} onClick={() => void list.refetch()}>
+      <header className="flex shrink-0 flex-col gap-3 px-4 pt-3">
+        <div className="flex items-baseline justify-between gap-3">
+          <p className="flex h-8 min-w-0 items-center truncate text-[14px] font-semibold">{repo}</p>
+          <Quiet disabled={list.isFetching} onClick={() => void list.refetch()}>
             {list.isFetching ? "Loading…" : "Refresh"}
-          </Button>
-          <Button variant="primary" onClick={() => onOpen("new")}>
-            New pull request
-          </Button>
+          </Quiet>
         </div>
+        <Button className="self-start" onClick={() => onOpen("new")}>
+          <Glyph name="plus" /> New pull request
+        </Button>
+        <Segmented
+          look="tabs"
+          label="State"
+          value={filter}
+          options={[
+            { value: "open", label: "Open" },
+            { value: "merged", label: "Merged" },
+            { value: "closed", label: "Closed" },
+          ]}
+          onChange={setFilter}
+        />
       </header>
-      <ErrorNote error={list.error} />
-      {list.isPending && <Empty>Loading pull requests…</Empty>}
-      {list.data?.length === 0 && <Empty>No {filter} pull requests.</Empty>}
-      <ul className="flex flex-col">
-        {list.data?.map((p) => {
-          const s = standing(p);
-          return (
-            <li key={p.number} className="border-t border-line first:border-t-0">
+      <div className="min-h-0 flex-1 overflow-y-auto py-2">
+        <div className="px-4 pt-2 empty:hidden">
+          <ErrorNote error={list.error} />
+          {list.isPending && <Inching label="Loading pull requests…" />}
+          {list.data?.length === 0 && <Empty>No {filter} pull requests.</Empty>}
+        </div>
+        <Trail>
+          {list.data?.map((p) => {
+            const s = standing(p);
+            return (
               <button
+                key={p.number}
                 type="button"
-                onClick={() => onOpen(p.number)}
-                className="group flex w-full items-start gap-3 py-3 text-left"
+                data-row
+                aria-current={open === p.number ? "true" : undefined}
+                onClick={(e) =>
+                  carry(e.currentTarget.querySelector<HTMLElement>("[data-title]"), still, () => onOpen(p.number))
+                }
+                onContextMenu={(e) =>
+                  openMenu(e, [
+                    { label: "Open", onSelect: () => onOpen(p.number) },
+                    {
+                      label: "Open on GitHub",
+                      onSelect: () => void call("pulls.open", { repo: project.root, number: p.number }),
+                    },
+                    { label: "Copy branch name", onSelect: () => void navigator.clipboard.writeText(p.head) },
+                  ])
+                }
+                className="grid w-full grid-cols-[12px_minmax(0,1fr)] gap-x-3 px-4 py-2.5 text-left"
               >
-                <span className="pt-[7px]">
-                  <Dot tone={s.tone} />
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-[13.5px] group-hover:underline">{p.title}</span>
-                  <span className="flex flex-wrap gap-x-3 text-[12px] text-faint">
-                    <span>#{p.number}</span>
-                    <span>{p.author}</span>
-                    <span>
-                      {p.head} → {p.base}
-                    </span>
-                    <span>{since(p.updated_at)}</span>
+                <Mark tone={s.tone} className="mt-1" />
+                <span className="flex min-w-0 flex-col">
+                  <span data-title className="w-fit max-w-full truncate text-[13px] font-medium">
+                    {p.title}
+                  </span>
+                  <span className="flex gap-3 text-[12px] text-faint">
+                    <span className="text-muted">{s.text}</span>
+                    <span >#{p.number}</span>
+                    <span className="truncate">{p.author}</span>
+                    <span className="ml-auto shrink-0">{since(p.updated_at)}</span>
                   </span>
                 </span>
-                <span className="shrink-0 pt-0.5 text-[12px] text-muted">{s.text}</span>
               </button>
-            </li>
-          );
-        })}
-      </ul>
+            );
+          })}
+        </Trail>
+      </div>
+      {menu}
     </>
   );
 }
-
-const FIELD =
-  "min-w-0 rounded-[8px] border border-line-strong bg-raised px-3 text-[13px] focus-visible:outline-offset-0";
 
 function NewPull({
   project,
@@ -191,10 +225,9 @@ function NewPull({
   });
   return (
     <>
-      <Back onClick={() => onDone(null)} />
-      <h1 className="display text-[30px]">New pull request</h1>
+      <h2 className="display text-[28px]">New pull request</h2>
       <ErrorNote error={proposal.error} />
-      {proposal.isPending && <Empty>Reading the branch…</Empty>}
+      {proposal.isPending && <Inching label="Reading the branch…" />}
       {p && (
         <form
           className="flex flex-col gap-5"
@@ -208,7 +241,7 @@ function NewPull({
             <span className="text-faint">into</span>
             <input
               aria-label="Base branch"
-              className={`${FIELD} h-8 w-44 font-mono text-[12px]`}
+              className="field h-8 w-44 font-mono text-[11.5px]"
               value={edited.base ?? p.base}
               onChange={(e) => setEdited({ ...edited, base: e.target.value })}
               onBlur={() => edited.base?.trim() && setBase(edited.base.trim())}
@@ -220,7 +253,7 @@ function NewPull({
           <label className="flex flex-col gap-1.5">
             <span className="text-[12px] text-faint">Title</span>
             <input
-              className={`${FIELD} h-9`}
+              className="field h-10 !text-[15px] font-medium"
               value={title}
               maxLength={256}
               onChange={(e) => setEdited({ ...edited, title: e.target.value })}
@@ -229,7 +262,7 @@ function NewPull({
           <label className="flex flex-col gap-1.5">
             <span className="text-[12px] text-faint">Description</span>
             <textarea
-              className={`${FIELD} resize-y py-2.5 leading-relaxed select-text`}
+              className="field resize-y py-2.5 leading-relaxed select-text"
               rows={14}
               value={body}
               onChange={(e) => setEdited({ ...edited, body: e.target.value })}
@@ -271,9 +304,8 @@ type Tab = "conversation" | "changes" | "checks" | "evidence";
 function PullPage({
   project,
   number,
-  onBack,
   onTask,
-}: { project: Project; number: number; onBack: () => void } & Actions) {
+}: { project: Project; number: number } & Actions) {
   const client = useQueryClient();
   const [tab, setTab] = useState<Tab>("conversation");
   const [comment, setComment] = useState("");
@@ -306,12 +338,7 @@ function PullPage({
   });
   const p = pull.data;
   if (!p)
-    return (
-      <>
-        <Back onClick={onBack} />
-        {pull.error ? <ErrorNote error={pull.error} /> : <Empty>Loading pull request #{number}…</Empty>}
-      </>
-    );
+    return pull.error ? <ErrorNote error={pull.error} /> : <Inching label={`Loading pull request #${number}…`} />;
   const s = standing(p);
   const fixable = p.state === "open" && !p.fork;
   const fixButton = (text: string) =>
@@ -326,34 +353,39 @@ function PullPage({
     );
   return (
     <>
-      <Back onClick={onBack} />
-      <header className="flex flex-col gap-3">
-        <h1 className="display selectable text-[clamp(23px,3.6cqw,32px)]">{p.title}</h1>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[12.5px] text-muted">
-          <Stamp tone={s.tone}>{s.text}</Stamp>
+      <header className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[12.5px] text-faint">
+          <Status tone={s.tone}>
+            <span className="first-letter:uppercase">{s.text}</span>
+          </Status>
           <span>
             #{p.number} by {p.author}
           </span>
-          <Mono>
-            {p.head} → {p.base}
-          </Mono>
           <span>
             {counted(p.files, "file")}, <span className="text-confirmed">+{p.additions}</span>{" "}
             <span className="text-refuted">−{p.deletions}</span>
           </span>
-          <Button className="ml-auto" disabled={web.isPending} onClick={() => web.mutate()}>
-            <ExternalLink size={13} /> {p.ready ? "Merge on GitHub" : "Open on GitHub"}
+        </div>
+        <h2 data-carried className="display selectable w-fit text-[clamp(21px,3.8cqw,32px)]">
+          {p.title}
+        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Mono className="selectable break-all text-muted">
+            {p.head} → {p.base}
+          </Mono>
+          <Button variant={p.ready ? "primary" : "secondary"} disabled={web.isPending} onClick={() => web.mutate()}>
+            {p.ready ? "Merge on GitHub" : "Open on GitHub"} <Glyph name="out" size={8} />
           </Button>
         </div>
         <ErrorNote error={web.error ?? fix.error} />
       </header>
       {p.readiness.length > 0 && (
         <section aria-label="Merge readiness" className="flex flex-col gap-2">
-          <h2 className="text-[13.5px] font-medium">{p.ready ? "Ready to merge" : "Not ready to merge"}</h2>
+          <h3 className="text-[14px] font-semibold">{p.ready ? "Ready to merge" : "Not ready to merge"}</h3>
           <ul className="flex flex-col gap-1.5 text-[12.5px]">
             {p.readiness.map((i) => (
-              <li key={i.text} className="flex items-baseline gap-2.5">
-                <Dot tone={READY_TONE[i.state]} />
+              <li key={i.text} className="flex items-center gap-3">
+                <Mark tone={READY_TONE[i.state]} />
                 <span className={i.state === "ok" ? "text-muted" : ""}>{i.text}</span>
               </li>
             ))}
@@ -362,12 +394,13 @@ function PullPage({
       )}
       <div className="flex">
         <Segmented
+          look="tabs"
           label="Section"
           value={tab}
           options={[
             { value: "conversation", label: "Conversation" },
             { value: "changes", label: "Changes" },
-            { value: "checks", label: `CI · ${p.checks.length}` },
+            { value: "checks", label: "CI", count: p.checks.length },
             { value: "evidence", label: "Evidence" },
           ]}
           onChange={setTab}
@@ -408,9 +441,9 @@ function PullPage({
           {p.checks.map((c, i) => (
             <li
               key={`${c.name}${i}`}
-              className="flex min-h-11 items-center gap-3 border-t border-line py-1.5 text-[13px] first:border-t-0"
+              className="flex min-h-10 items-center gap-3 text-[13px]"
             >
-              <Dot tone={{ passed: "confirmed", failed: "refuted", pending: "running", skipped: "neutral" }[c.state] as "confirmed"} />
+              <Mark tone={{ passed: "confirmed", failed: "refuted", pending: "running", skipped: "neutral" }[c.state] as "confirmed"} />
               <span className="min-w-0 truncate">{c.name}</span>
               <span className="ml-auto text-[12px] text-faint">{c.state}</span>
               {c.state === "failed" && fixButton(checkTask(p, c.name))}
@@ -442,7 +475,7 @@ function PullDiff({ project, pull }: { project: Project; pull: Pull }) {
     staleTime: Infinity,
   });
   if (diff.error) return <ErrorNote error={diff.error} />;
-  if (!diff.data) return <Empty>Loading the diff…</Empty>;
+  if (!diff.data) return <Inching label="Loading the diff…" />;
   return (
     <DiffView text={diff.data.text} truncated={diff.data.truncated} empty="This pull request changes no files." />
   );
@@ -507,7 +540,7 @@ function AgentReview({
       {found.data && found.data.findings.length === 0 && <Empty>The model found nothing to raise.</Empty>}
       <ul className="flex flex-col">
         {found.data?.findings.map((f, i) => (
-          <li key={i} className="flex items-start gap-4 border-t border-line py-2.5 text-[13px] first:border-t-0">
+          <li key={i} className="flex items-start gap-4 py-2.5 text-[13.5px]">
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="selectable">{f.problem}</span>
               <Mono className="break-all text-faint">{f.file}</Mono>
@@ -537,13 +570,13 @@ function ThreadBox({
   const [text, setText] = useState("");
   const state = [thread.resolved && "resolved", thread.outdated && "outdated"].filter(Boolean).join(", ");
   return (
-    <section aria-label={`Conversation on ${thread.path}`} className="flex flex-col gap-3 border-t border-line pt-4">
+    <section aria-label={`Conversation on ${thread.path}`} className="flex flex-col gap-3 bg-ink/4 p-4">
       <header className="flex items-center gap-3">
         <button
           type="button"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
-          className="min-w-0 truncate text-left font-mono text-[12px] hover:underline"
+          className="min-w-0 truncate text-left font-mono text-[11.5px] hover:underline"
         >
           {thread.path}
           {thread.line ? `:${thread.line}` : ""}
@@ -584,7 +617,7 @@ function Answer({
         aria-label={label}
         placeholder={label === "Reply" ? "Reply…" : "Write a comment…"}
         rows={text ? 4 : 1}
-        className={`${FIELD} resize-y py-2 leading-relaxed`}
+        className="field resize-y py-2 leading-relaxed"
         value={text}
         onChange={(e) => onText(e.target.value)}
       />
@@ -614,20 +647,8 @@ function Said({ author, what, at, body }: { author: string; what?: string; at: s
 /** Other people's Markdown, shown as the text it is: nothing in it is rendered or loaded. */
 function Prose({ text }: { text: string }) {
   return (
-    <p className="selectable text-[13px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+    <p className="selectable max-w-[72ch] text-[13.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
       {text.replace(/<!--[\s\S]*?-->/g, "").trim()}
     </p>
-  );
-}
-
-function Back({ onClick }: { onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="-mb-3 flex items-center gap-1.5 self-start text-[12.5px] text-muted hover:text-ink"
-    >
-      <ArrowLeft size={14} /> Pull requests
-    </button>
   );
 }

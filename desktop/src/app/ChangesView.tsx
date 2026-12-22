@@ -1,18 +1,26 @@
-import { ArrowDown, ArrowUp, RefreshCw } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { call } from "../core/client";
 import { parseDiff } from "../core/diff";
 import { ago, counted, groups, tracking } from "../core/git";
 import { tildify } from "../core/paths";
-import type { ChangedFile, Commit, GitStatus, Project, RunView } from "../core/protocol";
-import { actions, statusLabel } from "../core/runs";
-import { Button, Callout, Clause, Empty, ErrorNote, Mono, Segmented, Switch } from "../ui/kit";
+import type { ChangedFile, Commit, GitStatus, Project } from "../core/protocol";
+import { actions, statusLabel, statusTone } from "../core/runs";
+import { Button, Callout, Clause, Empty, ErrorNote, Glyph, Inching, Mark, Mono, Quiet, Segmented, Switch } from "../ui/kit";
+import { useMenu } from "../ui/Menu";
 import { Modal } from "../ui/Modal";
 import { OutputText } from "../ui/Output";
+import { Trail } from "../ui/Stretch";
 import { BranchMenu } from "./BranchMenu";
 import { keys, useGitStatus, useRuns } from "./core";
 import { DiffLines, DiffView } from "./DiffView";
+import { BackTo, DOCKED, Split, useWide } from "./layout";
+
+/** One line in the list: a file with staged and unstaged parts has two. */
+interface Row {
+  file: ChangedFile;
+  staged: boolean;
+}
 
 /** The user's checkout: review what changed, commit it, and push it. */
 export function ChangesView({
@@ -26,9 +34,13 @@ export function ChangesView({
   onOpenRun: (id: number) => void;
 }) {
   const client = useQueryClient();
+  const docked = useWide(DOCKED);
   const status = useGitStatus(project.root);
   const [tab, setTab] = useState<"changes" | "history">("changes");
   const [pushing, setPushing] = useState(false);
+  const [picked, setPicked] = useState<{ path: string; staged: boolean } | null>(null);
+  const [commit, setCommit] = useState<string | null>(null);
+  const [committed, setCommitted] = useState<Commit | null>(null);
   const s = status.data;
 
   // A reply that carries the new status replaces the old one at once; the rest is read again.
@@ -42,98 +54,133 @@ export function ChangesView({
     onSuccess: settle,
   });
 
-  return (
-    <div className="document rise min-w-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex flex-col gap-7 pb-20">
-        <header className="flex flex-col gap-4">
-          <h1 className="display text-[30px]">Changes</h1>
-          {s && (
-            <div className="flex flex-wrap items-center gap-2">
-              <BranchMenu project={project} status={s} onChanged={settle} />
-              <span className="mr-auto px-1 text-[12.5px] text-muted">{tracking(s)}</span>
-              {s.push && (
-                <Button disabled={sync.isPending} onClick={() => sync.mutate("git.fetch")}>
-                  <RefreshCw size={13} className={sync.variables === "git.fetch" && sync.isPending ? "animate-spin" : ""} />
-                  Fetch
-                </Button>
-              )}
-              {s.behind > 0 && (
-                <Button disabled={sync.isPending} onClick={() => sync.mutate("git.pull")}>
-                  <ArrowDown size={13} /> Pull {s.behind}
-                </Button>
-              )}
-              {s.push && s.push.commits > 0 && (
-                <Button onClick={() => setPushing(true)}>
-                  <ArrowUp size={13} /> Push {s.push.commits}
-                </Button>
-              )}
-            </div>
-          )}
-          <ErrorNote error={sync.error} />
-        </header>
-        {status.isError && !s ? (
-          <div>
-            <ErrorNote error={status.error} />
-            <Button className="mt-3" onClick={() => void status.refetch()}>
-              Retry reading changes
-            </Button>
-          </div>
-        ) : !s ? (
-          <p role="status" className="text-muted">
-            Reading changes…
-          </p>
-        ) : (
-          <>
-            <div className="flex">
-              <Segmented
-                label="Section"
-                value={tab}
-                options={[
-                  { value: "changes", label: s.files.length ? `Changes · ${s.files.length}` : "Changes" },
-                  { value: "history", label: "History" },
-                ]}
-                onChange={setTab}
-              />
-            </div>
-            {tab === "changes" ? (
-              <Changes
-                project={project}
-                status={s}
-                drafts={drafts}
-                settle={settle}
-                onPush={() => setPushing(true)}
-                onOpenRun={onOpenRun}
-              />
-            ) : (
-              <History project={project} head={s.head} />
-            )}
-          </>
-        )}
-        {pushing && s && (
-          <PushDialog project={project} status={s} onClose={() => setPushing(false)} onPushed={settle} />
-        )}
-      </div>
+  const { conflicts, staged, unstaged } = groups(s?.files ?? []);
+  const rows: Row[] = [
+    ...conflicts.map((file) => ({ file, staged: false })),
+    ...unstaged.map((file) => ({ file, staged: false })),
+    ...staged.map((file) => ({ file, staged: true })),
+  ];
+  const at = (r: Row) => r.file.path === picked?.path && r.staged === picked.staged;
+  // Staging the file on screen moves on to the next one that still needs a look.
+  const shown =
+    rows.find(at) ?? (docked || picked ? (rows.find((r) => !r.staged && !r.file.secret) ?? rows.find((r) => !r.file.secret)) : undefined);
+
+  const list = !s ? (
+    <div className="p-4">
+      {status.isError ? (
+        <div className="flex flex-col items-start gap-3">
+          <ErrorNote error={status.error} />
+          <Button onClick={() => void status.refetch()}>Retry reading changes</Button>
+        </div>
+      ) : (
+        <Inching label="Reading changes…" />
+      )}
     </div>
+  ) : (
+    <>
+      <header className="flex shrink-0 flex-col gap-3 px-4 pt-3">
+        <div>
+          <BranchMenu project={project} status={s} onChanged={settle} />
+          <p className="truncate text-[12px] text-faint">{tracking(s)}</p>
+        </div>
+        {(s.push || s.behind > 0) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {s.push && s.push.commits > 0 && (
+              <Button onClick={() => setPushing(true)}>
+                <Glyph name="up" /> Push {counted(s.push.commits, "commit")}
+              </Button>
+            )}
+            {s.behind > 0 && (
+              <Button disabled={sync.isPending} onClick={() => sync.mutate("git.pull")}>
+                <Glyph name="pull" /> Pull {s.behind}
+              </Button>
+            )}
+            {s.push && (
+              <Button disabled={sync.isPending} onClick={() => sync.mutate("git.fetch")}>
+                {sync.isPending && sync.variables === "git.fetch" ? "Fetching…" : "Fetch"}
+              </Button>
+            )}
+          </div>
+        )}
+        <ErrorNote error={sync.error} />
+        <Segmented
+          look="tabs"
+          label="Section"
+          value={tab}
+          options={[
+            { value: "changes", label: "Changes", count: s.files.length || undefined },
+            { value: "history", label: "History" },
+          ]}
+          onChange={setTab}
+        />
+      </header>
+      {tab === "changes" ? (
+        <Files
+          project={project}
+          status={s}
+          shown={shown}
+          committed={committed}
+          drafts={drafts}
+          settle={settle}
+          onPick={(r) => setPicked({ path: r.file.path, staged: r.staged })}
+          onCommitted={setCommitted}
+        />
+      ) : (
+        <History project={project} head={s.head} open={commit} onOpen={setCommit} />
+      )}
+    </>
+  );
+
+  const back = <BackTo label={tab === "changes" ? "All changes" : "History"} onClick={() => (tab === "changes" ? setPicked(null) : setCommit(null))} />;
+  return (
+    <>
+      <h1 className="sr-only">Changes</h1>
+      <Split
+        list={list}
+        chosen={tab === "changes" ? picked !== null && shown !== undefined : commit !== null}
+        detail={
+          <div className="flex min-h-full flex-col gap-5 p-[clamp(16px,2.6cqw,32px)]">
+            {back}
+            {tab === "history" ? (
+              commit ? (
+                <CommitDetail key={commit} project={project} sha={commit} />
+              ) : (
+                <Empty>Choose a commit to read it.</Empty>
+              )
+            ) : shown ? (
+              <FileDetail key={`${shown.file.path} ${shown.staged}`} project={project} file={shown.file} staged={shown.staged} settle={settle} />
+            ) : (
+              s && <Clean project={project} status={s} onOpenRun={onOpenRun} />
+            )}
+          </div>
+        }
+      />
+      {pushing && s && <PushDialog project={project} status={s} onClose={() => setPushing(false)} onPushed={settle} />}
+    </>
   );
 }
 
-function Changes({
+function Files({
   project,
   status,
+  shown,
+  committed,
   drafts,
   settle,
-  onPush,
-  onOpenRun,
+  onPick,
+  onCommitted,
 }: {
   project: Project;
   status: GitStatus;
+  shown: Row | undefined;
+  committed: Commit | null;
   drafts: Map<string, string>;
   settle: (s: GitStatus) => void;
-  onPush: () => void;
-  onOpenRun: (id: number) => void;
+  onPick: (r: Row) => void;
+  onCommitted: (c: Commit) => void;
 }) {
   const { conflicts, staged, unstaged } = groups(status.files);
-  const [committed, setCommitted] = useState<Commit | null>(null);
+  const [menu, openMenu] = useMenu();
   const move = useMutation({
     mutationFn: ({ how, paths }: { how: "git.stage" | "git.unstage"; paths: string[] }) =>
       call(how, { repo: project.root, paths }),
@@ -141,84 +188,108 @@ function Changes({
   });
   const all = (how: "git.stage" | "git.unstage", files: ChangedFile[]) =>
     move.mutate({ how, paths: files.filter((f) => !f.secret).map((f) => f.path) });
-  const list = (files: ChangedFile[], isStaged: boolean) => (
-    <ul className="flex flex-col">
-      {files.map((f) => (
-        <FileRow
-          key={f.path}
-          project={project}
-          file={f}
-          staged={isStaged}
-          busy={move.isPending}
-          onMove={() => move.mutate({ how: isStaged ? "git.unstage" : "git.stage", paths: [f.path] })}
-          settle={settle}
-        />
-      ))}
-    </ul>
-  );
+
+  const group = (title: string, files: ChangedFile[], isStaged: boolean, action?: { label: string; run: () => void }) =>
+    files.length > 0 && (
+      <section aria-label={title}>
+        <header className="flex items-baseline justify-between px-4 pt-4 pb-1.5 text-[12px] text-faint">
+          <h2>
+            {title} <span >{files.length}</span>
+          </h2>
+          {action && (
+            <Quiet disabled={move.isPending} onClick={action.run}>
+              {action.label}
+            </Quiet>
+          )}
+        </header>
+        <ul>
+          {files.map((file) => {
+            const cut = file.path.lastIndexOf("/") + 1;
+            const state = file.conflict ? "both changed" : STATE[(isStaged ? file.staged : file.unstaged) ?? "modified"];
+            const stage = isStaged ? "Unstage" : file.conflict ? "Mark resolved" : "Stage";
+            const onMove = () => move.mutate({ how: isStaged ? "git.unstage" : "git.stage", paths: [file.path] });
+            const movable = !file.secret || isStaged;
+            return (
+              <li
+                key={file.path}
+                data-row
+                aria-current={shown?.file.path === file.path && shown.staged === isStaged ? "true" : undefined}
+                className="flex items-center"
+                onContextMenu={(e) =>
+                  openMenu(e, [
+                    { label: stage, disabled: !movable || move.isPending, onSelect: onMove },
+                    { label: "Copy path", onSelect: () => void navigator.clipboard.writeText(file.path) },
+                  ])
+                }
+              >
+                <button
+                  type="button"
+                  disabled={file.secret}
+                  aria-label={file.path}
+                  title={file.old_path ? `${file.old_path} → ${file.path}` : file.path}
+                  onClick={() => onPick({ file, staged: isStaged })}
+                  className="flex min-w-0 flex-1 items-baseline gap-2 py-1.5 pl-4 text-left focus-visible:-outline-offset-2"
+                >
+                  <span className="max-w-full shrink-0 truncate text-[13px]">{file.path.slice(cut)}</span>
+                  <span className="min-w-0 truncate text-[12px] text-faint">
+                    {file.secret ? "may hold secrets, not shown" : [state, file.path.slice(0, cut - 1)].filter(Boolean).join(", ")}
+                  </span>
+                </button>
+                {movable && (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    disabled={move.isPending}
+                    aria-label={`${stage} ${file.path}`}
+                    title={stage}
+                    onClick={onMove}
+                  >
+                    <Glyph name={isStaged ? "minus" : file.conflict ? "check" : "plus"} size={8} />
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    );
 
   return (
     <>
-      <Waiting project={project} onOpenRun={onOpenRun} />
-      {status.operation && (
-        <Callout title={`A ${status.operation} is in progress`}>
-          {conflicts.length
-            ? "Resolve the conflicts in your editor, then stage the files."
-            : status.operation === "merge"
-              ? "Commit to finish it."
-              : `Finish it in a terminal with git ${status.operation} --continue.`}
-        </Callout>
-      )}
-      <ErrorNote error={move.error} />
-      {committed && staged.length === 0 && (
-        <Callout
-          tone="confirmed"
-          title={`Committed ${committed.sha.slice(0, 8)}: ${committed.subject}`}
-          actions={
-            status.push &&
-            status.push.commits > 0 && <Button onClick={onPush}>Push {counted(status.push.commits, "commit")}</Button>
-          }
-        />
-      )}
-      {status.files.length === 0 && !status.operation && (
-        <Empty>Nothing to commit. Edits in this repository appear here.</Empty>
-      )}
-      {conflicts.length > 0 && <Clause title="Conflicts">{list(conflicts, false)}</Clause>}
-      {unstaged.length > 0 && (
-        <Clause
-          title={`Not staged · ${unstaged.length}`}
-          aside={
-            <Quiet disabled={move.isPending} onClick={() => all("git.stage", unstaged)}>
-              Stage all
-            </Quiet>
-          }
-        >
-          {list(unstaged, false)}
-        </Clause>
-      )}
-      {staged.length > 0 && (
-        <Clause
-          title={`Staged · ${staged.length}`}
-          aside={
-            <Quiet disabled={move.isPending} onClick={() => all("git.unstage", staged)}>
-              Unstage all
-            </Quiet>
-          }
-        >
-          {list(staged, true)}
-        </Clause>
-      )}
-      {status.truncated && <Empty>Only the first {status.files.length} changed files are listed.</Empty>}
+      <div className="min-h-0 flex-1 overflow-y-auto pb-4">
+        <div className="flex flex-col gap-3 px-4 pt-3 empty:hidden">
+          {status.operation && (
+            <Callout title={`A ${status.operation} is in progress`}>
+              {conflicts.length
+                ? "Resolve the conflicts in your editor, then stage the files."
+                : status.operation === "merge"
+                  ? "Commit to finish it."
+                  : `Finish it in a terminal with git ${status.operation} --continue.`}
+            </Callout>
+          )}
+          <ErrorNote error={move.error} />
+          {committed && staged.length === 0 && (
+            <Callout tone="confirmed" title={`Committed ${committed.sha.slice(0, 8)}: ${committed.subject}`} />
+          )}
+          {status.files.length === 0 && !status.operation && (
+            <Empty>Nothing to commit. Edits in this repository appear here.</Empty>
+          )}
+        </div>
+        <Trail follow>
+          {group("Conflicts", conflicts, false)}
+          {group("Not staged", unstaged, false, { label: "Stage all", run: () => all("git.stage", unstaged) })}
+          {group("Staged", staged, true, { label: "Unstage all", run: () => all("git.unstage", staged) })}
+        </Trail>
+        {status.truncated && (
+          <div className="px-4 pt-3">
+            <Empty>Only the first {status.files.length} changed files are listed.</Empty>
+          </div>
+        )}
+      </div>
       {(staged.length > 0 || (status.operation === "merge" && !conflicts.length)) && (
-        <CommitBox
-          project={project}
-          status={status}
-          files={staged.length}
-          drafts={drafts}
-          onCommitted={setCommitted}
-        />
+        <CommitBox project={project} status={status} files={staged.length} drafts={drafts} onCommitted={onCommitted} />
       )}
-      <OtherWorktrees project={project} />
+      {menu}
     </>
   );
 }
@@ -231,63 +302,7 @@ const STATE = {
   typechange: "type changed",
 } as const;
 
-function FileRow({
-  project,
-  file,
-  staged,
-  busy,
-  onMove,
-  settle,
-}: {
-  project: Project;
-  file: ChangedFile;
-  staged: boolean;
-  busy: boolean;
-  onMove: () => void;
-  settle: (s: GitStatus) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const cut = file.path.lastIndexOf("/") + 1;
-  const state = file.conflict ? "both changed" : STATE[(staged ? file.staged : file.unstaged) ?? "modified"];
-  return (
-    <li className="border-t border-line first:border-t-0">
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          aria-expanded={open}
-          disabled={file.secret}
-          title={file.old_path ? `${file.old_path} → ${file.path}` : file.path}
-          onClick={() => setOpen(!open)}
-          className="flex min-w-0 flex-1 items-center gap-2.5 py-2 text-left text-[12.5px]"
-        >
-          <svg
-            viewBox="0 0 16 16"
-            className={`size-3 shrink-0 text-faint transition-transform ${open ? "rotate-90" : ""} ${file.secret ? "invisible" : ""}`}
-            aria-hidden
-          >
-            <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.6" />
-          </svg>
-          <span className="truncate">
-            <span className="text-faint">{file.path.slice(0, cut)}</span>
-            {file.path.slice(cut)}
-          </span>
-          {state && <span className="shrink-0 text-[11.5px] text-faint">{state}</span>}
-          {file.secret && (
-            <span className="shrink-0 text-[11.5px] text-faint">may hold secrets, not shown</span>
-          )}
-        </button>
-        {(!file.secret || staged) && (
-          <Quiet disabled={busy} onClick={onMove} label={`${staged ? "Unstage" : "Stage"} ${file.path}`}>
-            {staged ? "Unstage" : file.conflict ? "Mark resolved" : "Stage"}
-          </Quiet>
-        )}
-      </div>
-      {open && <FileDiff project={project} file={file} staged={staged} settle={settle} />}
-    </li>
-  );
-}
-
-function FileDiff({
+function FileDetail({
   project,
   file,
   staged,
@@ -318,19 +333,25 @@ function FileDiff({
   const parsed = useMemo(() => parseDiff(diff.data?.text ?? "")[0], [diff.data?.text]);
   if (diff.error && !diff.data) return <ErrorNote error={diff.error} />;
   if (!diff.data)
-    return (
-      <p role="status" className="pb-3 text-faint">
-        Reading the diff…
-      </p>
-    );
+    return <Inching label="Reading the diff…" />;
   return (
-    <div className="mb-3 flex flex-col gap-2">
+    <div className="flex min-w-0 flex-col gap-4">
+      <header className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h2 className="selectable min-w-0 font-mono text-[12.5px] break-all">{file.path}</h2>
+        {parsed && !file.conflict && (
+          <span className="flex gap-2.5 font-mono text-[11px]">
+            <span className="text-confirmed">+{parsed.added}</span>
+            <span className="text-refuted">−{parsed.removed}</span>
+          </span>
+        )}
+        <span className="ml-auto text-[12px] text-faint">{staged ? "staged" : "not staged"}</span>
+      </header>
       <ErrorNote error={move.error} />
       {file.conflict ? (
         <OutputText label={`Conflicts in ${file.path}`} text={diff.data.text} />
       ) : parsed?.lines.length ? (
-        <div className="overflow-hidden rounded-[8px] border border-line bg-raised">
           <DiffLines
+            tall
             file={parsed}
             action={
               diff.data.hunks > 1
@@ -342,7 +363,6 @@ function FileDiff({
                 : undefined
             }
           />
-        </div>
       ) : (
         <Empty>
           {parsed?.status === "binary" ? "A binary file." : "No lines changed: an empty file, a rename, or its mode."}
@@ -394,41 +414,33 @@ function CommitBox({
   const ready = message.trim() !== "" && status.has_identity && !commit.isPending;
   const long = message.split("\n")[0]!.length > 72;
   return (
-    <section aria-label="Commit" className="flex flex-col gap-3">
-      <div className="editor overflow-hidden rounded-[12px] border border-line-strong bg-raised">
-        <textarea
-          aria-label="Commit message"
-          placeholder="What does this commit do?"
-          rows={3}
-          value={message}
-          onChange={(e) => write(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.metaKey && e.key === "Enter" && ready) commit.mutate();
-          }}
-          className="block w-full resize-y bg-transparent text-[13.5px] leading-relaxed"
-        />
-        <div className="flex flex-wrap items-center gap-2 px-3 pb-3">
-          <Button variant="ghost" disabled={propose.isPending} onClick={() => propose.mutate()}>
-            Suggest a message
-          </Button>
-          <span className="text-[12px] text-faint">
-            {long
-              ? "The first line is over 72 characters."
-              : propose.data && propose.data.message === message
-                ? `From ${propose.data.source}.`
-                : ""}
-          </span>
-          <Button
-            variant="primary"
-            className="ml-auto"
-            shortcut="⌘↵"
-            disabled={!ready}
-            onClick={() => commit.mutate()}
-          >
-            {commit.isPending ? "Committing…" : files ? `Commit ${counted(files, "file")}` : "Commit the merge"}
-          </Button>
-        </div>
+    <section aria-label="Commit" className="rise flex shrink-0 flex-col gap-2.5 border-t border-line p-4">
+      <textarea
+        aria-label="Commit message"
+        placeholder="What does this commit do?"
+        rows={2}
+        value={message}
+        onChange={(e) => write(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.metaKey && e.key === "Enter" && ready) commit.mutate();
+        }}
+        className="field field-sizing-content max-h-44 min-h-14 resize-none py-2 leading-relaxed"
+      />
+      <div className="flex items-baseline justify-between gap-3 text-[12px] text-faint">
+        <span>
+          {long
+            ? "The first line is over 72 characters."
+            : propose.data && propose.data.message === message
+              ? `From ${propose.data.source}.`
+              : ""}
+        </span>
+        <Quiet disabled={propose.isPending} onClick={() => propose.mutate()}>
+          Suggest a message
+        </Quiet>
       </div>
+      <Button variant="primary" shortcut="⌘↵" disabled={!ready} onClick={() => commit.mutate()}>
+        {commit.isPending ? "Committing…" : files ? `Commit ${counted(files, "file")}` : "Commit the merge"}
+      </Button>
       {status.commit_hooks.length > 0 && (
         <Switch
           checked={hooks}
@@ -482,7 +494,7 @@ function PushDialog({
   });
   return (
     <Modal title="Push to the remote?" className="confirmation" onClose={onClose}>
-      <div className="flex flex-col gap-4 overflow-auto p-5 text-[13px]">
+      <div className="flex flex-col gap-4 overflow-auto px-6 pb-6 text-[13px]">
         <p>
           {counted(target.commits, "commit")} from <Mono>{shown.branch}</Mono> to{" "}
           <Mono>
@@ -490,7 +502,7 @@ function PushDialog({
           </Mono>
           {!target.exists && ", a new branch"}.
         </p>
-        <p className="selectable -mt-2 font-mono text-[11.5px] break-all text-faint">{tildify(target.url)}</p>
+        <p className="selectable -mt-2 text-[12px] break-all text-faint">{tildify(target.url)}</p>
         {target.branch === shown.default_branch && (
           <Callout title={`${target.branch} is the default branch`}>
             The commits go straight to it, without a pull request.
@@ -510,7 +522,7 @@ function PushDialog({
         )}
         <ErrorNote error={push.error} />
         <div className="flex justify-end gap-2">
-          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button variant="primary" disabled={push.isPending} onClick={() => push.mutate()}>
             {push.isPending ? "Pushing…" : `Push ${counted(target.commits, "commit")}`}
           </Button>
@@ -520,137 +532,146 @@ function PushDialog({
   );
 }
 
-/** Finished runs whose change is still in its own worktree. */
-function Waiting({ project, onOpenRun }: { project: Project; onOpenRun: (id: number) => void }) {
+/** Nothing to review here: what else in this project waits for the user. */
+function Clean({ project, status, onOpenRun }: { project: Project; status: GitStatus; onOpenRun: (id: number) => void }) {
   const runs = useRuns(project.root);
-  const waiting = (runs.data ?? []).filter((r: RunView) => actions(r).take && r.bundle?.changed_files.length);
-  if (!waiting.length) return null;
-  return (
-    <Clause title="Agent work not taken yet">
-      <ul className="flex flex-col gap-1">
-        {waiting.slice(0, 5).map((r) => (
-          <li key={r.id}>
-            <button
-              type="button"
-              onClick={() => onOpenRun(r.id)}
-              className="flex w-full items-baseline gap-3 py-1 text-left text-[12.5px] hover:underline"
-            >
-              <span className="truncate">{r.intent ?? `Run ${r.id}`}</span>
-              <span className="ml-auto shrink-0 text-[11.5px] text-faint">
-                {statusLabel(r).toLowerCase()}, {counted(r.bundle!.changed_files.length, "file")}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </Clause>
-  );
-}
-
-/** Checkouts of this repository that JAMNIK did not make. */
-function OtherWorktrees({ project }: { project: Project }) {
-  const list = useQuery({
+  const waiting = (runs.data ?? []).filter((r) => actions(r).take && r.bundle?.changed_files.length);
+  const worktrees = useQuery({
     queryKey: [...keys.git(project.root), "worktrees"],
     queryFn: () => call("git.worktrees", { repo: project.root }),
   });
-  const others = (list.data ?? []).filter((w) => w.run_id === null && w.path !== project.root);
-  if (!others.length) return null;
+  const others = (worktrees.data ?? []).filter((w) => w.run_id === null && w.path !== project.root);
   return (
-    <Clause title="Other worktrees">
-      <ul className="flex flex-col gap-1.5 text-[12.5px]">
-        {others.map((w) => (
-          <li key={w.path} className="flex flex-wrap items-baseline gap-x-3">
-            <span>{w.branch ?? "detached"}</span>
-            <span className="selectable font-mono text-[11.5px] break-all text-faint">{tildify(w.path)}</span>
-          </li>
-        ))}
-      </ul>
-    </Clause>
-  );
-}
-
-const PAGE = 40;
-
-function History({ project, head }: { project: Project; head: string | null }) {
-  const [limit, setLimit] = useState(PAGE);
-  const [open, setOpen] = useState<string | null>(null);
-  const log = useQuery({
-    queryKey: [...keys.git(project.root), "log", head, limit],
-    queryFn: () => call("git.log", { repo: project.root, limit }),
-    placeholderData: (before) => before,
-  });
-  if (log.error) return <ErrorNote error={log.error} />;
-  if (!log.data) return <Empty>Reading history…</Empty>;
-  if (!log.data.length) return <Empty>No commits yet.</Empty>;
-  return (
-    <div className="flex flex-col gap-4">
-      <ul className="flex flex-col">
-        {log.data.map((c) => (
-          <li key={c.sha} className="border-t border-line first:border-t-0">
+    <div className="m-auto flex w-full max-w-xl flex-col gap-10 py-10">
+      <div className="flex flex-col gap-2">
+        <p className="display text-[28px]">{status.files.length ? "Nothing shown" : "Your checkout is clean"}</p>
+        <p className="text-[13px] leading-relaxed text-muted">
+          {waiting.length
+            ? "Finished agent work waits in its own copy until you take it."
+            : "Changes you make, or take from a run, appear here to review and commit."}
+        </p>
+      </div>
+      {waiting.length > 0 && (
+        <Trail className="-mx-4">
+          {waiting.slice(0, 5).map((r) => (
             <button
+              key={r.id}
               type="button"
-              aria-expanded={open === c.sha}
-              onClick={() => setOpen(open === c.sha ? null : c.sha)}
-              className="flex w-full flex-col gap-0.5 py-2.5 text-left"
+              data-row
+              onClick={() => onOpenRun(r.id)}
+              className="grid w-full grid-cols-[12px_minmax(0,1fr)] gap-x-3 px-4 py-2.5 text-left"
             >
-              <span className="text-[13px]">{c.subject}</span>
-              <span className="flex flex-wrap gap-x-3 text-[11.5px] text-faint">
-                <Mono>{c.sha.slice(0, 8)}</Mono>
-                <span>{c.author}</span>
-                <span>{ago(c.at, Date.now() / 1000)}</span>
-                {c.refs.length > 0 && <span>{c.refs.join(", ")}</span>}
-                {c.on_remote === false && <span className="text-running">not pushed</span>}
+              <Mark tone={statusTone(r)} className="mt-1" />
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate text-[13px] font-medium">{r.intent ?? `Run ${r.id}`}</span>
+                <span className="text-[12px] text-faint">
+                  {statusLabel(r)}, {counted(r.bundle!.changed_files.length, "file")}
+                </span>
               </span>
             </button>
-            {open === c.sha && <CommitDiff project={project} sha={c.sha} />}
-          </li>
-        ))}
-      </ul>
-      {log.data.length === limit && limit < 200 && (
-        <Button className="self-start" onClick={() => setLimit(Math.min(200, limit + PAGE * 2))}>
-          Show older commits
-        </Button>
+          ))}
+        </Trail>
+      )}
+      {others.length > 0 && (
+        <Clause title="Other worktrees">
+          <ul className="flex flex-col gap-1.5 text-[12.5px]">
+            {others.map((w) => (
+              <li key={w.path} className="flex flex-wrap items-baseline gap-x-3">
+                <span>{w.branch ?? "detached"}</span>
+                <span className="selectable text-[12px] break-all text-faint">{tildify(w.path)}</span>
+              </li>
+            ))}
+          </ul>
+        </Clause>
       )}
     </div>
   );
 }
 
-function CommitDiff({ project, sha }: { project: Project; sha: string }) {
+const PAGE = 40;
+
+function History({
+  project,
+  head,
+  open,
+  onOpen,
+}: {
+  project: Project;
+  head: string | null;
+  open: string | null;
+  onOpen: (sha: string) => void;
+}) {
+  const [limit, setLimit] = useState(PAGE);
+  const [menu, openMenu] = useMenu();
+  const log = useQuery({
+    queryKey: [...keys.git(project.root), "log", head, limit],
+    queryFn: () => call("git.log", { repo: project.root, limit }),
+    placeholderData: (before) => before,
+  });
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto py-2">
+      <div className="px-4 pt-2 empty:hidden">
+        <ErrorNote error={log.error} />
+        {log.isPending && <Inching label="Reading history…" />}
+        {log.data?.length === 0 && <Empty>No commits yet.</Empty>}
+      </div>
+      <Trail follow>
+        {log.data?.map((c) => (
+          <button
+            key={c.sha}
+            type="button"
+            data-row
+            aria-current={open === c.sha ? "true" : undefined}
+            onClick={() => onOpen(c.sha)}
+            onContextMenu={(e) =>
+              openMenu(e, [
+                { label: "Copy commit hash", onSelect: () => void navigator.clipboard.writeText(c.sha) },
+                { label: "Copy subject", onSelect: () => void navigator.clipboard.writeText(c.subject) },
+              ])
+            }
+            className="flex w-full flex-col px-4 py-2 text-left"
+          >
+            <span className="w-full truncate text-[13px]">{c.subject}</span>
+            <span className="flex w-full gap-3 text-[12px] text-faint">
+              <span className="truncate">{c.author}</span>
+              <span className="shrink-0">{ago(c.at, Date.now() / 1000)}</span>
+              {c.on_remote === false && <span className="ml-auto shrink-0 text-running">not pushed</span>}
+            </span>
+          </button>
+        ))}
+      </Trail>
+      {log.data?.length === limit && limit < 200 && (
+        <div className="p-4">
+          <Button onClick={() => setLimit(Math.min(200, limit + PAGE * 2))}>Show older commits</Button>
+        </div>
+      )}
+      {menu}
+    </div>
+  );
+}
+
+function CommitDetail({ project, sha }: { project: Project; sha: string }) {
   const detail = useQuery({
     queryKey: ["commit", project.root, sha],
     queryFn: () => call("git.show", { repo: project.root, sha }),
     staleTime: Infinity,
   });
   if (detail.error) return <ErrorNote error={detail.error} />;
-  if (!detail.data) return <Empty>Reading the commit…</Empty>;
+  if (!detail.data) return <Inching label="Reading the commit…" />;
+  const { commit: c, body, text, truncated } = detail.data;
   return (
-    <div className="flex flex-col gap-3 pb-4">
-      {detail.data.body && (
-        <p className="selectable text-[12.5px] leading-relaxed whitespace-pre-wrap text-muted">{detail.data.body}</p>
-      )}
-      <DiffView text={detail.data.text} truncated={detail.data.truncated} empty="This commit changes no files." />
+    <div className="flex min-w-0 flex-col gap-6">
+      <header className="flex flex-col gap-2.5">
+        <h2 className="display selectable text-[clamp(18px,2.6cqw,24px)]">{c.subject}</h2>
+        <p className="flex flex-wrap gap-x-4 text-[12.5px] text-faint">
+          <Mono className="selectable">{c.sha.slice(0, 8)}</Mono>
+          <span>{c.author}</span>
+          <span>{ago(c.at, Date.now() / 1000)}</span>
+          {c.refs.length > 0 && <span>{c.refs.join(", ")}</span>}
+        </p>
+        {body && <p className="selectable max-w-[72ch] text-[13px] leading-relaxed whitespace-pre-wrap text-muted">{body}</p>}
+      </header>
+      <DiffView text={text} truncated={truncated} empty="This commit changes no files." />
     </div>
-  );
-}
-
-function Quiet({
-  children,
-  label,
-  ...props
-}: {
-  children: string;
-  label?: string;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      className="shrink-0 rounded-[6px] px-2 py-1 font-sans text-[12px] text-muted hover:bg-sunken hover:text-ink disabled:opacity-50"
-      {...props}
-    >
-      {children}
-    </button>
   );
 }

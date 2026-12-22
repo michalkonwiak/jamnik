@@ -1,6 +1,5 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { Download } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { call } from "../core/client";
 import { PROVIDER_LABEL } from "../core/models";
@@ -19,7 +18,7 @@ import {
   since,
   windowLabel,
 } from "../core/usage";
-import { Button, Clause, Empty, ErrorNote, Inline, Segmented } from "../ui/kit";
+import { Button, Clause, ErrorNote, Inching, Inline, Quiet, Segmented } from "../ui/kit";
 import { keys } from "./core";
 import { UsageChart } from "./UsageChart";
 
@@ -78,10 +77,10 @@ export function UsageView({
   const data = report.data;
 
   return (
-    <div className="document rise min-w-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex flex-col gap-8 pb-20">
-        <header className="flex flex-col gap-5">
-          <h1 className="display text-[30px]">Usage</h1>
+    <div className="document min-w-0 flex-1 overflow-y-auto">
+      <div className="sheet flex !max-w-[1140px] flex-col gap-10 !pt-7">
+        <header className="flex flex-col gap-3">
+          <h1 className="sr-only">Usage</h1>
           <div className="flex flex-wrap items-center gap-2">
             <Segmented
               label="Range"
@@ -105,7 +104,7 @@ export function UsageView({
               aria-label="Model"
               value={model}
               onChange={(e) => setModel(e.target.value)}
-              className="h-8 max-w-52 rounded-[7px] border border-line-strong bg-raised px-2 text-[12.5px]"
+              className="field h-8 max-w-52 !text-[12.5px]"
             >
               <option value="">All models</option>
               {models
@@ -124,7 +123,7 @@ export function UsageView({
               disabled={!data?.totals.calls || exported.isPending}
               onClick={() => exported.mutate()}
             >
-              <Download size={14} /> Export
+              Export
             </Button>
           </div>
           {exported.data && (
@@ -143,12 +142,10 @@ export function UsageView({
             </Button>
           </div>
         ) : !data ? (
-          <p role="status" className="text-muted">
-            Loading usage…
-          </p>
+          <Inching label="Loading usage…" />
         ) : data.totals.calls === 0 ? (
-          <div className="flex max-w-lg flex-col gap-2 text-[13px] leading-relaxed text-muted">
-            <p className="font-medium text-ink">
+          <div className="flex max-w-xl flex-col gap-3 text-[13.5px] leading-relaxed text-muted">
+            <p className="display text-[28px] text-ink">
               {data.first_call === null
                 ? "No model calls recorded yet."
                 : "No model calls match these filters."}
@@ -160,12 +157,13 @@ export function UsageView({
           </div>
         ) : (
           <div
-            className={`flex flex-col gap-8 transition-opacity ${report.isPlaceholderData ? "opacity-55" : ""}`}
+            className={`flex flex-col gap-12 transition-opacity duration-150 ${report.isPlaceholderData ? "opacity-60" : ""}`}
           >
             <Headline data={data} />
-            <section className="flex flex-col gap-3">
+            <section className="flex flex-col gap-5">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <Segmented
+                  look="tabs"
                   label="Measure"
                   value={metric}
                   options={[
@@ -236,9 +234,10 @@ export function UsageView({
 function Headline({ data }: { data: UsageReport }) {
   const { totals, previous, delivery } = data;
   return (
-    <div className="flex flex-col gap-3">
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-5 @lg:grid-cols-4">
+    <div className="flex flex-col gap-5">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-7 @2xl:grid-cols-[1.35fr_1fr_1fr_1fr] @2xl:items-end">
         <Figure
+          lead
           label="Tokens"
           value={formatTokens(totals.tokens)}
           note={change(totals.tokens, previous?.tokens)}
@@ -264,7 +263,7 @@ function Headline({ data }: { data: UsageReport }) {
           }
         />
       </dl>
-      <p className="text-[12px] leading-relaxed text-faint">
+      <p className="max-w-[90ch] text-[12px] leading-relaxed text-faint">
         {previous && previous.calls > 0 && "Changes compare with the same number of days before. "}
         {totals.cost_usd !== null
           ? "Cost is what the tokens would cost at API prices, not what a subscription bills. "
@@ -278,12 +277,12 @@ function Headline({ data }: { data: UsageReport }) {
   );
 }
 
-function Figure({ label, value, note }: { label: string; value: string; note: string | null }) {
+function Figure({ label, value, note, lead }: { label: string; value: string; note: string | null; lead?: boolean }) {
   return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <dt className="text-[12px] text-faint">{label}</dt>
-      <dd className="display text-[24px] tabular-nums">{value}</dd>
-      {note && <dd className="text-[12px] text-muted">{note}</dd>}
+    <div className="flex min-w-0 flex-col">
+      <dd className={`display ${lead ? "text-[clamp(40px,7cqw,72px)]" : "text-[26px]"}`}>{value}</dd>
+      <dt className="order-last mt-1.5 text-[12.5px] text-muted">{label}</dt>
+      <dd className="order-last text-[12px] text-faint">{note ?? "\u00a0"}</dd>
     </div>
   );
 }
@@ -402,7 +401,7 @@ function Tasks({
               t.run_id !== null && owner ? (
                 <button
                   type="button"
-                  className="inline text-left hover:underline"
+                  className="inline text-left font-medium hover:underline"
                   onClick={() => onOpenRun(owner, t.run_id!)}
                 >
                   {t.intent ?? `Run ${t.run_id}`}
@@ -447,18 +446,13 @@ function PlanLimits() {
     <Clause
       title="Plan limits"
       aside={
-        <button
-          type="button"
-          className="hover:text-ink disabled:opacity-50"
-          disabled={limits.isFetching}
-          onClick={() => void limits.refetch()}
-        >
+        <Quiet disabled={limits.isFetching} onClick={() => void limits.refetch()}>
           {limits.isFetching ? "Checking…" : "Check again"}
-        </button>
+        </Quiet>
       }
     >
       <ErrorNote error={limits.error} />
-      {limits.isPending && <Empty>Asking the installed CLIs…</Empty>}
+      {limits.isPending && <Inching label="Asking the installed CLIs…" />}
       <div className="grid gap-x-10 gap-y-6 @xl:grid-cols-2">
         {limits.data?.map((p) => (
           <section key={p.name} className="flex flex-col gap-3" aria-label={p.label}>
@@ -470,11 +464,11 @@ function PlanLimits() {
               <div key={w.minutes} className="flex flex-col gap-1.5 text-[12.5px]">
                 <div className="flex justify-between gap-3">
                   <span className="text-muted">{windowLabel(w)}</span>
-                  <span className="tabular-nums">{Math.round(w.used_percent)}% used</span>
+                  <span >{Math.round(w.used_percent)}% used</span>
                 </div>
-                <div className="h-1.5 overflow-hidden rounded-full bg-sunken" aria-hidden>
+                <div className="h-1 bg-ink/10" aria-hidden>
                   <div
-                    className={`h-full rounded-full ${w.used_percent >= 90 ? "bg-refuted" : "bg-ink"}`}
+                    className={`h-full transition-[width] duration-500 ease-(--out) ${w.used_percent >= 90 ? "bg-refuted" : "bg-ink"}`}
                     style={{ width: `${Math.min(100, w.used_percent)}%` }}
                   />
                 </div>
@@ -498,7 +492,7 @@ function PlanLimits() {
 function Key({ color, children }: { color: string; children: ReactNode }) {
   return (
     <span className="inline-flex items-center gap-2">
-      <span aria-hidden className="size-2.5 shrink-0 rounded-[3px]" style={{ background: color }} />
+      <span aria-hidden className="size-2 shrink-0" style={{ background: color }} />
       {children}
     </span>
   );
@@ -508,7 +502,7 @@ function Pair({ name, value }: { name: string; value: string }) {
   return (
     <div className="flex gap-2">
       <dt className="text-faint">{name}</dt>
-      <dd className="tabular-nums">{value}</dd>
+      <dd >{value}</dd>
     </div>
   );
 }
@@ -550,7 +544,7 @@ function Line({
         {detail && <div className="truncate text-[12px] text-faint">{detail}</div>}
       </td>
       {cells.map((c, i) => (
-        <td key={i} className="py-2 pl-5 text-right whitespace-nowrap tabular-nums text-muted first-of-type:text-ink">
+        <td key={i} className="py-2 pl-5 text-right whitespace-nowrap text-muted first-of-type:text-ink">
           {c}
         </td>
       ))}

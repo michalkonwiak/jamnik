@@ -1,17 +1,11 @@
-import {
-  ChevronRight,
-  ArrowUpRight,
-  ArrowRight,
-  LoaderCircle,
-  SlidersHorizontal,
-} from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { PreferencesContext } from "./preferences";
-import { useRef, useContext, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { call } from "../core/client";
 import type { Choice, CompileResult, Project } from "../core/protocol";
 import { blocked, choiceLabel } from "../core/models";
-import { Button, Clause, ErrorNote, Inline, Switch } from "../ui/kit";
+import { Button, Dog, ErrorNote, Inline, Quiet, Switch } from "../ui/kit";
+import { useIdle, useWidth } from "../ui/Dog";
 import { keys, useDoctor, useModelSettings, useProviders } from "./core";
 import { ModelPicker } from "./ModelPicker";
 import { useSaveChoice } from "./ModelSettings";
@@ -118,122 +112,130 @@ export function Composer({
     compile.mutate(next);
   };
 
+  // The editor takes the keyboard whenever this view comes up, not only the first time.
+  useEffect(() => editor.current?.focus({ preventScroll: true }), []);
+  const [track, width] = useWidth<HTMLDivElement>();
+  const length = request.length < 90 && !compiled ? "short" : request.length < 260 ? "medium" : "long";
+  // The dog grows with the request and goes the whole way while the plan is made.
+  const reach = compile.isPending ? width : Math.min(width * 0.86, request.trim().length * 5);
+  // Nothing to do for a while: it lies down until the next word.
+  const asleep = useIdle(request.trim() === "", 20_000);
+  const ready = compiled !== null && compiled.ready && !stale;
+
   const main = (
-    <div className="composer mx-auto flex max-w-[860px] flex-col gap-5 px-10 pt-10 pb-16">
-      <div className="flex flex-col gap-5">
-        <h1 className="display text-[clamp(28px,4.6cqw,40px)]">What should change?</h1>
-        <div className="editor group flex flex-col rounded-[12px] border border-line-strong bg-raised shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-colors focus-within:border-accent/70">
-          <textarea
-            ref={editor}
-            readOnly={start.isPending}
-            autoFocus
-            aria-label="Task request"
-            value={request}
-            onChange={(e) => setRequest(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter" || !e.metaKey) return;
-              e.preventDefault();
-              if (e.shiftKey) runStart();
-              else if (canCompile) runCompile();
-            }}
-            placeholder="Describe the outcome and anything to leave unchanged…"
-            rows={4}
-            className="field-sizing-content max-h-[40vh] min-h-[clamp(116px,19vh,220px)] resize-none bg-transparent px-4 pt-3.5 pb-2 text-[16px] leading-relaxed outline-none placeholder:text-faint"
+    <div className={`sheet flex flex-col ${compiled ? "" : "min-h-full"}`}>
+      <h1 className="sr-only">New task</h1>
+      <textarea
+        ref={editor}
+        readOnly={start.isPending}
+        aria-label="Task request"
+        value={request}
+        data-length={length}
+        onChange={(e) => setRequest(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || !e.metaKey) return;
+          e.preventDefault();
+          if (e.shiftKey) runStart();
+          else if (canCompile) runCompile();
+        }}
+        placeholder="What should change?"
+        rows={1}
+        className={`ask field-sizing-content w-full resize-none overflow-y-auto bg-transparent !outline-none ${compiled ? "max-h-[32vh]" : "max-h-[52vh]"}`}
+      />
+      <div ref={track} className="mt-5 border-b border-line-strong">
+        <Dog
+          height={compiled ? 32 : 44}
+          reach={reach}
+          mood={compile.isPending ? "sniffing" : ready ? "glad" : asleep ? "asleep" : "still"}
+          className="translate-y-px"
+        />
+      </div>
+      <div className="flex flex-wrap items-center gap-2 pt-3">
+        {agent && (
+          <ModelPicker
+            look="quiet"
+            label="Agent for this task"
+            value={agent}
+            providers={providers.data}
+            loading={providers.isFetching}
+            disabled={start.isPending}
+            onChange={(implement) => setPicked({ ...picked, implement })}
+            footer={(close) =>
+              picked.implement && (
+                <SaveChoice
+                  project={project.name}
+                  onSave={(forProject) => {
+                    save.mutate(
+                      { role: "implement", choice: picked.implement!, project: forProject },
+                      { onSuccess: () => setPicked({ ...picked, implement: undefined }) },
+                    );
+                    close();
+                  }}
+                />
+              )
+            }
           />
-          <div className="flex items-center gap-3 px-2.5 pb-2.5">
-            {agent && (
-              <ModelPicker
-                look="quiet"
-                label="Agent for this task"
-                value={agent}
-                providers={providers.data}
-                loading={providers.isFetching}
-                disabled={start.isPending}
-                onChange={(implement) => setPicked({ ...picked, implement })}
-                footer={(close) =>
-                  picked.implement && (
-                    <SaveChoice
-                      project={project.name}
-                      onSave={(forProject) => {
-                        save.mutate(
-                          { role: "implement", choice: picked.implement!, project: forProject },
-                          { onSuccess: () => setPicked({ ...picked, implement: undefined }) },
-                        );
-                        close();
-                      }}
-                    />
-                  )
-                }
-              />
-            )}
-            <Button
-              className="ml-auto"
-              variant={compiled && !stale ? "secondary" : "primary"}
-              disabled={!canCompile}
-              shortcut="⌘↵"
-              onClick={runCompile}
-            >
-              {compile.isPending && <LoaderCircle className="animate-spin" size={14} />}
-              {compile.isPending ? "Compiling…" : compiled ? "Recompile" : "Compile"}
+        )}
+        <div className="ml-auto flex items-center gap-2">
+          <Button
+            variant={ready ? "secondary" : "primary"}
+            size="lg"
+            disabled={!canCompile}
+            shortcut="⌘↵"
+            onClick={runCompile}
+          >
+            {compile.isPending ? "Compiling…" : compiled ? "Recompile" : "Compile"}
+          </Button>
+          {ready && !inspectorOpen && (
+            <Button variant="primary" size="lg" onClick={onOpenInspector}>
+              Run settings
             </Button>
-          </div>
+          )}
         </div>
+      </div>
+      <div className="mt-4 empty:hidden">
         <ErrorNote error={compile.error} />
       </div>
 
       {compiled ? (
-        <div key={compiled.compile_id} className="rise" aria-busy={compile.isPending}>
+        <div key={compiled.compile_id} className="mt-10" aria-busy={compile.isPending}>
           <span role="status" className="sr-only">
             {compiled.ready ? "Plan ready for review" : "The plan needs input"}
           </span>
           {stale && (
-            <p role="status" className="mb-4 text-[13px] text-running">
-              The request changed since this spec was compiled. Recompile with ⌘↵.
+            <p role="status" className="rise mb-5 text-[13px] font-medium text-running">
+              The request changed since this plan was made. Recompile with ⌘↵.
             </p>
           )}
-          {!inspectorOpen && compiled.ready && !stale && (
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
-              <span className="text-xs text-muted">
-                {!trusted
-                  ? "Review repository permissions before starting."
-                  : "Choose an agent and start from the inspector."}
-              </span>
-              <Button onClick={onOpenInspector}>
-                Run settings <ArrowRight size={14} />
-              </Button>
-            </div>
-          )}
-          <div className={stale ? "opacity-70" : ""}>
+          <div className={`transition-opacity duration-150 ${stale ? "opacity-55" : ""}`}>
             <SpecView result={compiled} answers={answers} onAnswer={answer} />
           </div>
         </div>
       ) : (
-        <div className="flex flex-col gap-4">
-          <p className="max-w-[58ch] text-[13px] leading-relaxed text-muted">
-            Compile turns your request into a plan you can review. It won’t edit files or start an agent.
+        <div className="mt-auto flex flex-wrap items-end justify-between gap-x-10 gap-y-4 pt-10 text-[13px] leading-relaxed text-muted">
+          <p className="max-w-[52ch]">
+            Name the outcome and anything to leave alone. Compile turns it into a plan you can review; nothing is
+            edited and no agent starts.
             {planner &&
               (planner.provider === "offline"
                 ? " Planning runs on this Mac and uses no tokens."
                 : ` Planning calls ${choiceLabel(planner, providers.data)}.`)}
           </p>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <Hints
-              onUse={
-                !request.trim()
-                  ? (text) => {
-                      setRequest(text);
-                      editor.current?.focus();
-                    }
-                  : undefined
-              }
-            />
-            <button
-              type="button"
-              className="inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink"
-              onClick={onGuide}
-            >
-              How it works <ArrowUpRight size={14} />
-            </button>
+          <div className="flex gap-5">
+            {!request.trim() && (
+              <Quiet
+                className="!text-[13px]"
+                onClick={() => {
+                  setRequest(EXAMPLE);
+                  editor.current?.focus();
+                }}
+              >
+                Use an example
+              </Quiet>
+            )}
+            <Quiet className="!text-[13px]" onClick={onGuide}>
+              How it works
+            </Quiet>
           </div>
         </div>
       )}
@@ -241,16 +243,13 @@ export function Composer({
   );
 
   const inspector = (
-    <div className="flex flex-col gap-7 p-5">
-      <section className="flex flex-col gap-4">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
-          <SlidersHorizontal size={15} />
-          Run settings
-        </h2>
+    <>
+      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5">
+        <h2 className="text-[14px] font-semibold">Run settings</h2>
         <ErrorNote error={settings.error ?? providers.error ?? save.error} />
         {agent && (
-          <div className="flex flex-col gap-2">
-            <span className="text-[12px] text-muted">Agent</span>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[12px] text-faint">Agent</span>
             <ModelPicker
               label="Agent"
               value={agent}
@@ -265,57 +264,61 @@ export function Composer({
             )}
           </div>
         )}
-        <Switch checked={review} onChange={setReview} label="Review risky changes" />
-        {review && agent && (
-          <ModelPicker
-            label="Reviewer"
-            value={ownReview ?? agent}
-            providers={providers.data}
-            loading={providers.isFetching}
-            onChange={(choice) => setPicked({ ...picked, review: choice })}
-          />
-        )}
-        <div className="flex justify-between text-xs text-muted">
-          Maximum fix rounds <span className="font-mono">{prefs.rounds}</span>
+        <div className="flex flex-col gap-3">
+          <Switch checked={review} onChange={setReview} label="Review risky changes" />
+          {review && agent && (
+            <ModelPicker
+              label="Reviewer"
+              value={ownReview ?? agent}
+              providers={providers.data}
+              loading={providers.isFetching}
+              onChange={(choice) => setPicked({ ...picked, review: choice })}
+            />
+          )}
+        </div>
+        <div className="flex justify-between text-[12.5px] text-muted">
+          Maximum fix rounds <span >{prefs.rounds}</span>
         </div>
         {trust.isError && (
-          <div>
+          <div className="flex flex-col items-start gap-2">
             <ErrorNote error={trust.error} />
             <Button onClick={() => void trust.refetch()}>Retry trust check</Button>
           </div>
         )}
         <TrustReview root={project.root} expanded={!!compiled?.ready} />
+        <TrustStatus root={project.root} />
+        <section className="flex flex-col gap-3">
+          <h3 className="flex justify-between text-[13px] font-semibold">
+            Readiness
+            {doctor.data && <span className="text-[12px] font-normal text-faint">{findingsSummary(doctor.data)}</span>}
+          </h3>
+          <Findings doctor={doctor} />
+        </section>
+      </div>
+      <div className="flex shrink-0 flex-col gap-2.5 border-t border-line p-5">
+        <ErrorNote error={start.error} />
         <Button variant="primary" size="lg" disabled={!canStart} onClick={runStart} shortcut="⌘⇧↵">
           {start.isPending ? "Starting…" : "Start run"}
         </Button>
-        <p className="text-[11.5px] leading-relaxed text-faint">
-          {!unavailable && startHint(compiled, stale, chosen, settings.isPending, trusted)}
-        </p>
-        <ErrorNote error={start.error} />
-      </section>
-
-      <TrustStatus root={project.root} />
-
-      <Clause title="Readiness" aside={doctor.data ? findingsSummary(doctor.data) : undefined}>
-        <Findings doctor={doctor} />
-      </Clause>
-    </div>
+        {!unavailable && (
+          <p className="text-[12px] leading-relaxed text-faint">
+            {startHint(compiled, stale, chosen, settings.isPending, trusted)}
+          </p>
+        )}
+      </div>
+    </>
   );
 
   return (
-    <Workspace
-      main={main}
-      inspector={inspector}
-      wide={wide}
-      open={inspectorOpen}
-      onClose={onCloseInspector}
-    />
+    <Workspace main={main} inspector={inspector} wide={wide} open={inspectorOpen} onClose={onCloseInspector} />
   );
 }
 
+const EXAMPLE = "Reject discounts over 100% in cart.py with a clear error. Keep the public API unchanged.";
+
 function SaveChoice({ project, onSave }: { project: string; onSave: (forProject: boolean) => void }) {
   return (
-    <div className="flex flex-col gap-2 border-t border-line px-4 py-3 text-[12px] text-faint">
+    <div className="flex flex-col gap-2 bg-sunken px-4 py-3 text-[12px] text-muted">
       Applies to this task. Keep it for
       <div className="flex flex-wrap gap-1.5">
         <Button onClick={() => onSave(true)}>
@@ -324,24 +327,6 @@ function SaveChoice({ project, onSave }: { project: string; onSave: (forProject:
         <Button onClick={() => onSave(false)}>All projects</Button>
       </div>
     </div>
-  );
-}
-
-function Hints({ onUse }: { onUse?: (example: string) => void }) {
-  const example = "Reject discounts over 100% in cart.py with a clear error. Keep the public API unchanged.";
-  return (
-    <details className="group text-[13px] text-muted">
-      <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 hover:text-ink">
-        <ChevronRight className="transition-transform group-open:rotate-90" size={14} />
-        Example task
-      </summary>
-      <p className="selectable mt-3 max-w-[55ch] border-l-2 border-line pl-4 leading-relaxed">{example}</p>
-      {onUse && (
-        <Button variant="ghost" className="mt-2" onClick={() => onUse(example)}>
-          Use example
-        </Button>
-      )}
-    </details>
   );
 }
 

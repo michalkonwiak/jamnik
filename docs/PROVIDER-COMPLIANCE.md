@@ -226,8 +226,8 @@ These facts come from the code. Other findings refer back to them.
 - Status: Met, enforced.
 - Survey on 2026-12-21:
   - The Core ships 35 Python runtime packages on macOS, all permissive: MIT, BSD, Apache-2.0, ISC, PSF-2.0, and MIT-0. Three more (`colorama`, `pywin32`, `httpx2-jsfetch`) install only on other platforms and were not checked here.
-  - The desktop bundle compiles in 232 Rust crates and 32 npm packages. Their licenses are MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, Unlicense, CC0, 0BSD, and five MPL-2.0 crates: `cssparser`, `cssparser-macros`, `selectors`, `dtoa-short`, and `option-ext`.
-  - The Instrument Serif font is under OFL-1.1, and `desktop/src/fonts/OFL.txt` ships with it.
+  - The desktop bundle compiles in 232 Rust crates and 31 npm packages. Their licenses are MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, Unlicense, CC0, 0BSD, and five MPL-2.0 crates: `cssparser`, `cssparser-macros`, `selectors`, `dtoa-short`, and `option-ext`.
+  - The Mona Sans and Martian Mono fonts are under OFL-1.1, and their licenses ship with them (`desktop/src/fonts/OFL-*.txt`).
   - No GPL, LGPL, AGPL, SSPL, or other source-available license appears.
 - Enforcement (ADR 0013):
   - `scripts/third_party.py` fails on any license outside the allow list. CI runs it for the Core and for the desktop app.

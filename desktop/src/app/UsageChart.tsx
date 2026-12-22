@@ -3,7 +3,7 @@ import type { Bucket, Period } from "../core/protocol";
 import { formatSeconds, formatTokens } from "../core/runs";
 import { formatCost, type Metric, ticks } from "../core/usage";
 
-const HEIGHT = 208;
+const HEIGHT = 232;
 const TOP = 10;
 const BASE = HEIGHT - 24;
 const LEFT = 48;
@@ -12,12 +12,6 @@ const FORMAT: Record<Metric, (n: number) => string> = {
   tokens: formatTokens,
   seconds: formatSeconds,
   cost_usd: formatCost,
-};
-
-/** A column with a rounded top; the bottom sits square on the baseline or the segment below. */
-const column = (x: number, y: number, w: number, h: number, round: boolean) => {
-  const r = round ? Math.min(4, h, w / 2) : 0;
-  return `M${x},${y + h}V${y + r}q0,${-r} ${r},${-r}h${w - 2 * r}q${r},0 ${r},${r}V${y + h}z`;
 };
 
 /** Tokens, time, or cost per period. Tokens split into the agent's and JAMNIK's own. */
@@ -66,7 +60,7 @@ export function UsageChart({
         {scale.map((t) => (
           <g key={t}>
             <line x1={LEFT} x2={width} y1={y(t)} y2={y(t)} className="stroke-line" />
-            <text x={LEFT - 8} y={y(t) + 3.5} textAnchor="end" className="fill-faint text-[10.5px] tabular-nums">
+            <text x={LEFT - 8} y={y(t) + 3.5} textAnchor="end" className="fill-faint text-[11px]">
               {t === 0 ? "0" : format(t).replace(/\.0+(?=\D|$)/, "").replace(/ 0[sm]$/, "")}
             </text>
           </g>
@@ -79,29 +73,25 @@ export function UsageChart({
           const ownHeight = own ? Math.max(1, split - y(value(p))) : 0;
           return (
             <g
-              key={p.start}
+              key={`${bucket} ${p.start}`}
               tabIndex={0}
               role="img"
               aria-label={`${p.label}: ${format(value(p))}`}
-              className="outline-none [&:focus-visible>rect]:fill-sunken"
+              className="outline-none transition-opacity duration-100 [&:focus-visible>rect:first-child]:fill-ink/8"
               onPointerEnter={() => setAt(i)}
               onFocus={() => setAt(i)}
               onBlur={() => setAt(null)}
               opacity={at === null || at === i ? 1 : 0.45}
             >
               <rect x={LEFT + band * i} y={TOP} width={band} height={BASE - TOP} fill="transparent" />
-              {rest > 0 && (
-                <path d={column(x, y(rest), bar, BASE - y(rest), !own)} fill="var(--series-agent)" />
-              )}
-              {own > 0 && (
-                <path d={column(x, split - ownHeight, bar, ownHeight, true)} fill="var(--series-own)" />
-              )}
+              <Bar x={x} y={y(rest)} width={bar} height={BASE - y(rest)} color="var(--series-agent)" />
+              <Bar x={x} y={split - ownHeight} width={bar} height={ownHeight} color="var(--series-own)" />
               {(periods.length - 1 - i) % every === 0 && (
                 <text
                   x={Math.min(x + bar / 2, width - 18)}
                   y={HEIGHT - 6}
                   textAnchor="middle"
-                  className="fill-faint text-[10.5px]"
+                  className="fill-faint text-[11px]"
                 >
                   {p.label}
                 </text>
@@ -112,7 +102,7 @@ export function UsageChart({
       </svg>
       {shown && at !== null && (
         <div
-          className="pointer-events-none absolute top-0 z-10 w-44 rounded-[8px] border border-line bg-raised px-3 py-2 text-[12px] shadow-pop"
+          className="pointer-events-none absolute top-0 z-10 w-44 rounded-[4px] bg-raised px-3 py-2 text-[12px] shadow-pop"
           style={{ left: beside }}
         >
           <div className="text-faint">{bucket === "week" ? `Week of ${shown.label}` : shown.label}</div>
@@ -137,11 +127,16 @@ export function UsageChart({
   );
 }
 
+/** Its top and height move with the numbers when the measure changes. */
+function Bar({ x, y, width, height, color }: { x: number; y: number; width: number; height: number; color: string }) {
+  return <rect className="bar" x={x} width={width} fill={color} style={{ y, height }} />;
+}
+
 function Reading({ color, name, value }: { color: string; name: string; value: string }) {
   return (
     <div className="mt-1 flex items-center gap-2">
-      <span className="h-[2px] w-3 rounded" style={{ background: color }} />
-      <span className="font-semibold tabular-nums">{value}</span>
+      <span className="size-2" style={{ background: color }} />
+      <span className="font-semibold">{value}</span>
       <span className="text-muted">{name}</span>
     </div>
   );

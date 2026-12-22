@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy } from "lucide-react";
-import { Button } from "./kit";
+import { Button, Glyph } from "./kit";
 
 export function CopyButton({ text, label }: { text: string; label: string }) {
   const [result, setResult] = useState<"copied" | "failed" | null>(null);
@@ -18,7 +17,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
   }
   return (
     <Button variant="ghost" onClick={() => void copy()} aria-label={label}>
-      {result === "copied" ? <Check size={14} /> : <Copy size={14} />}
+      <Glyph name={result === "copied" ? "check" : "copy"} />
       <span aria-live="polite">
         {result === "copied" ? "Copied" : result === "failed" ? "Copy unavailable" : label}
       </span>

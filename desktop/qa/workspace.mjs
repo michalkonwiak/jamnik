@@ -6,10 +6,23 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 
+// Three parts that share nothing, each with its own Core and browser: the shell around the work,
+// planning a task, and running one and publishing it. Without an argument all run at once.
+const part = process.argv[2];
+if (!part) {
+  const codes = await Promise.all(
+    ["shell", "plan", "run"].map(
+      (name) =>
+        new Promise((done) => spawn(process.execPath, [import.meta.filename, name], { stdio: "inherit" }).on("exit", done)),
+    ),
+  );
+  process.exit(codes.some((code) => code !== 0) ? 1 : 0);
+}
+
 const home = mkdtempSync(join(tmpdir(), "jamnik-ui-"));
 const repo = join(home, "shop");
 const browser = await chromium.launch({ channel: "chrome" });
-const page = await browser.newPage();
+const page = await browser.newPage({ deviceScaleFactor: Number(process.env.SCALE ?? 1) });
 page.setDefaultTimeout(12000);
 const errors = [];
 page.on("pageerror", (e) => {
@@ -17,6 +30,10 @@ page.on("pageerror", (e) => {
   console.error(e);
 });
 const button = (name) => page.getByRole("button", { name }).first();
+const project = async (name) => {
+  await button(/^Project: /).click();
+  await page.locator(".popover:popover-open button").filter({ hasText: name }).click();
+};
 const radio = (name) => page.getByRole("radio", { name }).first();
 const shot = async (name) => {
   await page.evaluate(() =>
@@ -28,7 +45,7 @@ const shot = async (name) => {
     ),
   );
   const overflow = await page.evaluate(() =>
-    [...document.querySelectorAll("body,main,.document,aside,dialog[open],.toolbar,button,article")]
+    [...document.querySelectorAll("body,main,.document,.pane,.spine,aside,dialog[open],button,article")]
       .filter((el) => el.scrollWidth > el.clientWidth + 2 && el.clientWidth)
       .map((el) => el.tagName + " " + el.className),
   );
@@ -36,7 +53,7 @@ const shot = async (name) => {
   const saturated = await page.evaluate(() =>
     [
       ...document.querySelectorAll(
-        "main, .sygnet, .wordmark, .primary, .toolbar, aside, .editor, [aria-current=page]",
+        "body, main, .wordmark, .pane, .spine, .modal, .popover, [data-row][aria-current]",
       ),
     ]
       .map((el) => getComputedStyle(el).backgroundColor)
@@ -48,8 +65,12 @@ const shot = async (name) => {
         return Math.max(...channels) - Math.min(...channels) > 5;
       }),
   );
-  assert.deepEqual(saturated, [], "Keep brand and workspace surfaces neutral");
-  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, name + ".png") });
+  assert.deepEqual(saturated, [], "Keep surfaces neutral: the signal color is for what is next");
+  if (process.env.SHOTS) {
+    // Springs run in script, so the page does not list them as animations.
+    await page.waitForTimeout(280);
+    await page.screenshot({ path: join(process.env.SHOTS, name + ".png") });
+  }
   console.log(name);
 };
 const core = spawn(resolve("../.venv/bin/python"), ["desktop/qa/workspace.py", home], {
@@ -116,397 +137,428 @@ try {
   });
   await page.goto("https://workspace.invalid");
   await button("Open repository").waitFor();
-  await shot("welcome");
-  await button("How it works").click();
-  await page.getByRole("dialog", { name: "How JAMNIK works" }).waitFor();
-  await shot("guide");
-  await page.keyboard.press("Escape");
-  await button("Settings").click();
   const settings = page.getByRole("dialog", { name: "Settings" });
-  await settings.waitFor();
-  await shot("settings");
-  await settings.getByRole("button", { name: "Dark", exact: true }).click();
-  await page.waitForSelector('html[data-theme="dark"]');
-  await radio("Large").click();
-  await page.getByRole("switch", { name: "Reduce motion" }).click();
-  await settings.getByRole("button", { name: "Runs", exact: true }).click();
-  await radio(/^3$/).click();
-  await shot("settings-runs");
-  await page.reload();
-  await button("Open repository").waitFor();
-  await page.keyboard.press("Meta+,");
-  await settings.waitFor();
-  assert.equal(await radio("Large").getAttribute("aria-checked"), "true");
-  assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
-  await page.setViewportSize({ width: 540, height: 420 });
-  await shot("settings-compact");
-  await page.getByRole("switch", { name: "Wrap long lines in output" }).click();
-  await shot("settings-nowrap");
-  await settings.getByRole("button", { name: "Light", exact: true }).click();
-  await page.waitForSelector('html[data-theme="light"]');
-  await button("Reset appearance").click();
-  await settings.getByRole("button", { name: "Shortcuts" }).click();
-  await shot("settings-keys");
-  await settings.getByRole("button", { name: "Runs", exact: true }).click();
-  assert.equal(await radio(/^3$/).getAttribute("aria-checked"), "true");
-  await button("Reset run defaults").click();
-  await page.keyboard.press("Escape");
-  await page.setViewportSize({ width: 1280, height: 720 });
-  await button("Switch light and dark themes").click();
-  await page.waitForSelector('html[data-theme="dark"]');
-  await button("Commands").click();
-  await page.getByText("Match the system").click();
-  await page.emulateMedia({ colorScheme: "dark" });
-  await page.waitForSelector('html[data-theme="dark"]');
-  await shot("welcome-dark");
-  await page.emulateMedia({ colorScheme: "light" });
-  await button("Open repository").click();
   const field = page.getByLabel("Task request");
-  await field.fill("Reject discounts above 100% in cart.py. Keep existing APIs unchanged.");
-  await page.getByText("Readiness", { exact: true }).waitFor();
-  await page.getByText("Passed checks", { exact: false }).first().waitFor();
-  await shot("compose");
-  await button("Review repository permissions").click();
-  await button("Trust repository").waitFor();
-  await shot("permissions");
-  await button("Commands").click();
-  await page.getByRole("option", { name: /Settings/ }).click();
-  const section = (name) => settings.getByRole("navigation").getByRole("button", { name });
-  await section("System").click();
-  await settings.getByText("Your data").waitFor();
-  await shot("settings-system");
-  await section("Models").click();
-  await settings.getByText("Signed in with Fixture").waitFor();
-  await shot("settings-models");
-  const role = (name) => settings.getByRole("button", { name: new RegExp("^" + name + ":") });
-  const picker = page.locator(".popover:popover-open");
-  await role("Implementation").click();
-  await picker.getByRole("radio", { name: "Claude Code" }).click();
-  await picker.getByText(/Claude Code is not installed/).waitFor();
-  await page.keyboard.press("Escape");
-  await settings.getByText("Review", { exact: true }).waitFor();
-  await button("Close Settings").click();
-  await page.getByText(/Claude Code is not installed/).first().waitFor();
-  assert.ok(await button("Start run").isDisabled());
-  await button("Settings").click();
-  await section("Models").click();
-  await settings.getByRole("button", { name: "Reset" }).first().click();
-  await role("Implementation").filter({ hasText: "Codex" }).waitFor();
-  await button("Close Settings").click();
-  const agentPicker = page.getByRole("button", { name: /^Agent for this task:/ });
-  await agentPicker.click();
-  await picker.getByRole("radio", { name: /Fixture Small/ }).click();
-  await picker.getByRole("radio", { name: "high" }).click();
-  await shot("model-picker");
-  await picker.getByRole("button", { name: "shop" }).click();
-  await agentPicker.filter({ hasText: "GPT Fixture Small · high" }).waitFor();
-  await field.press("Meta+Enter");
-  await radio("Agent prompt").waitFor();
-  await shot("spec");
-  await page.getByText("plan ready", { exact: true }).first().scrollIntoViewIfNeeded();
-  await shot("spec-detail");
-  await radio("Agent prompt").click();
-  await shot("prompt");
-  await page.evaluate(() =>
-    Object.defineProperty(navigator, "clipboard", {
-      value: {
-        writeText: async (text) => {
-          window.copied = text;
-        },
-      },
-    }),
-  );
-  await button("Copy prompt").click();
-  await page.getByText("Copied", { exact: true }).waitFor();
-  assert.match(await page.evaluate(() => window.copied), /Reject discounts/);
-  await field.fill("Reject discounts above 100% in cart.py. Preserve the public API.");
-  await page.getByText(/The request changed since/).waitFor();
-  await button("Recompile").click();
-  await page.getByText(/The request changed since/).waitFor({ state: "hidden" });
-  await radio("Agent prompt").click();
-  await button("Commands").click();
-  await page.getByRole("combobox").waitFor();
-  await shot("palette");
-  await page.getByText(/^Dark/).click();
-  await page.waitForSelector('html[data-theme="dark"]');
-  await page.locator(".document").evaluate((el) => (el.scrollTop = 0));
-  await shot("new-task-dark");
-  for (const [width, height] of [
-    [540, 420],
-    [849, 560],
-    [850, 600],
-    [1119, 650],
-    [1120, 680],
-    [1920, 1080],
-  ]) {
-    await page.setViewportSize({ width, height });
-    await page.waitForFunction(
-      (w) =>
-        !!document.querySelector(".dock.navigation") === w >= 850 &&
-        !!document.querySelector(".dock.inspector") === w >= 1120,
-      width,
-    );
-    await shot("spec-" + width);
-    if (width < 1120) {
-      await button("Toggle the inspector").click();
-      await page.locator("dialog[open]").waitFor();
-      await shot("drawer-" + width);
-      await page.keyboard.press("Escape");
-    }
-  }
-  const handle = page.getByRole("separator", { name: "Resize navigation" });
-  const before = Number(await handle.getAttribute("aria-valuenow"));
-  await handle.press("ArrowRight");
-  assert.equal(Number(await handle.getAttribute("aria-valuenow")), before + 12);
-  await button("Toggle navigation").click();
-  await page.locator(".dock.navigation").waitFor({ state: "detached" });
-  await button("Toggle navigation").click();
-  await button("Trust repository").click();
-  await page.getByRole("switch").click();
-  await button("Start run").click();
-  await page.getByLabel("Run phases").waitFor();
-  await button("Retry with the same spec").waitFor();
-  await shot("limit");
-  await button("Retry with the same spec").click();
-  await button("Cancel run").waitFor();
-  // Wait in Node, not in the page: an exposed function returns a Promise there, which is always
-  // truthy, so a page-side wait passed at once and on a slow machine the cancel landed before
-  // the agent started.
-  const calls = () => readFileSync(join(home, "calls.jsonl"), "utf8").trim().split("\n").length;
-  for (const deadline = Date.now() + 12000; calls() < 2; ) {
-    assert.ok(Date.now() < deadline, "the retried run's agent never started");
-    await new Promise((done) => setTimeout(done, 50));
-  }
-  await button("Cancel run").click();
-  await button(/Resume from/).waitFor();
-  await shot("interrupted");
-  await button(/Resume from/).click();
-  await page.getByText("Verified", { exact: true }).first().waitFor();
-  await shot("run");
-  await page.setViewportSize({ width: 540, height: 420 });
-  await page.locator(".dock").first().waitFor({ state: "detached" });
-  await shot("run-compact");
-  await radio("Changes").click();
-  await page.getByText("src/shop/cart.py", { exact: true }).first().waitFor();
-  await shot("diff");
-  await radio("Changes").press("ArrowRight");
-  await page.setViewportSize({ width: 1280, height: 820 });
-  await page.getByText("Updated cart.py.").waitFor();
-  await shot("agent");
-  await button("Take changes").click();
-  await shot("confirm-take");
-  await button("Apply to checkout").click();
-  await page.getByText("Applied 1 file", { exact: true }).waitFor();
-  await shot("taken");
-  await button("Review and commit").click();
-  await page.getByRole("heading", { name: "Changes", level: 1 }).waitFor();
-  await page.getByRole("button", { name: /^Branch: main/ }).click();
-  await page.getByLabel("Find or create a branch").fill("discount-limit");
-  await shot("branches");
-  await button("Create").click();
-  await page.getByRole("button", { name: /^Branch: discount-limit/ }).waitFor();
-  await page.getByRole("button", { name: "src/shop/cart.py", exact: true }).click();
-  await page.getByRole("region", { name: "Changes to src/shop/cart.py" }).waitFor();
-  await shot("changes");
-  await button("Stage src/shop/cart.py").click();
-  await button("Suggest a message").click();
-  await page.getByText("From run #2.").waitFor();
-  await shot("commit");
-  await button("Commit 1 file").click();
-  await page.getByText(/^Committed /).waitFor();
-  await button("Push 1 commit").click();
-  await page.getByText("a new branch", { exact: false }).waitFor();
-  await shot("push");
-  await page.locator(".confirmation").getByRole("button", { name: "Push 1 commit" }).click();
-  await page.getByText("up to date with origin/discount-limit").waitFor();
-  await radio("History").click();
-  await page.locator("main").getByRole("button", { name: /Reject discounts/ }).first().click();
-  await page.getByRole("region", { name: "Changes to src/shop/cart.py" }).waitFor();
-  await shot("history");
-  await page.setViewportSize({ width: 540, height: 420 });
-  await page.locator(".dock").first().waitFor({ state: "detached" });
-  await shot("history-compact");
-  await page.setViewportSize({ width: 1280, height: 820 });
-  // From here the remote has a GitHub address and a scripted gh answers for it. Nothing pushes.
-  const git = (...args) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
-  git("remote", "set-url", "origin", "https://github.com/acme/shop.git");
-  const gh = (change) => {
-    const path = join(home, "gh.json");
-    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), ...change }));
-  };
-  await page.keyboard.press("Meta+2");
-  await page.getByText("gh auth login --hostname github.com").waitFor();
-  await shot("pulls-signed-out");
-  gh({ signed_in: true, head: git("rev-parse", "HEAD") });
-  await button("Check again").click();
-  await page.getByRole("button", { name: /Cap discounts/ }).waitFor();
-  await shot("pulls");
-  await page.getByRole("button", { name: /Cap discounts/ }).click();
-  await page.getByText("CI failed: ci / lint.").waitFor();
-  await shot("pull");
-  await page.getByLabel("Reply").fill("Negative values are rejected now.");
-  await button("Post reply to GitHub").click();
-  await button("Post reply to GitHub").waitFor({ state: "detached" });
-  await radio("Changes").click();
-  await page.getByText("percent = min(percent, 100)").waitFor();
-  await radio("Evidence").click();
-  await button("Review this pull request").click();
-  await page.getByText("A negative percent raises the total.").waitFor();
-  await shot("pull-review");
-  await button("Add to comment").click();
-  assert.match(await page.getByLabel("Comment", { exact: true }).inputValue(), /A negative percent/);
-  await page.setViewportSize({ width: 540, height: 420 });
-  await page.locator(".dock").first().waitFor({ state: "detached" });
-  await shot("pull-compact");
-  await page.setViewportSize({ width: 1280, height: 820 });
-  await button("Prepare a fix").click();
-  assert.match(await field.inputValue(), /What about a negative percent/);
-  await field.fill("");
-  await page.keyboard.press("Meta+2");
-  await button("New pull request").click();
-  await page.getByText(/verification part comes from run #2/).waitFor();
-  await page.getByLabel("Title").fill("Reject discounts above 100%");
-  await shot("pull-new");
-  await button("Create on GitHub").click();
-  await page.getByRole("heading", { name: "Reject discounts above 100%" }).waitFor();
-  await radio("Evidence").click();
-  await page.getByText("run #2", { exact: true }).waitFor();
-  await shot("pull-evidence");
-  const published = readFileSync(join(home, "gh.jsonl"), "utf8")
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line).argv)
-    .filter((argv) => ["create", "comment"].includes(argv[1]) || argv.includes("POST"));
-  assert.equal(published.length, 2, "only the reply and the pull request were published");
-  await page.keyboard.press("Meta+3");
-  await page.getByRole("heading", { name: "Usage", level: 1 }).waitFor();
-  await page.getByText("1 of 2 runs taken").waitFor();
-  await page.getByText("5-hour limit").waitFor();
-  await page.getByRole("img", { name: /: \d/ }).last().focus();
-  await shot("usage");
-  await radio("All projects").click();
-  await button("Export").click();
-  await page.getByText(/^Saved /).waitFor();
-  assert.match(readFileSync(repo + "-usage.csv", "utf8"), /implement,codex/);
-  await page.setViewportSize({ width: 540, height: 420 });
-  await page.locator(".dock").first().waitFor({ state: "detached" });
-  await shot("usage-compact");
-  await page.setViewportSize({ width: 1280, height: 820 });
-
-  // Project: memory, permissions, setup.
-  await page.keyboard.press("Meta+4");
-  await page.getByText("No facts yet.", { exact: false }).waitFor();
-  await button("Add a fact").click();
-  await page.getByLabel("Fact", { exact: true }).fill("Prices are stored in cents.");
-  await page.getByLabel("File it rests on, optional").fill("nope.py");
-  await button("Save fact").click();
-  await page.getByText(/nope.py is not a readable file/).waitFor();
-  await page.getByLabel("File it rests on, optional").fill("src/shop/cart.py");
-  await shot("memory-add");
-  await button("Save fact").click();
-  await button(/^Forget: Prices/).waitFor();
-  const cart = join(repo, "src/shop/cart.py");
-  const source = readFileSync(cart, "utf8");
-  writeFileSync(cart, source + "\n# later\n");
-  await page.keyboard.press("Meta+1");
-  await page.keyboard.press("Meta+4");
-  await button(/^Still true/).waitFor();
-  await page.getByText(/Recent changes/).click();
-  await shot("memory");
-  await button(/^Still true/).click();
-  await button(/^Still true/).waitFor({ state: "detached" });
-  writeFileSync(cart, source);
-  await button(/^Forget: Prices/).click();
-  await button("Undo: Forgotten").click();
-  await button("Undo: Undone").waitFor();
-  await radio("Permissions").click();
-  await button("Revoke trust").waitFor();
-  await shot("project-permissions");
-  await radio("Setup").click();
-  await button("Check again").waitFor();
-  await page.getByText(/Passed checks/).waitFor();
-  await shot("project-setup");
-
-  // A second project: its list is empty, and search still finds the first one's runs.
-  await page.evaluate((path) => window.rpc("projects.add", { repo: path }), join(home, "notes"));
-  await page.reload();
-  await page.locator("aside button").filter({ hasText: "notes" }).click();
-  await page.getByText("No runs yet.").waitFor();
-  await page.keyboard.press("Meta+k");
-  await page.getByRole("combobox").fill("discounts above");
-  await page.getByRole("option").filter({ hasText: "shop" }).first().waitFor();
-  await shot("search");
-  await page.getByRole("option").filter({ hasText: "#2" }).click();
-  await page.getByLabel("Run phases").waitFor();
-  assert.match(await page.locator(".toolbar").innerText(), /shop/);
-  await page.locator("aside button").filter({ hasText: "notes" }).click();
-  await page.keyboard.press("Meta+4");
-  await button("Remove from list").click();
-  await shot("project-remove");
-  await page.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();
-  await page.locator("aside button").filter({ hasText: "notes" }).waitFor({ state: "detached" });
-  await page.keyboard.press("Meta+3");
-  await page.locator("main").getByRole("button", { name: /cart/ }).first().click();
-  await page.getByLabel("Run phases").waitFor();
-  await page.locator("nav[aria-label=Workspace] button").filter({ hasText: "#1" }).click();
-  await button("Drop run").click();
-  await shot("confirm-drop");
-  await page.keyboard.press("Escape");
-  await button("Drop run").click();
-  await button("Delete worktree").click();
-  await page.getByText("Dropped", { exact: true }).first().waitFor();
-  await shot("dropped");
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.setViewportSize({ width: 540, height: 420 });
-  await page.locator(".dock").first().waitFor({ state: "detached" });
-  await button("Toggle navigation").click();
-  await page.locator("dialog[open]").waitFor();
-  await shot("navigation");
-  await button("New task").click();
-  await field.waitFor();
-  await shot("compact");
-  await page.getByText("Example task", { exact: true }).click();
-  await button("Use example").click();
-  assert.match(await field.inputValue(), /100%/);
-  await field.press("Meta+Enter");
-  await page.getByText("plan ready", { exact: true }).first().waitFor();
-  await button("Run settings").click();
-  await page.getByRole("dialog").getByText("Start run").waitFor();
-  await shot("compact-start");
-  await page.keyboard.press("Escape");
-  const savedText = await field.inputValue();
-  await button("Toggle navigation").click();
-  await page.getByLabel("Filter runs").fill("#2");
-  await page.locator("nav[aria-label=Workspace] button").filter({ hasText: "#2" }).click();
-  await page.getByLabel("Run phases").waitFor();
-  await page.keyboard.press("Meta+n");
-  assert.equal(await field.inputValue(), savedText);
-  for (const state of ["starting", "missing", "outdated", "stopped"]) {
-    await page.evaluate((value) => (location.hash = value), state);
+  if (part === "shell") {
+    await shot("welcome");
+    await page.locator(".dog .tail-mid").first().click();
+    await page.locator(".dog[data-hop]").waitFor();
+    await page.locator(".dog[data-hop]").waitFor({ state: "detached" });
+    await button("How it works").click();
+    await page.getByRole("dialog", { name: "How JAMNIK works" }).waitFor();
+    await shot("guide");
+    await page.keyboard.press("Escape");
+    await button("Settings").click();
+    await settings.waitFor();
+    await shot("settings");
+    await settings.getByRole("button", { name: "Dark", exact: true }).click();
+    await page.waitForSelector('html[data-theme="dark"]');
+    await radio("Large").click();
+    await page.getByRole("switch", { name: "Reduce motion" }).click();
+    await settings.getByRole("button", { name: "Runs", exact: true }).click();
+    await radio(/^3$/).click();
+    await shot("settings-runs");
     await page.reload();
-    await page.getByRole("heading", { level: 1 }).waitFor();
-    if (state !== "starting") await button("Retry").waitFor();
-    await shot("core-" + state);
+    await button("Open repository").waitFor();
+    await page.keyboard.press("Meta+,");
+    await settings.waitFor();
+    assert.equal(await radio("Large").getAttribute("aria-checked"), "true");
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+    await page.setViewportSize({ width: 540, height: 420 });
+    await shot("settings-compact");
+    await page.getByRole("switch", { name: "Wrap long lines in output" }).click();
+    await shot("settings-nowrap");
+    await settings.getByRole("button", { name: "Light", exact: true }).click();
+    await page.waitForSelector('html[data-theme="light"]');
+    await button("Reset appearance").click();
+    await settings.getByRole("button", { name: "Shortcuts" }).click();
+    await shot("settings-keys");
+    await settings.getByRole("button", { name: "Runs", exact: true }).click();
+    assert.equal(await radio(/^3$/).getAttribute("aria-checked"), "true");
+    await button("Reset run defaults").click();
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await button("Commands").click();
+    await page.getByRole("option", { name: "Dark" }).click();
+    await page.waitForSelector('html[data-theme="dark"]');
+    await button("Commands").click();
+    await page.getByText("Match the system").click();
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.waitForSelector('html[data-theme="dark"]');
+    await shot("welcome-dark");
+    await page.emulateMedia({ colorScheme: "light" });
+    for (const state of ["starting", "missing", "outdated", "stopped"]) {
+      await page.evaluate((value) => (location.hash = value), state);
+      await page.reload();
+      await page.getByRole("heading", { level: 1 }).waitFor();
+      if (state !== "starting") await button("Retry").waitFor();
+      await shot("core-" + state);
+    }
+    await page.addInitScript(() =>
+      Object.defineProperty(window, "localStorage", {
+        get() {
+          throw new Error("storage disabled");
+        },
+      }),
+    );
+    await page.reload();
+    await button("Settings").click();
+    await settings.getByRole("button", { name: "Dark", exact: true }).click();
+    await page.waitForSelector('html[data-theme="dark"]');
+    await page.getByText(/Could not save preferences/).waitFor();
+    await shot("storage-unavailable");
+  } else if (part === "plan") {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await button("Open repository").click();
+    await field.fill("Reject discounts above 100% in cart.py. Keep existing APIs unchanged.");
+    await page.getByText("Readiness", { exact: true }).waitFor();
+    await page.getByText("Passed checks", { exact: false }).first().waitFor();
+    await shot("compose");
+    await button("Review repository permissions").click();
+    await button("Trust repository").waitFor();
+    await shot("permissions");
+    await button("Commands").click();
+    await page.getByRole("option", { name: /Settings/ }).click();
+    const section = (name) => settings.getByRole("navigation").getByRole("button", { name });
+    await section("System").click();
+    await settings.getByText("Your data").waitFor();
+    await shot("settings-system");
+    await section("Models").click();
+    await settings.getByText("Signed in with Fixture").waitFor();
+    await shot("settings-models");
+    const role = (name) => settings.getByRole("button", { name: new RegExp("^" + name + ":") });
+    const picker = page.locator(".popover:popover-open");
+    await role("Implementation").click();
+    await picker.getByRole("radio", { name: "Claude Code" }).click();
+    await picker.getByText(/Claude Code is not installed/).waitFor();
+    await page.keyboard.press("Escape");
+    await settings.getByText("Review", { exact: true }).waitFor();
+    await button("Close Settings").click();
+    await page.getByText(/Claude Code is not installed/).first().waitFor();
+    assert.ok(await button("Start run").isDisabled());
+    await button("Settings").click();
+    await section("Models").click();
+    await settings.getByRole("button", { name: "Reset" }).first().click();
+    await role("Implementation").filter({ hasText: "Codex" }).waitFor();
+    await button("Close Settings").click();
+    const agentPicker = page.getByRole("button", { name: /^Agent for this task:/ });
+    await agentPicker.click();
+    await picker.getByRole("radio", { name: /Fixture Small/ }).click();
+    await picker.getByRole("radio", { name: "high" }).click();
+    await shot("model-picker");
+    await picker.getByRole("button", { name: "shop" }).click();
+    await agentPicker.filter({ hasText: "GPT Fixture Small · high" }).waitFor();
+    await field.press("Meta+Enter");
+    await radio("Agent prompt").waitFor();
+    await shot("spec");
+    await page.getByText("Plan ready", { exact: true }).first().scrollIntoViewIfNeeded();
+    await shot("spec-detail");
+    await radio("Agent prompt").click();
+    await shot("prompt");
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: async (text) => {
+            window.copied = text;
+          },
+        },
+      }),
+    );
+    await button("Copy prompt").click();
+    await page.getByText("Copied", { exact: true }).waitFor();
+    assert.match(await page.evaluate(() => window.copied), /Reject discounts/);
+    await field.fill("Reject discounts above 100% in cart.py. Preserve the public API.");
+    await page.getByText(/The request changed since/).waitFor();
+    await button("Recompile").click();
+    await page.getByText(/The request changed since/).waitFor({ state: "hidden" });
+    await radio("Agent prompt").click();
+    await button("Commands").click();
+    await page.getByRole("combobox").waitFor();
+    await shot("palette");
+    await page.getByRole("option", { name: "Dark" }).click();
+    await page.waitForSelector('html[data-theme="dark"]');
+    await page.locator(".document").evaluate((el) => (el.scrollTop = 0));
+    await shot("new-task-dark");
+    for (const [width, height] of [
+      [540, 420],
+      [849, 560],
+      [850, 600],
+      [1119, 650],
+      [1120, 680],
+      [1920, 1080],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForFunction(
+        (w) =>
+          !!document.querySelector(".dock.navigation") === w >= 850 &&
+          !!document.querySelector(".dock.inspector") === w >= 1120,
+        width,
+      );
+      await shot("spec-" + width);
+      if (width < 1120) {
+        await button("Toggle the inspector").click();
+        await page.locator("dialog[open]").waitFor();
+        await shot("drawer-" + width);
+        await page.keyboard.press("Escape");
+      }
+    }
+    // Work stays as it was left: the plan, its open tab, and the request.
+    await page.keyboard.press("Meta+4");
+    await page.getByRole("heading", { name: "Usage", level: 1 }).waitFor();
+    await page.keyboard.press("Meta+1");
+    assert.equal(await radio("Agent prompt").getAttribute("aria-checked"), "true");
+    assert.match(await field.inputValue(), /Preserve the public API/);
+    const handle = page.getByRole("separator", { name: "Resize navigation" });
+    const before = Number(await handle.getAttribute("aria-valuenow"));
+    await handle.press("ArrowRight");
+    assert.equal(Number(await handle.getAttribute("aria-valuenow")), before + 12);
+    await button("Toggle navigation").click();
+    await page.locator(".dock.navigation").waitFor({ state: "detached" });
+    await button("Toggle navigation").click();
+  } else {
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await button("Open repository").click();
+    await field.fill("Reject discounts above 100% in cart.py. Preserve the public API.");
+    await field.press("Meta+Enter");
+    await button("Trust repository").click();
+    await page.getByRole("switch").click();
+    await button("Start run").click();
+    await page.getByLabel("Run phases").waitFor();
+    await button("Retry with the same spec").waitFor();
+    await shot("limit");
+    await button("Retry with the same spec").click();
+    await button("Cancel run").waitFor();
+    // Wait in Node, not in the page: an exposed function returns a Promise there, which is always
+    // truthy, so a page-side wait passed at once and on a slow machine the cancel landed before
+    // the agent started.
+    const calls = () => readFileSync(join(home, "calls.jsonl"), "utf8").trim().split("\n").length;
+    for (const deadline = Date.now() + 12000; calls() < 2; ) {
+      assert.ok(Date.now() < deadline, "the retried run's agent never started");
+      await new Promise((done) => setTimeout(done, 50));
+    }
+    await page.locator('main .dog[data-mood="digging"]').waitFor();
+    await shot("working");
+    await button("Cancel run").click();
+    await button(/Resume from/).waitFor();
+    await shot("interrupted");
+    await button(/Resume from/).click();
+    // A run that ends out of sight says so, and leads back to itself.
+    await page.keyboard.press("Meta+2");
+    await button("Open run").waitFor();
+    await shot("notice");
+    await button("Open run").click();
+    await button("Open run").waitFor({ state: "detached" });
+    await button("Take changes").waitFor();
+    await page.locator(".dog .bone").waitFor();
+    await shot("run");
+    await page.setViewportSize({ width: 540, height: 420 });
+    await page.locator(".dock").first().waitFor({ state: "detached" });
+    await shot("run-compact");
+    await radio("Changes").click();
+    await page.getByText("src/shop/cart.py", { exact: true }).first().waitFor();
+    await shot("diff");
+    await radio("Changes").press("ArrowRight");
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await page.getByText("Updated cart.py.").waitFor();
+    await shot("agent");
+    await button("Take changes").click();
+    await shot("confirm-take");
+    await button("Apply to checkout").click();
+    await page.getByText("Applied 1 file", { exact: true }).waitFor();
+    await shot("taken");
+    await button("Review and commit").click();
+    await page.getByRole("heading", { name: "Changes", level: 1 }).waitFor();
+    await page.getByRole("region", { name: "Changes to src/shop/cart.py" }).waitFor();
+    await page.getByRole("button", { name: /^Branch: main/ }).click();
+    await page.getByLabel("Find or create a branch").fill("discount-limit");
+    await shot("branches");
+    await button("Create").click();
+    await page.getByRole("button", { name: /^Branch: discount-limit/ }).waitFor();
+    await page.getByRole("button", { name: "src/shop/cart.py", exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Copy path" }).waitFor();
+    await shot("context-menu");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "src/shop/cart.py", exact: true }).click();
+    await page.getByRole("region", { name: "Changes to src/shop/cart.py" }).waitFor();
+    await shot("changes");
+    await button("Stage src/shop/cart.py").click();
+    await button("Suggest a message").click();
+    await page.getByText("From run #2.").waitFor();
+    await shot("commit");
+    await button("Commit 1 file").click();
+    await page.getByText(/^Committed /).waitFor();
+    await button("Push 1 commit").click();
+    await page.getByText("a new branch", { exact: false }).waitFor();
+    await shot("push");
+    await page.locator(".confirmation").getByRole("button", { name: "Push 1 commit" }).click();
+    await page.getByText("up to date with origin/discount-limit").waitFor();
+    await radio("History").click();
+    await page.locator(".pane [data-row]:visible").filter({ hasText: "Reject discounts" }).first().click();
+    await page.getByRole("region", { name: "Changes to src/shop/cart.py" }).waitFor();
+    await shot("history");
+    await page.setViewportSize({ width: 540, height: 420 });
+    await shot("history-compact");
+    await button("History").click();
+    await shot("history-list-compact");
+    await page.setViewportSize({ width: 1280, height: 820 });
+    // From here the remote has a GitHub address and a scripted gh answers for it. Nothing pushes.
+    const git = (...args) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+    git("remote", "set-url", "origin", "https://github.com/acme/shop.git");
+    const gh = (change) => {
+      const path = join(home, "gh.json");
+      writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), ...change }));
+    };
+    await page.keyboard.press("Meta+3");
+    await page.getByText("gh auth login --hostname github.com").waitFor();
+    await shot("pulls-signed-out");
+    gh({ signed_in: true, head: git("rev-parse", "HEAD") });
+    await button("Check again").click();
+    await page.getByRole("button", { name: /Cap discounts/ }).waitFor();
+    await shot("pulls");
+    await page.getByRole("button", { name: /Cap discounts/ }).click();
+    await page.getByText("CI failed: ci / lint.").waitFor();
+    await shot("pull");
+    await page.getByLabel("Reply").fill("Negative values are rejected now.");
+    await button("Post reply to GitHub").click();
+    await button("Post reply to GitHub").waitFor({ state: "detached" });
+    await radio("Changes").click();
+    await page.getByText("percent = min(percent, 100)").waitFor();
+    await radio("Evidence").click();
+    await button("Review this pull request").click();
+    await page.getByText("A negative percent raises the total.").waitFor();
+    await shot("pull-review");
+    await button("Add to comment").click();
+    assert.match(await page.getByLabel("Comment", { exact: true }).inputValue(), /A negative percent/);
+    await page.setViewportSize({ width: 540, height: 420 });
+    await shot("pull-compact");
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await button("Prepare a fix").click();
+    await field.waitFor();
+    assert.match(await field.inputValue(), /What about a negative percent/);
+    await field.fill("");
+    await page.keyboard.press("Meta+3");
+    await button("New pull request").click();
+    await page.getByText(/verification part comes from run #2/).waitFor();
+    await page.getByLabel("Title").fill("Reject discounts above 100%");
+    await shot("pull-new");
+    await button("Create on GitHub").click();
+    await page.getByRole("heading", { name: "Reject discounts above 100%" }).waitFor();
+    await radio("Evidence").click();
+    await page.getByText("run #2", { exact: true }).waitFor();
+    await shot("pull-evidence");
+    const published = readFileSync(join(home, "gh.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line).argv)
+      .filter((argv) => ["create", "comment"].includes(argv[1]) || argv.includes("POST"));
+    assert.equal(published.length, 2, "only the reply and the pull request were published");
+    await page.keyboard.press("Meta+4");
+    await page.getByRole("heading", { name: "Usage", level: 1 }).waitFor();
+    await page.getByText("1 of 2 runs taken").waitFor();
+    await page.getByText("5-hour limit").waitFor();
+    await page.getByRole("img", { name: /: \d/ }).last().focus();
+    await shot("usage");
+    await radio("All projects").click();
+    await button("Export").click();
+    await page.getByText(/^Saved /).waitFor();
+    assert.match(readFileSync(repo + "-usage.csv", "utf8"), /implement,codex/);
+    await page.setViewportSize({ width: 540, height: 420 });
+    await shot("usage-compact");
+    await page.setViewportSize({ width: 1280, height: 820 });
+
+    // Project: memory, permissions, setup.
+    await page.keyboard.press("Meta+5");
+    await page.getByText("No facts yet.", { exact: false }).waitFor();
+    await button("Add a fact").click();
+    await page.getByLabel("Fact", { exact: true }).fill("Prices are stored in cents.");
+    await page.getByLabel("File it rests on, optional").fill("nope.py");
+    await button("Save fact").click();
+    await page.getByText(/nope.py is not a readable file/).waitFor();
+    await page.getByLabel("File it rests on, optional").fill("src/shop/cart.py");
+    await shot("memory-add");
+    await button("Save fact").click();
+    await button(/^Forget: Prices/).waitFor();
+    const cart = join(repo, "src/shop/cart.py");
+    const source = readFileSync(cart, "utf8");
+    writeFileSync(cart, source + "\n# later\n");
+    await page.keyboard.press("Meta+2");
+    await page.keyboard.press("Meta+5");
+    await button(/^Still true/).waitFor();
+    await page.getByText(/Recent changes/).click();
+    await shot("memory");
+    await button(/^Still true/).click();
+    await button(/^Still true/).waitFor({ state: "detached" });
+    writeFileSync(cart, source);
+    await button(/^Forget: Prices/).click();
+    await button("Undo: Forgotten").click();
+    await button("Undo: Undone").waitFor();
+    await radio("Permissions").click();
+    await button("Revoke trust").waitFor();
+    await shot("project-permissions");
+    await radio("Setup").click();
+    await button("Check again").waitFor();
+    await page.locator("main .arrive:visible").getByText(/Passed checks/).waitFor();
+    await shot("project-setup");
+
+    // A second project: its list is empty, and search still finds the first one's runs.
+    await page.evaluate((path) => window.rpc("projects.add", { repo: path }), join(home, "notes"));
+    await page.reload();
+    await project("notes");
+    await page.getByText("No runs yet.", { exact: false }).waitFor();
+    await page.keyboard.press("Meta+k");
+    await page.getByRole("combobox").fill("discounts above");
+    await page.getByRole("option").filter({ hasText: "shop" }).first().waitFor();
+    await shot("search");
+    await page.getByRole("option").filter({ hasText: "#2" }).click();
+    await page.getByLabel("Run phases").waitFor();
+    await button("Project: shop").waitFor();
+    await project("notes");
+    await page.keyboard.press("Meta+5");
+    await button("Remove from list").click();
+    await shot("project-remove");
+    await page.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();
+    await button("Project: shop").waitFor();
+    await page.keyboard.press("Meta+4");
+    await page.locator("main table").getByRole("button", { name: /cart/ }).first().click();
+    await page.getByLabel("Run phases").waitFor();
+    await page.locator("nav[aria-label=Runs] button").filter({ hasText: "#1" }).click();
+    await button("Drop run").click();
+    await shot("confirm-drop");
+    await page.keyboard.press("Escape");
+    await button("Drop run").click();
+    await button("Delete worktree").click();
+    await page.getByText("Dropped", { exact: true }).first().waitFor();
+    await shot("dropped");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 540, height: 420 });
+    await page.locator(".dock").first().waitFor({ state: "detached" });
+    await button("Toggle navigation").click();
+    await page.locator("dialog[open]").waitFor();
+    await shot("navigation");
+    await button("New task").click();
+    await field.waitFor();
+    await shot("compact");
+    await button("Use an example").click();
+    assert.match(await field.inputValue(), /100%/);
+    await field.press("Meta+Enter");
+    await page.getByText("Plan ready", { exact: true }).first().waitFor();
+    await button("Run settings").click();
+    await page.getByRole("dialog").getByText("Start run").waitFor();
+    await shot("compact-start");
+    await page.keyboard.press("Escape");
+    const savedText = await field.inputValue();
+    await button("Toggle navigation").click();
+    await page.locator("nav[aria-label=Runs] button").filter({ hasText: "#2" }).click();
+    await page.getByLabel("Run phases").waitFor();
+    await page.keyboard.press("Meta+n");
+    assert.equal(await field.inputValue(), savedText);
   }
-  await page.addInitScript(() =>
-    Object.defineProperty(window, "localStorage", {
-      get() {
-        throw new Error("storage disabled");
-      },
-    }),
-  );
-  await page.reload();
-  await button("Settings").click();
-  await settings.getByRole("button", { name: "Dark", exact: true }).click();
-  await page.waitForSelector('html[data-theme="dark"]');
-  await page.getByText(/Could not save preferences/).waitFor();
-  await shot("storage-unavailable");
   assert.deepEqual(errors, []);
 } catch (e) {
-  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, "failure.png") });
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `failure-${part}.png`) });
   throw e;
 } finally {
   core.stdin.end();
   await browser.close();
-  rmSync(home, { recursive: true, force: true });
+  rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); // Core may still be writing
 }

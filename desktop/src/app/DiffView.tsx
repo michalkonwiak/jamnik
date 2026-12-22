@@ -1,15 +1,15 @@
 import { useMemo, useState } from "react";
 import { type DiffFile, parseDiff } from "../core/diff";
 import { OutputRows } from "../ui/Output";
-import { Empty } from "../ui/kit";
+import { Empty, Glyph } from "../ui/kit";
 
 const COLLAPSE_OVER = 400;
 
 const ROW = {
-  add: "bg-confirmed-soft/70",
-  del: "bg-refuted-soft/70",
+  add: "bg-confirmed-soft",
+  del: "bg-refuted-soft",
   ctx: "",
-  hunk: "bg-sunken/80 text-faint",
+  hunk: "bg-ink/6 text-faint",
   meta: "text-faint",
 } as const;
 
@@ -27,12 +27,12 @@ export function DiffView({
   const files = useMemo(() => parseDiff(text), [text]);
   if (files.length === 0) return <Empty>{empty}</Empty>;
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-7">
       {files.map((f) => (
         <FileDiff key={f.path} file={f} />
       ))}
       {truncated && (
-        <p className="font-mono text-[11px] text-running">
+        <p className="text-[12px] text-running">
           The diff is too large to show in full.
         </p>
       )}
@@ -43,25 +43,21 @@ export function DiffView({
 function FileDiff({ file }: { file: DiffFile }) {
   const [open, setOpen] = useState(file.lines.length <= COLLAPSE_OVER);
   return (
-    <section className="overflow-hidden rounded-[10px] border border-line bg-raised">
+    <section className="min-w-0">
       <button
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        className="flex w-full items-center gap-3 border-b border-line bg-surface px-3.5 py-2 text-left"
+        className="flex w-full items-center gap-3 pb-2 text-left"
       >
-        <svg
-          viewBox="0 0 16 16"
-          className={`size-3 text-faint transition-transform ${open ? "rotate-90" : ""}`}
-          aria-hidden
-        >
-          <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.6" />
-        </svg>
-        <span className="selectable truncate font-mono text-[12px]">{file.path}</span>
-        {file.status !== "modified" && (
-          <span className="font-mono text-[10.5px] text-faint uppercase">{file.status}</span>
-        )}
-        <span className="ml-auto flex gap-2 font-mono text-[11px]">
+        <Glyph
+          name="right"
+          size={8}
+          className={`text-faint transition-transform duration-150 ${open ? "rotate-90" : ""}`}
+        />
+        <span className="selectable min-w-0 truncate font-mono text-[11.5px]">{file.path}</span>
+        {file.status !== "modified" && <span className="text-[12px] text-faint">{file.status}</span>}
+        <span className="ml-auto flex shrink-0 gap-2.5 font-mono text-[11px]">
           <span className="text-confirmed">+{file.added}</span>
           <span className="text-refuted">−{file.removed}</span>
         </span>
@@ -75,8 +71,11 @@ function FileDiff({ file }: { file: DiffFile }) {
 export function DiffLines({
   file,
   action,
+  tall,
 }: {
   file: DiffFile;
+  /** The only thing on the page, so it may fill it. */
+  tall?: boolean;
   action?: { label: string; disabled: boolean; onHunk: (index: number) => void };
 }) {
   const rows = useMemo(() => {
@@ -84,9 +83,10 @@ export function DiffLines({
     return file.lines.map((line) => ({ ...line, index: line.kind === "hunk" ? ++hunk : -1 }));
   }, [file]);
   return (
-    <div className="font-mono text-[12px] leading-[21px]">
+    <div className="bg-raised font-mono text-[11px] leading-[21px]">
       <OutputRows
         rows={rows}
+        tall={tall}
         label={`Changes to ${file.path}`}
         render={(line) => (
           <div className={`grid grid-cols-[6ch_6ch_2ch_minmax(0,1fr)_auto] ${ROW[line.kind]}`}>
@@ -105,7 +105,7 @@ export function DiffLines({
                 type="button"
                 disabled={action.disabled}
                 onClick={() => action.onHunk(line.index)}
-                className="px-3 font-sans text-muted hover:text-ink disabled:opacity-50"
+                className="link px-3 font-sans text-[12px] tracking-normal text-ink disabled:opacity-50"
               >
                 {action.label}
               </button>
