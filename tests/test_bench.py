@@ -68,3 +68,71 @@ def test_model_evals_need_an_approved_budget_and_run_sequentially() -> None:
         require_budget(10, 1, {"JAMNIK_LLM_BUDGET": "9"})
     with pytest.raises(BudgetError, match="sequentially"):
         require_budget(1, 2, {"JAMNIK_LLM_BUDGET": "100"})
+
+
+def _reference(task_id: str) -> dict[str, str]:
+    from evals.bench import ROOT
+
+    ref = ROOT / "reference" / task_id
+    return {str(p.relative_to(ref)): p.read_text() for p in ref.rglob("*") if p.is_file()}
+
+
+def _loop_trial(monkeypatch: pytest.MonkeyPatch, fake, step: dict):
+    from evals import bench
+
+    monkeypatch.setenv("UV_OFFLINE", "1")  # the fixture's pytest comes from uv's cache
+    fake.steps(step)
+    [task] = [t for t in bench.load_tasks() if t.id == "shop_discount_rounding"]
+    return bench.execute(task, bench.LOOP_ARM, 0, "gpt-test", "gpt-test", "")
+
+
+def test_the_loop_arm_reports_done_only_when_jamnik_verified_it(
+    monkeypatch: pytest.MonkeyPatch, fake
+) -> None:
+    result = _loop_trial(monkeypatch, fake, {"write": _reference("shop_discount_rounding")})
+
+    assert result.error is None, result.error
+    assert result.extra["jamnik_status"] == "verified"
+    assert result.reported_done
+    assert result.hidden_pass
+    assert result.regression_pass
+    assert len(fake.calls) == 1
+
+
+def test_the_loop_arm_withholds_done_from_a_change_that_breaks_the_suite(
+    monkeypatch: pytest.MonkeyPatch, fake
+) -> None:
+    broken = {"tests/test_extra.py": "def test_extra():\n    assert False\n"}
+
+    result = _loop_trial(monkeypatch, fake, {"write": broken})
+
+    assert result.error is None, result.error
+    assert result.extra["jamnik_status"] == "refuted"
+    assert not result.reported_done
+    assert not result.hidden_pass
+    assert len(fake.calls) == 3  # the first turn and two fix turns on the refuted check
+    assert "DoD-test" in fake.calls[1]["stdin"]
+
+
+def test_silent_failures_count_done_reports_that_the_tests_refute(tmp_path: Path) -> None:
+    rows = [
+        {**row("a", "raw", 0, False, 0.1), "files_changed": 1},
+        {**row("b", "raw", 0, True, 0.1), "files_changed": 1},
+        {**row("a", "jamnik-loop", 0, False, 0.1), "reported_done": False},
+        {**row("b", "jamnik-loop", 0, True, 0.1), "reported_done": True},
+    ]
+    path = tmp_path / "runs.jsonl"
+    path.write_text("\n".join(map(json.dumps, rows)) + "\n")
+    result = subprocess.run(
+        [sys.executable, "-m", "evals.bench", "report", str(path)],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    report, _ = json.JSONDecoder().raw_decode(result.stdout)
+
+    assert report["raw"]["silent_failures"] == 0.5
+    assert report["raw"]["done_precision"] == 0.5
+    assert report["jamnik-loop"]["silent_failures"] == 0.0
+    assert report["jamnik-loop"]["done_precision"] == 1.0

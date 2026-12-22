@@ -46,7 +46,12 @@ ROOT = Path(__file__).parent / "outcome"
 RUNS = ROOT / "runs"
 PROJECT = ROOT.parents[1]
 HIDDEN_DIR = ".bench_hidden"
-ARMS = ("raw", "jamnik", "pstack", "jamnik+pstack", "jamnik-offline")
+ARMS = ("raw", "jamnik", "pstack", "jamnik+pstack", "jamnik-offline", "jamnik-loop")
+# The headless loop: offline spec, the agent in a worktree, the fixture's own checks before
+# and after, fix turns on refuted checks, and JAMNIK's verdict. The other arms only change the
+# prompt; this one measures what the agent cannot do for itself.
+LOOP_ARM = "jamnik-loop"
+LOOP_LIMITS = {"max_rounds": 2}
 MODEL_COMPILE_ARMS = ("jamnik", "jamnik+pstack")
 MODEL = "gpt-6.2-sol"
 PSTACK_SKILL = Path.home() / ".agents/skills/poteto-mode/SKILL.md"
@@ -89,6 +94,10 @@ class Result:
     prompt_chars: int = 0
     error: str | None = None
     final_message: str = ""
+    # What the user is told: for a prompt-only arm, the agent ended with a change; for the loop,
+    # JAMNIK's verdict was `verified`. A "done" whose hidden or original tests fail is a silent
+    # failure: the user would have shipped it.
+    reported_done: bool = False
     extra: dict[str, Any] = field(default_factory=dict[str, Any])
 
     @property
@@ -336,6 +345,16 @@ def execute(
         try:
             workdir = prepare(task, Path(tmp) / task.repo)
             baseline = sh(["git", "rev-parse", "HEAD"], workdir, check=True).stdout.strip()
+            if arm == LOOP_ARM:
+                workdir = loop_trial(task, workdir, model, result)
+                result.files_changed, result.lines_changed = diff_stats(workdir, baseline)
+                result.extra["diff"] = sh(["git", "diff", "--cached", baseline], workdir).stdout[
+                    -6000:
+                ]
+                result.hidden_pass, result.regression_pass, tail = grade(task, workdir)
+                result.extra["hidden_tail"] = tail
+                result.seconds = time.monotonic() - start
+                return result
             text = (
                 spec_prompt(task, workdir, compile_model, result, offline=arm == "jamnik-offline")
                 if "jamnik" in arm
@@ -361,6 +380,7 @@ def execute(
             if turn.error:
                 result.error = f"agent error: {turn.error[-300:]}"
             result.files_changed, result.lines_changed = diff_stats(workdir, baseline)
+            result.reported_done = result.error is None and result.files_changed > 0
             result.extra["diff"] = sh(["git", "diff", "--cached", baseline], workdir).stdout[-6000:]
             result.hidden_pass, result.regression_pass, tail = grade(task, workdir)
             result.extra["hidden_tail"] = tail
@@ -370,6 +390,70 @@ def execute(
             result.error = f"{type(e).__name__}: {e}"[:500]
     result.seconds = time.monotonic() - start
     return result
+
+
+def loop_trial(task: Task, workdir: Path, model: str, result: Result) -> Path:
+    """One headless JAMNIK run on the task, in a store of its own. Returns the run's worktree,
+    which holds the change to grade. When the agent changes nothing, the simulated user answers
+    once and a second run starts, as the other arms resume with the clarification."""
+    from jamnik import loop, store, trust
+    from jamnik.agents import make_agent
+
+    saved = {k: os.environ.get(k) for k in ("JAMNIK_HOME", "PATH", "VIRTUAL_ENV")}
+    # Process-wide, which is safe because evals/quota.py caps workers at 1.
+    os.environ["JAMNIK_HOME"] = str(workdir.parent / "jamnik-home")
+    os.environ.pop("VIRTUAL_ENV", None)
+    try:
+        repo = scan(workdir)
+        trust.grant(repo)
+        started = time.monotonic()
+
+        def one_run(request: str) -> loop.RunState:
+            compiled = compile_task(request, repo, None)
+            compile_id = store.record(repo.root, "offline", None, compiled.spec, None)
+            result.compile_seconds = result.compile_seconds or time.monotonic() - started
+            result.extra.setdefault("kind", compiled.spec.kind)
+            result.extra.setdefault("risk", compiled.spec.risk)
+            state = loop.start(
+                compiled.spec, compile_id, repo, "codex", model, loop.Limits(**LOOP_LIMITS)
+            )
+            if not is_node(workdir):
+                # The run's worktree gets its own environment, active the way a developer
+                # activates a project's: a bare `pytest` check must not find this harness's.
+                sh(["uv", "sync", "--quiet"], Path(state.worktree), check=True)
+                os.environ["PATH"] = os.pathsep.join(
+                    [str(Path(state.worktree) / ".venv/bin"), *_without_harness_venv(saved["PATH"])]
+                )
+            state = loop.drive(state, compiled.spec, make_agent("codex", model))
+            result.input_tokens += state.tokens
+            result.turns += 1 + state.rounds
+            check_limit(state.message or "")
+            return state
+
+        state = one_run(task.raw)
+        if state.note == "the agent changed no file":
+            result.agent_asked = True
+            result.interventions += 1
+            state = one_run(f"{task.raw}\n\nUser clarification: {task.clarify}")
+        result.reported_done = state.status is loop.Status.VERIFIED
+        result.extra["jamnik_status"] = state.status
+        result.extra["jamnik_rounds"] = state.rounds
+        result.extra["jamnik_note"] = state.note
+        result.extra["preexisting"] = state.preexisting
+        if state.status is loop.Status.FAILED:
+            result.error = f"agent error: {(state.message or state.note or '')[-300:]}"
+        return Path(state.worktree)
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+def _without_harness_venv(path: str | None) -> list[str]:
+    venv = str(PROJECT / ".venv")
+    return [p for p in (path or "").split(os.pathsep) if p and not p.startswith(venv)]
 
 
 @app.command()
@@ -471,7 +555,12 @@ def run(
                 if (task.id, arm, i) not in done
             )
     # Upper bound per run: the agent and one clarification resume, plus two compiles for JAMNIK arms.
-    planned = sum(4 if arm in MODEL_COMPILE_ARMS else 2 for _, arm, _ in jobs)
+    # The loop: a first turn and up to max_rounds fix turns, twice when the user is asked.
+    loop_calls = 2 * (1 + LOOP_LIMITS["max_rounds"])
+    planned = sum(
+        loop_calls if arm == LOOP_ARM else 4 if arm in MODEL_COMPILE_ARMS else 2
+        for _, arm, _ in jobs
+    )
     try:
         require_budget(planned, workers, dict(os.environ))
     except BudgetError as e:
@@ -511,6 +600,26 @@ def bootstrap_diff(diffs: list[float], n: int = 10000) -> tuple[float, float, fl
     return mean(diffs), samples[int(0.025 * n)], samples[int(0.975 * n)]
 
 
+def _reported_done(row: dict[str, Any]) -> bool:
+    """Rows written before `reported_done` existed: a prompt-only arm reported done when it
+    ended without an error and with a change."""
+    if "reported_done" in row:
+        return bool(row["reported_done"])
+    return row["error"] is None and row.get("files_changed", 0) > 0
+
+
+def _trust_in_done(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """How far the user can trust "done": the share of trials that reported done while the
+    hidden or original tests failed, and of the trials that reported done, how many were right."""
+    done = [r for r in rows if _reported_done(r)]
+    wrong = [r for r in done if not (r["hidden_pass"] and r["regression_pass"])]
+    return {
+        "reported_done": round(len(done) / len(rows), 3),
+        "silent_failures": round(len(wrong) / len(rows), 3),
+        "done_precision": round(1 - len(wrong) / len(done), 3) if done else None,
+    }
+
+
 def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     arms = sorted({r["arm"] for r in rows}, key=ARMS.index)
     out: dict[str, Any] = {}
@@ -528,6 +637,7 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "tokens": round(mean(r["input_tokens"] + r["output_tokens"] for r in rs)),
             "seconds": round(mean(r["seconds"] for r in rs), 1),
             "lines_changed": round(mean(r["lines_changed"] for r in rs), 1),
+            **_trust_in_done(rs),
         }
     indexed = {arm: {(r["task"], r["repeat"]): r for r in rows if r["arm"] == arm} for arm in arms}
     for arm in arms:
