@@ -409,3 +409,36 @@ def test_a_finished_run_can_be_shown_again(repo: Path, fake: Fake) -> None:
     assert f"jamnik runs take {state.id}" in shown
     assert str(trace_path(state.id)) in shown.replace("\n", "")
     assert runs_cli(repo, "show", "99").exit_code == 2
+
+
+def test_a_change_after_verification_is_not_committed(repo: Path, fake: Fake) -> None:
+    # The reviewer here stands in for anything that writes after the verdict, such as a
+    # process a check left running outside its process group.
+    wt = worktree_of(repo)
+    fake.steps(
+        {"write": {cart(wt): FIXED}},
+        {
+            "write": {str(Path(wt) / "late.py"): "x = 1\n"},
+            "output": {"approve": True, "findings": []},
+        },
+    )
+
+    run(repo, "napraw rabat na produkcji")
+
+    state = last_run(repo)
+    assert state.status is loop.Status.FAILED
+    assert "changed after verification" in (state.note or "")
+    assert state.commit is None
+
+
+def test_a_run_changed_after_it_finished_is_not_taken(repo: Path, fake: Fake) -> None:
+    worktree = worktree_of(repo)
+    fake.steps({"write": {cart(worktree): FIXED}})
+    assert run(repo, "napraw rabat").exit_code == 0
+    (Path(worktree) / "late.py").write_text("x = 1\n")
+
+    result = runs_cli(repo, "take", str(last_run(repo).id))
+
+    assert result.exit_code == 1
+    assert "changed after it was verified" in " ".join(result.output.split())
+    assert not (repo / "late.py").exists()

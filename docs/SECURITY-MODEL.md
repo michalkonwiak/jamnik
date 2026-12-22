@@ -128,10 +128,35 @@ Inside a run, JAMNIK runs the trusted check commands in the run's worktree. The 
 
 On macOS, every check runs under a Seatbelt profile ([ADR 0017](adr/0017-check-sandbox.md), `src/jamnik/sandbox.py`): no network except localhost, writes only inside the checked tree, a private temporary directory, and package-manager caches, never into `.git`, agent configuration, or JAMNIK's store, no reads of credential locations, and no app launching. `tests/test_sandbox.py` runs real checks that try each of these.
 
+#### Sandbox review (2026-12-22)
+
+Each vector was tried with a real process under the profile, on macOS 27.2.1. "Before" is the profile of ADR 0017 as first committed (`69ebd48`); "after" is the current one. Each "after" row has a test in `tests/test_sandbox.py` or `tests/test_loop.py` that fails when its safeguard is removed.
+
+| Vector | Before | After |
+| --- | --- | --- |
+| Write outside the tree, into `.git`, agent configuration, the store | denied | denied |
+| Write through a symlink or a hard link in the tree to a file outside it | denied | denied |
+| Rename `.git` | denied | denied |
+| Network other than localhost | denied | denied |
+| Start an app through LaunchServices (`open`) | denied | denied |
+| Read the clipboard (`pbpaste`) | **allowed** | denied (pasteboard service) |
+| Query the keychain through the security daemon | **allowed** | denied (`security list-keychains` fails) |
+| Read shell history, app data, documents, other projects in the home directory | **allowed** | denied: only toolchains, caches, tool configuration, the tree, and its origin repository are readable |
+| A background process changes the tree after the verdict | **allowed** | the check's process group is killed when it ends or times out; a process that escaped the group is caught because the run records the git tree it verified and refuses to commit or `take` a different one |
+| Read what the user types (`stdin`), prompt on the terminal (`/dev/tty`, for example `sudo`) | **allowed** | checks start in a new session with no stdin and no controlling terminal |
+| Print a secret from the environment into the output, which reaches the agent's fix prompt | **allowed** | values of secret-named variables and recognisable tokens are masked in stored output (`providers.redact`) |
+
+Why reads matter: a check's output tail is stored and goes into the agent's fix prompt, so whatever a check can read can reach a model provider.
+
+The real toolchains still pass under the current profile: JAMNIK's ruff, pyright, and pytest; the desktop's vitest and `tsc`; and `cargo clippy`, for a repository in `/tmp` and one in `~/Code`. Dotfile managers' links in `~/.config` are followed to their targets only.
+
 What remains:
 
 - On Linux and Windows, and inside another sandbox, checks run with the user's permissions. The evidence records `sandbox: none`, `jamnik verify` and `jamnik doctor` say so, and `JAMNIK_CHECK_SANDBOX=require` refuses such checks.
-- The profile allows everything it does not name (processes, most system services). It is a boundary around the network, the file system, and app launching, not a full process sandbox.
+- The profile allows everything it does not name (processes, most system services). It is a boundary around the network, the file system, the clipboard, the keychain, and app launching, not a full process sandbox.
+- A process that leaves its process group survives the check. It stays confined, and the verified-tree check stops its changes from reaching a commit or your tree, but it can keep running until the worktree is removed.
+- Masking covers secret-named variables and known token formats. A secret under an innocent name (`DATABASE_URL` with a password) can still appear in output.
+- A check needing a file elsewhere in your home directory (a sibling project, a tool installed in an unusual place) fails with `Operation not permitted`; the verdict is `inconclusive` and names `JAMNIK_CHECK_SANDBOX=off`.
 - Package-manager caches are writable, so a check can plant a cache entry that a later build uses.
 - `JAMNIK_CHECK_SANDBOX=off` removes the sandbox for checks that need the network.
 

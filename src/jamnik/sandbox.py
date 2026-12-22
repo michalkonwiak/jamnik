@@ -18,6 +18,7 @@ Other platforms have no sandbox yet; checks there run unconfined and the evidenc
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
@@ -30,7 +31,7 @@ from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
-from jamnik import store
+from jamnik import store, trust
 
 MODE_ENV = "JAMNIK_CHECK_SANDBOX"
 MODES = ("auto", "require", "off")
@@ -54,6 +55,36 @@ CACHES = (
     ".m2/repository",
 )
 
+# The only places under the home directory a check may read, besides the checked repository:
+# toolchains, package caches, and tool configuration. Everything else there (shell history,
+# app data, documents, other projects) stays unreadable, because a check's output reaches
+# the agent's fix prompt and, through it, a model provider.
+HOME_READABLE = (
+    *CACHES,
+    ".local",
+    ".config",
+    ".gitconfig",
+    ".gitignore_global",
+    ".cargo",
+    ".rustup",
+    ".nvm",
+    ".volta",
+    ".fnm",
+    ".pyenv",
+    ".asdf",
+    ".bun",
+    ".deno",
+    ".sdkman",
+    "go",
+    ".gradle",
+    ".m2",
+    ".swiftpm",
+    ".pnpm-store",
+    "Library/Preferences",
+    "Library/Developer",
+    "Library/Application Support/fnm",
+)
+
 # Never readable or writable: credentials and sign-in state of common tools.
 SECRETS = (
     ".ssh",
@@ -67,6 +98,8 @@ SECRETS = (
     ".config/git/credentials",
     ".config/gh",
     ".config/gcloud",
+    ".npmrc",
+    ".pypirc",
     ".claude",
     ".claude.json",
     ".codex",
@@ -83,6 +116,13 @@ OFFLINE = {
     "CARGO_NET_OFFLINE": "true",
     "GOPROXY": "off",
 }
+
+MACH_DENIED = (
+    "com.apple.coreservices.launchservicesd",
+    "com.apple.pasteboard.1",
+    "com.apple.SecurityServer",
+    "com.apple.securityd",
+)
 
 # Inside the checked tree: writable by nothing that runs as a check.
 PROTECTED = (".git", ".claude", ".codex", ".mcp.json")
@@ -137,6 +177,39 @@ def kind() -> str:
     return SEATBELT if mode() != "off" and available() else NONE
 
 
+CONFINED = (
+    "checks run in the macOS sandbox: no network except localhost, writes only inside the "
+    "repository, no access to credentials or the rest of your home directory"
+)
+UNCONFINED = (
+    "checks run WITHOUT a sandbox, with your full user permissions: the network, your files, "
+    "and credentials the code can find"
+)
+
+
+def describe(confinement: str) -> str:
+    """What a confinement means for the user, in one sentence. The only wording JAMNIK uses,
+    so an unconfined check is never presented as a safe mode."""
+    return CONFINED if confinement == SEATBELT else UNCONFINED
+
+
+def why_unconfined() -> str:
+    """Why checks would run unconfined now, or an empty string when they would not."""
+    try:
+        current = mode()
+    except ValueError as e:
+        return str(e)
+    if current == "off":
+        return f"{MODE_ENV}=off"
+    if not available():
+        return (
+            "the sandbox is macOS only"
+            if sys.platform != "darwin"
+            else "macOS refused to start the sandbox (JAMNIK is probably inside another sandbox)"
+        )
+    return ""
+
+
 def _quote(path: Path | str) -> str:
     return '"' + str(path).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
@@ -157,11 +230,29 @@ def _user_cache_dir() -> Path | None:
     return _real(value) if out.returncode == 0 and value else None
 
 
+def _linked_config(home: Path) -> set[Path]:
+    """Targets of links one level inside `~/.config` and `~/.config/git`, where dotfile
+    managers put them. Only the targets become readable, not the directories they live in."""
+    found: set[Path] = set()
+    for folder in (home / ".config", home / ".config" / "git"):
+        with contextlib.suppress(OSError):
+            for entry in folder.iterdir():
+                if entry.is_symlink():
+                    found.add(_real(entry))
+    return found
+
+
 def profile(root: Path, tmp: Path, home: Path | None = None) -> str:
     """The Seatbelt profile for checking `root`. Later rules take precedence over earlier ones."""
     home = _real(home or Path.home())
     root, tmp = _real(root), _real(tmp)
     writable = [tmp, *(home / c for c in CACHES)]
+    # A link such as ~/.gitconfig -> ~/.dotfiles/gitconfig is checked at its target.
+    readable = sorted(
+        {p for c in HOME_READABLE for p in (home / c, _real(home / c))}
+        | _linked_config(home)
+        | {root, _real(trust.origin(root)), tmp}
+    )
     if (cache_dir := _user_cache_dir()) is not None:
         writable.append(cache_dir)
     lines = [
@@ -171,7 +262,9 @@ def profile(root: Path, tmp: Path, home: Path | None = None) -> str:
         '(allow network-outbound (remote ip "localhost:*"))',
         f"(allow network-outbound (remote unix-socket (subpath {_quote(tmp)})))",
         "(deny appleevent-send)",
-        '(deny mach-lookup (global-name "com.apple.coreservices.launchservicesd"))',
+        # LaunchServices would start an app outside the sandbox; the pasteboard and the
+        # security daemon would hand out the clipboard and keychain items.
+        *(f'(deny mach-lookup (global-name "{name}"))' for name in MACH_DENIED),
         "(deny file-write*)",
         '(allow file-write* (subpath "/dev"))',
         *(f"(allow file-write* (subpath {_quote(p)}))" for p in writable),
@@ -180,6 +273,8 @@ def profile(root: Path, tmp: Path, home: Path | None = None) -> str:
         f"(deny file-write* (subpath {_quote(_real(store.db_path().parent))}))",
         f"(allow file-write* (subpath {_quote(root)}))",
         *(f"(deny file-write* (subpath {_quote(root / p)}))" for p in PROTECTED),
+        f"(deny file-read-data (subpath {_quote(home)}))",
+        *(f"(allow file-read-data (subpath {_quote(p)}))" for p in readable),
         *(f"(deny file-read* file-write* (subpath {_quote(home / s)}))" for s in SECRETS),
     ]
     return "\n".join(lines) + "\n"

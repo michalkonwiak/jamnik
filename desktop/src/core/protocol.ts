@@ -255,6 +255,7 @@ export interface RunView {
   cost_usd: number;
   agent_seconds: number;
   bundle: Bundle | null;
+  verified_tree: string | null;
   review: Review | null;
   feedback: string | null;
   commit: string | null;

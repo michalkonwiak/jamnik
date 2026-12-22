@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tempfile
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from enum import StrEnum
@@ -97,6 +98,7 @@ class RunState(Model):
     cost_usd: float = 0.0
     agent_seconds: float = 0.0
     bundle: Bundle | None = None
+    verified_tree: str | None = None
     review: Review | None = None
     feedback: str | None = None
     commit: str | None = None
@@ -314,6 +316,7 @@ def _verify(state: RunState, spec: TaskSpec, reviewer: Backend | None) -> RunSta
     )
     update: dict[str, object] = {
         "bundle": bundle,
+        "verified_tree": snapshot(state),
         "evidence_ids": [*state.evidence_ids, evidence_id],
     }
     refuted = {f.id for f in (*bundle.criteria, *bundle.checks) if f.verdict is Verdict.REFUTED}
@@ -426,8 +429,46 @@ def peek(state: RunState, limit: int = 400_000) -> tuple[str, bool]:
     return text[:limit], len(text) > limit
 
 
+def snapshot(state: RunState) -> str:
+    """The git tree of what the run would commit, computed in a throwaway index so the real one
+    is untouched. Equal snapshots mean equal content, whatever HEAD is."""
+    with tempfile.TemporaryDirectory(prefix="jamnik-index-") as tmp:
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
+
+        def run(*args: str) -> str:
+            return subprocess.run(
+                git_argv(*args),
+                cwd=state.worktree,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+
+        run("read-tree", "HEAD")
+        if paths := scan(Path(state.worktree)).dirty():
+            run("add", "-A", "--", *paths)
+        return run("write-tree")
+
+
+def unverified(state: RunState) -> bool:
+    """Whether the worktree no longer holds what the last verification saw. A process a check
+    left running (one that escaped its process group) could otherwise change the code between
+    the verdict and the commit, or between the commit and `take`."""
+    return state.verified_tree is not None and snapshot(state) != state.verified_tree
+
+
 def _finish(state: RunState, spec: TaskSpec) -> RunState:
     """Commit the agent's work to the run's branch and settle the status from the evidence."""
+    if unverified(state):
+        return state.model_copy(
+            update={
+                "phase": Phase.DONE,
+                "status": Status.FAILED,
+                "note": "the worktree changed after verification; JAMNIK commits only what it "
+                "verified. Drop this run.",
+            }
+        )
     _stage(state)
     changed = git(state.worktree, "diff", "--cached", "--name-only", state.base).splitlines()
     commit = None
@@ -473,6 +514,10 @@ def take(state: RunState) -> tuple[RunState, list[str]]:
 
 
 def _take(state: RunState) -> tuple[RunState, list[str]]:
+    if unverified(state):
+        raise TakeRefused(
+            f"run #{state.id}'s worktree changed after it was verified; drop it instead"
+        )
     _stage(state)
     patch = git(state.worktree, "diff", "--cached", "--binary", state.base) + "\n"
     files = git(state.worktree, "diff", "--cached", "--name-only", state.base).splitlines()

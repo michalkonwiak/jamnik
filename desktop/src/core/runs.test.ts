@@ -23,6 +23,7 @@ function run(over: Partial<RunView>): RunView {
     cost_usd: 0,
     agent_seconds: 0,
     bundle: null,
+    verified_tree: null,
     review: null,
     feedback: null,
     commit: null,

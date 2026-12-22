@@ -4,6 +4,7 @@ something and asserts what the OS allowed. Enforcement tests need macOS Seatbelt
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -18,10 +19,15 @@ seatbelt = pytest.mark.skipif(
 )
 
 
+# The system interpreter: JAMNIK's own virtualenv lives in another project, which a confined
+# check may not read.
+PYTHON = "/usr/bin/python3" if Path("/usr/bin/python3").exists() else sys.executable
+
+
 def run_check(root: Path, code: str) -> verify.Evidence:
     """Run `code` as the repository's trusted `make test` check."""
     (root / "check.py").write_text(code)
-    (root / "Makefile").write_text(f"test:\n\t{sys.executable} check.py\n")
+    (root / "Makefile").write_text(f"test:\n\t{PYTHON} check.py\n")
     repo = scan(root)
     trust.grant(repo)
     return verify.run_command("make test", repo)
@@ -227,3 +233,128 @@ def test_an_ordinary_failure_stays_refuted() -> None:
     assert verify._from_run(evidence)[0] is verify.Verdict.REFUTED
     unconfined = evidence.model_copy(update={"tail": "Operation not permitted", "sandbox": "none"})
     assert verify._from_run(unconfined)[0] is verify.Verdict.REFUTED
+
+
+@seatbelt
+def test_a_check_reads_toolchains_but_not_the_rest_of_home(
+    shop_git: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    (home / ".cargo").mkdir(parents=True)
+    (home / ".cargo" / "env").write_text("TOOLCHAIN")
+    (home / ".zsh_history").write_text("export GITHUB_TOKEN=HISTORY")
+    (home / "other-project").mkdir()
+    (home / "other-project" / "notes.txt").write_text("PRIVATE")
+    monkeypatch.setenv("HOME", str(home))
+
+    toolchain = run_check(shop_git, f"print(open({str(home / '.cargo' / 'env')!r}).read())")
+    assert toolchain.exit_code == 0, toolchain.tail
+    for private in (home / ".zsh_history", home / "other-project" / "notes.txt"):
+        evidence = run_check(shop_git, f"print(open({str(private)!r}).read())")
+        assert evidence.exit_code != 0
+        assert "HISTORY" not in evidence.tail
+        assert "PRIVATE" not in evidence.tail
+
+
+@seatbelt
+def test_a_check_cannot_reach_the_keychain(shop_git: Path) -> None:
+    # Unconfined, `security list-keychains` prints the user's keychains and exits 0.
+    evidence = run_check(
+        shop_git,
+        "import subprocess, sys\n"
+        "sys.exit(subprocess.run(['/usr/bin/security', 'list-keychains']).returncode)\n",
+    )
+    assert evidence.exit_code != 0
+
+
+def test_nothing_a_check_leaves_running_outlives_it(shop_git: Path) -> None:
+    late = shop_git / "late"
+    evidence = run_check(
+        shop_git,
+        "import subprocess\n"
+        f"subprocess.Popen(['/bin/sh', '-c', 'sleep 1; touch {late}'],"
+        " stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\nprint('left a child')\n",
+    )
+    assert evidence.exit_code == 0, evidence.tail
+    time.sleep(2)
+    assert not late.exists(), "a process the check started changed the tree after the verdict"
+
+
+def test_a_timed_out_check_is_killed_with_its_children(shop_git: Path) -> None:
+    late = shop_git / "late"
+    (shop_git / "check.py").write_text(
+        "import subprocess, time\n"
+        f"subprocess.Popen(['/bin/sh', '-c', 'sleep 2; touch {late}'])\ntime.sleep(30)\n"
+    )
+    (shop_git / "Makefile").write_text(f"test:\n\t{PYTHON} check.py\n")
+    repo = scan(shop_git)
+    trust.grant(repo)
+
+    evidence = verify.run_command("make test", repo, timeout=1)
+
+    assert evidence.timed_out
+    assert evidence.seconds < 10
+    time.sleep(3)
+    assert not late.exists()
+
+
+def test_a_check_gets_no_input_and_no_terminal(shop_git: Path) -> None:
+    # JAMNIK's own stdin holds what a user might type; the check must not see it.
+    read, write_end = os.pipe()
+    os.write(write_end, b"typed by the user\n")
+    os.close(write_end)
+    saved = os.dup(0)
+    os.dup2(read, 0)
+    try:
+        evidence = run_check(
+            shop_git,
+            "import os, sys\nprint(repr(sys.stdin.read()))\n"
+            "try:\n    os.open('/dev/tty', os.O_RDWR)\n    print('tty')\n"
+            "except OSError:\n    print('no tty')\n",
+        )
+    finally:
+        os.dup2(saved, 0)
+        os.close(saved)
+        os.close(read)
+    assert evidence.exit_code == 0, evidence.tail
+    assert evidence.tail.splitlines()[-2:] == ["''", "no tty"]
+
+
+def test_secrets_a_check_prints_are_masked(shop_git: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GITHUB_TOKEN", "local-test-value-1234")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "hunter2-but-longer")
+    evidence = run_check(
+        shop_git,
+        "import os\nprint(os.environ['GITHUB_TOKEN'], os.environ['POSTGRES_PASSWORD'])\n"
+        "print('ghp_' + 'a' * 36)\n",
+    )
+    assert evidence.exit_code == 0, evidence.tail
+    assert "local-test-value-1234" not in evidence.tail
+    assert "hunter2-but-longer" not in evidence.tail
+    assert "ghp_" not in evidence.tail
+    assert "[redacted GITHUB_TOKEN]" in evidence.tail
+
+
+def test_without_a_sandbox_every_surface_says_checks_are_unconfined(
+    shop_git: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from typer.testing import CliRunner
+
+    from jamnik.cli import app
+    from jamnik.doctor import Level, _sandbox_finding
+
+    monkeypatch.setattr(sandbox, "available", lambda: False)
+    runner = CliRunner()
+
+    shown = runner.invoke(app, ["trust", "-C", str(shop_git), "--show"])
+    assert "WITHOUT a sandbox" in " ".join(shown.output.split())
+
+    finding = _sandbox_finding()
+    assert finding.level is Level.WARN
+    assert "WITHOUT a sandbox" in finding.detail
+
+    trust.grant(scan(shop_git))
+    assert runner.invoke(app, ["compile", "-C", str(shop_git), "napraw rabat"]).exit_code == 0
+    verified = runner.invoke(app, ["verify", "-C", str(shop_git)])
+    assert "WITHOUT a sandbox" in " ".join(verified.output.split())
+    assert "in the macOS sandbox" not in verified.output

@@ -5,7 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -22,7 +22,7 @@ from jamnik.ir import Severity, TaskSpec
 from jamnik.render import Target, estimate_tokens, render
 from jamnik.repo import Repo, scan
 from jamnik.trace import trace_path
-from jamnik.verify import TIMEOUT_S, Verdict, verify
+from jamnik.verify import TIMEOUT_S, Evidence, Verdict, verify
 
 app = typer.Typer(
     help="JAMNIK compiles rough requests into grounded, verifiable task specs for coding agents.",
@@ -285,6 +285,8 @@ def _report_run(state: loop.RunState) -> None:
         err.print(f"[yellow]{state.note[:600]}[/yellow]")
     if state.preexisting:
         err.print(f"[yellow]failed before the run too: {', '.join(state.preexisting)}[/yellow]")
+    if state.bundle:
+        _print_confinement(state.bundle.runs)
     style = RUN_STYLE[state.status]
     cost = f", ${state.cost_usd:.4f}" if state.cost_usd else ""
     err.print(
@@ -425,15 +427,18 @@ def verify_cmd(
             f"[dim]{len(bundle.changed_files)} changed files, diff {bundle.diff_sha256[:12]}, "
             f"HEAD {bundle.head[:12] or '-'}[/dim]"
         )
-        if bundle.runs:
-            boxes = {r.sandbox for r in bundle.runs}
-            err.print(
-                "[dim]checks ran in the macOS sandbox: no network, writes only in the repository"
-                "[/dim]"
-                if boxes == {sandbox.SEATBELT}
-                else "[yellow]checks ran without a sandbox, with your permissions[/yellow]"
-            )
+        _print_confinement(bundle.runs)
     raise typer.Exit(1 if bundle.refuted else 0)
+
+
+def _print_confinement(runs: Sequence[Evidence]) -> None:
+    """Say how the checks ran. Any unconfined check makes the whole line a warning."""
+    if not runs:
+        return
+    if all(r.sandbox == sandbox.SEATBELT for r in runs):
+        err.print(f"[dim]{sandbox.describe(sandbox.SEATBELT)}[/dim]")
+    else:
+        err.print(f"[yellow]{sandbox.describe(sandbox.NONE)}[/yellow]")
 
 
 memory_app = typer.Typer(help="Facts JAMNIK learned from your answers: review, confirm, revert.")
@@ -633,6 +638,12 @@ def trust_cmd(
             )
     for change in t.changes:
         err.print(f"[yellow]changed:[/yellow] {change}")
+    try:
+        confinement = sandbox.kind()
+    except ValueError:
+        confinement = sandbox.NONE
+    style = "dim" if confinement == sandbox.SEATBELT else "yellow"
+    err.print(f"[{style}]On this machine, {sandbox.describe(confinement)}.[/{style}]")
     if show or (t.level is trust.TrustLevel.TRUSTED):
         return
     if not t.owned:

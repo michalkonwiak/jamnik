@@ -62,31 +62,25 @@ def _sandbox_finding() -> Finding:
         current = sandbox.mode()
     except ValueError as e:
         return Finding(name, Level.WARN, str(e), f"unset {sandbox.MODE_ENV}")
-    if current != "off" and sandbox.available():
+    if sandbox.kind() == sandbox.SEATBELT:
+        return Finding(name, Level.OK, sandbox.describe(sandbox.SEATBELT))
+    detail = f"{sandbox.describe(sandbox.NONE)} ({sandbox.why_unconfined()})"
+    if current == "require":
         return Finding(
             name,
-            Level.OK,
-            "macOS Seatbelt: checks run without network, writing only inside the repository",
+            Level.FAIL,
+            f"no sandbox here ({sandbox.why_unconfined()}), and {sandbox.MODE_ENV}=require "
+            "refuses every check",
+            f"run on macOS, or unset {sandbox.MODE_ENV} to accept unconfined checks",
         )
     if current == "off":
-        return Finding(
-            name,
-            Level.WARN,
-            f"off ({sandbox.MODE_ENV}=off): checks run with your full permissions",
-            f"unset {sandbox.MODE_ENV}",
-        )
+        return Finding(name, Level.WARN, detail, f"unset {sandbox.MODE_ENV}")
     return Finding(
         name,
-        Level.WARN if current == "auto" else Level.FAIL,
-        "not available here (macOS only, and not inside another sandbox): "
-        + (
-            "checks run with your full permissions"
-            if current == "auto"
-            else "checks are refused (require)"
-        ),
-        f"{sandbox.MODE_ENV}=require refuses unconfined checks"
-        if current == "auto"
-        else f"unset {sandbox.MODE_ENV} to run checks unconfined",
+        Level.WARN,
+        detail,
+        f"trust only repositories you would build by hand; {sandbox.MODE_ENV}=require refuses "
+        "unconfined checks",
     )
 
 

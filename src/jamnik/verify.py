@@ -8,17 +8,22 @@ met when a test file changed and the suite passes. A criterion that needs judgme
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import os
 import shlex
+import signal
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable
 from enum import StrEnum
+from pathlib import Path
 
 from jamnik import policy, sandbox, trust
 from jamnik.compiler import is_known_command
 from jamnik.ir import AddTest, Model, Observe, RunCommand, StayIn, TaskSpec
-from jamnik.providers import check_env
+from jamnik.providers import check_env, redact
 from jamnik.repo import SECRET, Repo, is_test
 
 TAIL_CHARS = 1500
@@ -84,43 +89,57 @@ def diff_sha256(repo: Repo, changed: tuple[str, ...]) -> str:
     return h.hexdigest()
 
 
+def _execute(
+    argv: list[str], cwd: Path, env: dict[str, str], timeout: int
+) -> tuple[int | None, str]:
+    """Run a check in its own session with no stdin and no controlling terminal, so it cannot
+    prompt the user (a `sudo` password, say). Output goes to an unlinked file, not a pipe, so a
+    background process holding it open cannot stall JAMNIK. When the check ends or times out,
+    its whole process group is killed: nothing it left running may change the tree after the
+    verdict. Returns the exit code (None on timeout) and the output."""
+    with tempfile.TemporaryFile() as out:
+        proc = subprocess.Popen(
+            argv,
+            cwd=cwd,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=out,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        try:
+            code: int | None = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            code = None
+        finally:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+        out.seek(0)
+        return code, out.read().decode(errors="replace")
+
+
 def run_command(command: str, repo: Repo, timeout: int = TIMEOUT_S) -> Evidence:
     """Run one of the repository's check commands. Only a command trusted for the repository
     (or, in a run's worktree, for the repository the run came from) runs: `trust.require`
     raises `trust.Untrusted` otherwise, before anything executes. Where the OS allows it, the
-    command runs confined (`sandbox.confine`): no network, writes only inside `repo.root`."""
+    command runs confined (`sandbox.confine`): no network, writes only inside `repo.root`.
+    Secret values from the environment are masked in the stored output, which can reach an
+    agent's fix prompt."""
     trust.require(repo.root, command)
     start = time.monotonic()
+    env = check_env()
     try:
-        with sandbox.confine(shlex.split(command), repo.root, check_env()) as box:
-            try:
-                out = subprocess.run(
-                    box.argv,
-                    cwd=repo.root,
-                    capture_output=True,
-                    text=True,
-                    timeout=timeout,
-                    env=box.env,
-                    check=False,
-                )
-            except subprocess.TimeoutExpired as e:
-                # TimeoutExpired carries bytes even when the call asked for text.
-                tail = ((e.stdout or b"") + (e.stderr or b"")).decode(errors="replace")
-                return Evidence(
-                    command=command,
-                    exit_code=None,
-                    seconds=time.monotonic() - start,
-                    tail=tail[-TAIL_CHARS:],
-                    timed_out=True,
-                    sandbox=box.kind,
-                )
+        with sandbox.confine(shlex.split(command), repo.root, env) as box:
+            code, output = _execute(box.argv, repo.root, box.env, timeout)
     except (OSError, ValueError, sandbox.Unavailable) as e:
         return Evidence(command=command, exit_code=None, seconds=0.0, tail=str(e))
     return Evidence(
         command=command,
-        exit_code=out.returncode,
+        exit_code=code,
         seconds=time.monotonic() - start,
-        tail=(out.stdout + out.stderr)[-TAIL_CHARS:],
+        tail=redact(output, env)[-TAIL_CHARS:],
+        timed_out=code is None,
         sandbox=box.kind,
     )
 

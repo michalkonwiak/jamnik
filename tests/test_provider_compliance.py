@@ -114,10 +114,14 @@ def test_repository_checks_never_see_provider_credentials(
         monkeypatch.setenv(name, "secret")
     names = " ".join(sorted(providers.CREDENTIAL_ENV))
     probe = f"import os, sys; sys.exit(sum(n in os.environ for n in '{names}'.split()))"
-    (tmp_path / "Makefile").write_text(f'test:\n\tpython3 -c "{probe}"\n')
+    # The system interpreter: the check sandbox does not let a check read JAMNIK's own venv.
+    python = "/usr/bin/python3" if Path("/usr/bin/python3").exists() else "python3"
+    (tmp_path / "Makefile").write_text(
+        f'test:\n\t{python} -c "{probe}" || (echo leaked $$?; false)\n'
+    )
     trust.grant(scan(tmp_path))
     evidence = verify.run_command("make test", scan(tmp_path))
-    assert evidence.exit_code == 0, f"{evidence.exit_code} credential variables leaked"
+    assert evidence.exit_code == 0, evidence.tail
 
 
 def test_local_history_is_readable_only_by_the_user(

@@ -15,6 +15,7 @@ that would change how the CLI signs in or switch off its sandbox or permission c
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from collections.abc import Mapping
@@ -50,6 +51,41 @@ def check_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
     for name in CREDENTIAL_ENV | {"VIRTUAL_ENV"}:
         env.pop(name, None)
     return env
+
+
+# Environment variable names that usually hold a secret. Their values stay in the environment
+# (a local test database may need its password) but are masked in any output JAMNIK stores or
+# shows an agent.
+SECRET_NAME = re.compile(
+    r"TOKEN|SECRET|PASSW|API_?KEY|ACCESS_?KEY|PRIVATE|CREDENTIAL|AUTH|SESSION|COOKIE|DSN",
+    re.IGNORECASE,
+)
+# Secret formats that are recognisable in text wherever they come from.
+SECRET_TEXT = re.compile(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----"
+    r"|\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}"
+    r"|\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"
+    r"|\bxox[abprs]-[A-Za-z0-9-]{10,}|\bnpm_[A-Za-z0-9]{30,}",
+    re.DOTALL,
+)
+MIN_SECRET = 8
+
+
+def redact(text: str, env: Mapping[str, str] | None = None) -> str:
+    """`text` with secret values masked: values of secret-named variables in `env` (and of
+    the provider credentials, which checks never get but an agent may print), and tokens in a
+    recognisable format."""
+    env = os.environ if env is None else env
+    values = {
+        (name, value)
+        for name, value in {**os.environ, **env}.items()
+        if len(value) >= MIN_SECRET
+        and not value.startswith("/")  # a path, such as SSH_AUTH_SOCK, is not the secret
+        and (SECRET_NAME.search(name) or name in CREDENTIAL_ENV)
+    }
+    for name, value in sorted(values, key=lambda nv: -len(nv[1])):
+        text = text.replace(value, f"[redacted {name}]")
+    return SECRET_TEXT.sub("[redacted]", text)
 
 
 # Options that change how a CLI authenticates, load settings JAMNIK did not choose, or remove
