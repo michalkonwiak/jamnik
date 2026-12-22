@@ -1,6 +1,7 @@
 """The check sandbox, exercised for real: each test runs a trusted check command that tries
 something and asserts what the OS allowed. Enforcement tests need macOS Seatbelt."""
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -10,7 +11,11 @@ import pytest
 from jamnik import sandbox, store, trust, verify
 from jamnik.repo import scan
 
-seatbelt = pytest.mark.skipif(not sandbox.available(), reason="needs macOS Seatbelt")
+# CI's macOS job sets JAMNIK_TEST_REQUIRE_SEATBELT, so a missing sandbox fails there, not skips.
+seatbelt = pytest.mark.skipif(
+    not sandbox.available() and not os.environ.get("JAMNIK_TEST_REQUIRE_SEATBELT"),
+    reason="needs macOS Seatbelt",
+)
 
 
 def run_check(root: Path, code: str) -> verify.Evidence:

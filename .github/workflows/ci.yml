@@ -3,9 +3,13 @@ on:
   push:
     branches: [main]
   pull_request:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -16,8 +20,21 @@ jobs:
       - run: uv run pytest
       - name: license gate (Core dependencies, ADR 0013)
         run: uv run python scripts/third_party.py python
+  # The check sandbox exists only on macOS; on Linux its enforcement tests skip. Here they must
+  # run: JAMNIK_TEST_REQUIRE_SEATBELT turns a missing sandbox into failures instead of skips.
+  sandbox:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      JAMNIK_TEST_REQUIRE_SEATBELT: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - run: uv run pytest -rs
   desktop:
     runs-on: macos-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: desktop
@@ -46,7 +63,19 @@ jobs:
       - run: pnpm test:output
       - run: pnpm build
       - run: uv sync --locked --project ..
-      - run: pnpm test:workspace
+      # Prints the suite's tail as an annotation on failure: annotations are readable through
+      # the public API, logs are not.
+      - name: desktop regression suite
+        run: |
+          set +e
+          pnpm test:workspace > workspace.log 2>&1
+          status=$?
+          cat workspace.log
+          if [ "$status" -ne 0 ]; then
+            msg=$(tail -n 40 workspace.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::error title=pnpm test:workspace failed::$msg"
+          fi
+          exit "$status"
       - run: cargo fmt --check
         working-directory: desktop/src-tauri
       - run: cargo clippy --all-targets -- -D warnings
