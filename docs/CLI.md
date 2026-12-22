@@ -2,6 +2,34 @@
 
 Everything the desktop app does is also available from the `jamnik` command, which is the Core the app runs. This page is the reference. Install instructions are in the [README](../README.md#install).
 
+## Ask, plan, review, or change
+
+JAMNIK reads from a request what you want back, and does no more than that needs ([ADR 0029](adr/0029-intent-decides-the-workflow.md)):
+
+```sh
+jamnik ask "is the discount rounded before or after VAT?"      # one agent turn, the answer on stdout
+jamnik ask --mode review "my uncommitted changes"
+jamnik runs reply 4 "and for a 33% discount?"                  # goes on in the same session
+jamnik run --headless "reject discounts over 100%"             # a change: worktree, checks, verdict
+jamnik run --headless "run the tests"                          # the checks only, no model
+```
+
+| Mode | Gives | Budget |
+| --- | --- | --- |
+| `ask` | An answer | 600k tokens |
+| `investigate` | How or why, with evidence from the code | 1.5M |
+| `plan` | The steps to a change | 1M |
+| `review` | An assessment of code or of your current changes | 1.5M |
+| `implement` | A change in a worktree, with a verdict | 2M |
+| `verify` | The result of the project's checks on your files | No model |
+| `autopilot` | As `implement`, with a model review and up to four fix rounds | 4M |
+
+`compile`, `run`, and `ask` print the mode and the reason, and take `--mode` to choose another. The first four read your checkout as it is, uncommitted files included, and change nothing: no worktree, no branch, no checks. A change starts from the last commit, and `run` warns when uncommitted files are left out.
+
+The budget is JAMNIK's own stop for one run, in tokens processed, set with `--max-tokens`. It is not a limit of your plan. Claude Code turns stop at it in the middle; Codex reports tokens at the end of a turn, so one turn can go past it. `jamnik runs reply <id>` without text lets a stopped run go on.
+
+Tokens processed count every token each model call read or wrote. A call reads the whole conversation again, so the total is many times the size of the conversation. After a run JAMNIK prints the parts, the largest context, and, above 100k tokens, what made it large. [TOKEN-AUDIT.md](TOKEN-AUDIT.md) walks through one real case.
+
 ## Compile a request
 
 Compile a request and print the spec:
@@ -26,7 +54,7 @@ jamnik install          # this repository
 jamnik install --user   # every repository
 ```
 
-The hook adds an offline spec (no model call) to each prompt. It took 0.1 to 0.2 s on repositories up to 3,300 files, and 0.43 s on a 16,000-file repository once the outline cache was warm (2.4 s on the first run). Start a prompt with `jj ` to get the full model compile instead. Prompts that start with `/`, `!`, or `#`, prompts with fewer than three meaningful words (stopwords and one-letter words do not count), and follow-ups about work in progress ("ok, teraz uruchom testy", "what did you change?", "commit this") pass through untouched. On 40 labeled session prompts the follow-up gate cut the hook's context from 350 to about 220 estimated tokens per prompt without dropping a task (`uv run python -m evals.hook_eval`; the holdout scored 0.8 task recall before one fix, so the final numbers are in-sample).
+The hook adds an offline spec (no model call) to each prompt. It took 0.1 to 0.2 s on repositories up to 3,300 files, and 0.43 s on a 16,000-file repository once the outline cache was warm (2.4 s on the first run). Start a prompt with `jj ` to get the full model compile instead. Prompts that start with `/`, `!`, or `#`, prompts with fewer than three meaningful words (stopwords and one-letter words do not count), follow-ups about work in progress ("ok, teraz uruchom testy", "what did you change?", "commit this"), and questions, reviews, and plans pass through untouched. On 40 labeled session prompts the follow-up gate cut the hook's context from 350 to about 220 estimated tokens per prompt without dropping a task; it is now about 180 on the tune split and 157 on the holdout, where a question and a review labeled as tasks get nothing by design (`uv run python -m evals.hook_eval`; the holdout scored 0.8 task recall before one fix, so the final numbers are in-sample).
 
 `jamnik log` lists recent compiles for the current repository.
 

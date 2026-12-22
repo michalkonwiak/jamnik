@@ -16,8 +16,10 @@
 
 Hand a task to Claude Code or Codex through JAMNIK. The agent works in a separate git worktree. JAMNIK runs your repository's tests, linters, and type checks before and after, sends failures back to the agent, and gives you the diff with a verdict per check: **confirmed**, **refuted**, or **inconclusive**, with the command and output that decided it. Nothing reaches your branch until you take it.
 
+Ask a question instead and you get the answer: one agent turn that reads your project and changes nothing. No worktree, no checks, no ceremony.
+
 <p align="center">
-  <img alt="The JAMNIK desktop app: a compiled Python task with its agent prompt and repository permissions" src="assets/screenshots/new-task-dark.png?v=3" width="900">
+  <img alt="The JAMNIK desktop app: a compiled Python task with its agent prompt and repository permissions" src="assets/screenshots/new-task-dark.png?v=4" width="900">
 </p>
 
 ## Why
@@ -30,7 +32,7 @@ An agent's "done" is a claim made by the same process that did the work. A skill
 - **Repository commands run under your control.** Nothing runs until you trust the repository. On macOS, checks run in a sandbox with no network and no access to your credentials; where no sandbox exists, JAMNIK says so.
 - **Runs survive interruptions.** Every phase is checkpointed; an interrupted run resumes where it stopped.
 - **Same task, either agent.** The spec, project memory, and evidence are agent-neutral. Facts that stop matching the repository are kept from the agent.
-- **You see the cost.** `jamnik runs stats` shows what the checks caught, what you kept, and the tokens spent. No account, no server, no telemetry.
+- **You see the cost, and why.** Each run splits its tokens into new input, input read again from the cache, and output, names what made it large, and stops at its own budget. `jamnik runs stats` shows what the checks caught and what you kept. No account, no server, no telemetry.
 
 What is not proven yet: that agents finish more tasks correctly with JAMNIK. On the benchmark tasks so far, every setup passed, so there was nothing to catch. The [validation plan](docs/VALIDATION.md) tests this on harder tasks and publishes the result either way.
 
@@ -69,16 +71,17 @@ pnpm tauri build --config src-tauri/tauri.bundle-core.conf.json
 
 This app carries its own Core, so it needs no separate install. It talks to Core over a local pipe and opens no network port. To use the same Core from a terminal, copy the command that the setup check in Project, Setup shows under **jamnik command**, or link the launcher yourself: `ln -sf /Applications/JAMNIK.app/Contents/Resources/core/python/bin/jamnik ~/.local/bin/jamnik`. A plain `pnpm tauri build` makes a smaller app that runs the `jamnik` installed above. See [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
 
-Open a repository and choose **Example task** to try local planning. Press **⌘Enter** to compile. Review the plan and the repository commands before you start an agent.
+Open a repository and choose **Example task** to try local planning. Press **⌘Enter** to ask or to compile. Review the plan and the repository commands before you start an agent.
 
 Open **Settings** with **⌘,** to choose System, Light, or Dark, adjust text and motion, choose models, or set run defaults. **⌘K** opens the command menu and searches every run.
 
 After a run, stay in the app: **⌘2** reviews and commits the change and pushes it when you confirm, **⌘3** works on pull requests through your `gh` sign-in, **⌘4** shows what the runs cost, and **⌘5** holds the project's memory, permissions, and setup.
 
 <p align="center">
-  <a href="assets/screenshots/working.png?v=3"><img alt="A run in progress: the dachshund digs at the Agent phase while the agent works in its own copy" src="assets/screenshots/working.png?v=3" width="48%"></a>
-  <a href="assets/screenshots/run.png?v=3"><img alt="A finished run: its phases, the verdict, and what each check confirmed" src="assets/screenshots/run.png?v=3" width="48%"></a>
-  <a href="assets/screenshots/pull.png?v=3"><img alt="Pull request view: what blocks the merge, and a review conversation with a button to prepare a fix" src="assets/screenshots/pull.png?v=3" width="97%"></a>
+  <a href="assets/screenshots/working.png?v=4"><img alt="A run in progress: the dachshund digs at the Agent phase while the agent works in its own copy" src="assets/screenshots/working.png?v=4" width="48%"></a>
+  <a href="assets/screenshots/run.png?v=4"><img alt="A finished run: its phases, the verdict, and what each check confirmed" src="assets/screenshots/run.png?v=4" width="48%"></a>
+  <a href="assets/screenshots/answer.png?v=4"><img alt="An answered question: the answer first, a follow-up field below it, and the run's tokens split into parts beside it" src="assets/screenshots/answer.png?v=4" width="97%"></a>
+  <a href="assets/screenshots/pull.png?v=4"><img alt="Pull request view: what blocks the merge, and a review conversation with a button to prepare a fix" src="assets/screenshots/pull.png?v=4" width="97%"></a>
 </p>
 
 ## Quick start from the terminal
@@ -86,6 +89,7 @@ After a run, stay in the app: **⌘2** reviews and commits the change and pushes
 ```sh
 cd your-repository
 jamnik compile "rabaty się źle liczą przy 33%, popraw"         # print the spec; offline, no model call
+jamnik ask "where is the discount rounded?"                     # one agent turn, nothing changed
 jamnik run --headless -a codex "reject discounts over 100%"    # compile, run, verify in a worktree
 jamnik runs                                                    # what ran, and how it ended
 jamnik runs take 1                                             # apply run 1 to your checkout
@@ -102,6 +106,7 @@ JAMNIK reports evidence, so this README does too. Details and dates are in [docs
 | --- | --- |
 | Offline compile | Tested; measured on 12 labeled requests and 25 benchmark tasks (in-sample, see [TESTING](docs/TESTING.md)) |
 | Headless runs | Tested against fake agent CLIs; one real session each on Codex and Claude Code passed, including resume and review |
+| Questions, plans, reviews, and run budgets | Tested against fake agent CLIs; the token accounting also on one recorded real session ([token audit](docs/TOKEN-AUDIT.md)) |
 | Value against the agent alone | Not shown yet: every benchmark arm passed the fixture tasks ([outcome benchmark](docs/OUTCOME-BENCHMARK.md), [validation plan](docs/VALIDATION.md)) |
 | Verification | Tested; runs only commands the repository defines, without a shell |
 | Desktop app | Pre-release. Core protocol tested end to end with a fake agent; the app's screens have been checked in the running app, the full flow with a real agent not yet. Pull requests are tested against a fake `gh`, pushes against a remote on disk |
@@ -114,7 +119,7 @@ JAMNIK runs the agent CLIs you installed, as published, with the sign-in you set
 
 ## Documentation
 
-[Product](docs/PRODUCT.md) · [Validation](docs/VALIDATION.md) · [Roadmap](docs/ROADMAP.md) · [Architecture](docs/ARCHITECTURE.md) · [Contracts](docs/CONTRACTS.md) · [Command line](docs/CLI.md) · [Design system](docs/DESIGN.md) · [Testing](docs/TESTING.md) · [Glossary](docs/GLOSSARY.md) · [Privacy](docs/PRIVACY.md) · [Security model](docs/SECURITY-MODEL.md) · [Provider compliance](docs/PROVIDER-COMPLIANCE.md) · [EU regulatory review](docs/legal/EU-REGULATORY-REVIEW.md) · [Decisions](docs/adr/)
+[Product](docs/PRODUCT.md) · [Validation](docs/VALIDATION.md) · [Roadmap](docs/ROADMAP.md) · [Architecture](docs/ARCHITECTURE.md) · [Contracts](docs/CONTRACTS.md) · [Command line](docs/CLI.md) · [Design system](docs/DESIGN.md) · [Testing](docs/TESTING.md) · [Token audit](docs/TOKEN-AUDIT.md) · [Glossary](docs/GLOSSARY.md) · [Privacy](docs/PRIVACY.md) · [Security model](docs/SECURITY-MODEL.md) · [Provider compliance](docs/PROVIDER-COMPLIANCE.md) · [EU regulatory review](docs/legal/EU-REGULATORY-REVIEW.md) · [Decisions](docs/adr/)
 
 ## Contributing
 

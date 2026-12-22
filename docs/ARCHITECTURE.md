@@ -34,6 +34,13 @@ TaskSpec ──► loop.start (git worktree on branch jamnik/run-N, checkpoint)
         every phase: store.save_run checkpoint, trace span; caps on rounds, tokens, cost
 ```
 
+That is the path of a change. `intent.route` settles before the compile what the request wants back, and an answer takes a shorter one ([ADR 0029](adr/0029-intent-decides-the-workflow.md)):
+
+```
+question, investigation, plan, review ──► Agent.start (read-only, in the checkout) ──► answered ──► reply: Agent.resume
+"run the tests" ──► verify (in the checkout, no agent)
+```
+
 ## Modules
 
 Each module owns one body of knowledge. Nothing imports a private name from another module.
@@ -41,6 +48,8 @@ Each module owns one body of knowledge. Nothing imports a private name from anot
 `ir.py` defines `TaskSpec` and its parts. It is the contract between every other module. The types carry the invariants: a `Requirement` has an `Origin` (`Stated`, `FromRepo`, or `Answered`), and there is no inferred origin. Questions are blocking by construction.
 
 `repo.py` knows the repository. `scan` lists files through `git ls-files` (or a directory walk outside git), skips secret-looking paths, keeps at most 6,000 files (code and docs first, every directory represented), reads agent docs, and detects test, lint, typecheck, format, and build commands from `Makefile`, `justfile`, `package.json`, `pyproject.toml`, `Cargo.toml`, and `go.mod`. A Makefile target wins over an inferred command. `Repo.search` ranks files with BM25 over identifier-split tokens of the path and its symbol outline. The query is widened by `repo.GLOSSARY`, a table of Polish word stems and the English identifier words they usually mean ("rabat" adds `discount`), with common verb prefixes stripped first. `Repo.tests_for` maps a source file to its tests: test files named after it (`test_cart.py`, `cart.test.ts`) and test files that import it, directly or through an `index.ts` or `__init__.py` that re-exports it (`Repo.imports` resolves Python and relative JS/TS imports). The offline compile lists the test file of each of its top three source files. A file whose text contains an exact identifier from the request (`nights_count`, `changePlan`) ranks above every file that does not, because outlines do not show names used inside function bodies. `Repo.doc_sections` splits the project's prose docs (Markdown at headings; other formats whole) and `Repo.doc_search` ranks those sections for a request. It widens the query with the symbols of the best-matching code files, so a Polish request that names `order_total_cents` still finds an English section about shipping. `Repo.facts` numbers every claim with its source.
+
+`intent.py` reads from the request which mode it gets: rules over sentences in English and Polish, no model. `ir.Mode` names the modes, `loop.py` gives each its workflow and budget.
 
 `policy.py` is the engineering policy as tables: keyword patterns for task kind in Polish and English, risk signals, a workflow per kind, extra steps per risk level, and the Definition of Done. Changing policy means editing one table.
 
@@ -68,7 +77,7 @@ The model compile fills an 8,000-character budget with ranked doc sections. Unma
 
 `store.py` keeps compile history, evidence bundles, and the symbol-outline cache in one SQLite file (`~/.local/state/jamnik/jamnik.db`, or `$JAMNIK_HOME`). Every row is keyed by repository root.
 
-`agents.py` runs coding agents headless. `CodexAgent` uses `codex exec --json` with a workspace-write sandbox and `codex exec resume` for later turns; `ClaudeAgent` uses `claude -p --output-format json` with `acceptEdits` and lets Bash run only the repository's check commands. Each turn returns the last message, usage, and a session id. `backends.py` stays the tool-free JSON seam for compiles and reviews.
+`agents.py` runs coding agents headless. `CodexAgent` uses `codex exec --json` with a workspace-write sandbox and `codex exec resume` for later turns; `ClaudeAgent` uses `claude -p --output-format stream-json` with `acceptEdits` and lets Bash run only the repository's check commands. A read-only agent gets no edit tools (Claude Code) or a read-only sandbox (Codex). Each turn returns the last message, usage, the steps that made the context grow, and a session id. A turn gets a `Limit`: `backends.ClaudeStream` counts each model call once and stops the CLI at the first tool result past it (ADR 0030). `backends.py` stays the tool-free JSON seam for compiles and reviews.
 
 `loop.py` is the headless run as a state machine over `Phase` (execute, verify, fix, review, finish). Each phase returns a new `RunState`, which `store.save_run` checkpoints, so `resume` continues from the last finished phase. A refuted check sends only the failing checks and their output tails back to the same agent session. A fresh-context review runs at the deep verification level, which high-risk specs get by default (ADR 0024). A check that fails is run once at the base commit to learn whether it failed before the run. Rounds, tokens, and cost are capped. The finish phase commits the changed files, minus secret-looking files and dependency directories, to the run's branch. The agent gets the unattended workflow (no stop for approval). A run whose only failures were red before it started spends no fix turn outside bugfixes. One process drives a run at a time (`loop.claimed`, a pid lock); `take` applies a finished run's diff to the user's tree and `drop` removes it. `trace.py` writes one OpenTelemetry-shaped span per phase to a local JSON-lines file.
 

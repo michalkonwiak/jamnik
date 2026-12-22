@@ -45,7 +45,7 @@ uv run python -m evals.hook_eval --split tune
 uv run python -m evals.hook_eval --split holdout --show
 ```
 
-`evals/hook/prompts.json` holds 40 session prompts labeled `task` or `followup`, in a tune and a holdout split. The eval sends each through `hook.respond` against a copy of the benchmark shop repository and reports task recall (tasks that got a spec), follow-up suppression, and estimated tokens added per prompt. Free; no model calls. Results: `evals/results/hook-gate-20261221.json`.
+`evals/hook/prompts.json` holds 40 session prompts labeled `task` or `followup`, in a tune and a holdout split. The eval sends each through `hook.respond` against a copy of the benchmark shop repository and reports task recall (tasks that got a spec), follow-up suppression, and estimated tokens added per prompt. Free; no model calls. Results: `evals/results/hook-gate-20261221.json`. Since ADR 0029 the hook is silent for questions and reviews, so two holdout prompts labeled `task` get nothing and holdout recall is 0.8 by design.
 
 ## Compile cost
 

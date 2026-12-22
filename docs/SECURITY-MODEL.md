@@ -29,6 +29,7 @@ Out of scope: an attacker who already runs code as the user, a compromised provi
 | `jamnik doctor`, `jamnik trust --show`, `trust.show` | No | No |
 | `jamnik verify`, MCP `verify` | Yes: the repository's check commands | Yes |
 | Headless run (`jamnik run --headless`, `runs.start`), resume | Yes: agent sessions, then the check commands | Yes |
+| Read-only run (`jamnik ask`, modes ask, investigate, plan, review), follow-up (`runs.reply`) | An agent session in the checkout that may read and not edit. No check commands by JAMNIK | Yes |
 | Interactive `jamnik run` | The agent CLI opens in your terminal and applies its own trust prompt | No (the CLI decides) |
 | Stage, commit, switch, pull (`git.*`) | Only the repository's commit hooks, and only when the user leaves them on. They run with the user's permissions, outside the check sandbox. Clean and smudge filters from the user's git configuration run as in any git command. | For hooks |
 | `git.push` | The pre-push hook, on the same terms. Publishes the confirmed commit to the confirmed branch. | For the hook |
@@ -178,6 +179,24 @@ What remains:
 - `JAMNIK_CHECK_SANDBOX=off` removes the sandbox for checks that need the network.
 
 Review the trust prompt, and use JAMNIK on repositories you would build by hand.
+
+### Read-only runs in the checkout
+
+A question, a review, or a plan runs in the user's checkout, not in a worktree (ADR 0029). The answer then covers uncommitted work. The checkout also holds what a worktree does not: ignored files, among them `.env`. JAMNIK's limits differ by CLI:
+
+| | Claude Code | Codex |
+| --- | --- | --- |
+| Edits | No Edit or Write tool, both denied, permission mode `default`, so a shell command that is not recognized as reading is refused in print mode | `--sandbox read-only`; resumed turns set `sandbox_mode` |
+| Secret-looking files | Deny rules for `Read` on `.env*`, keys, and similar names (`agents.SECRET_READS`). The CLI applies them to its search tools and to file commands it recognizes in Bash. A program that opens the file itself is not covered | **No rule exists.** The agent can read them, and what it reads goes to the provider |
+| Project's agent configuration | Needs trust, as in every run | Same |
+
+JAMNIK compares the uncommitted files before and after the turn and names any that changed. That is a notice, not a barrier. Not verified against the real CLIs: these runs were tested with scripted ones, and the deny rules rest on the providers' documentation.
+
+Recommendation: do not ask Codex questions in a checkout whose ignored files hold production secrets.
+
+### Stopping an agent in the middle of a turn
+
+`providers.launch` reads the agent's output as it is written. When a budget is reached it sends SIGTERM and, after five seconds, SIGKILL. The process stays in JAMNIK's process group, so canceling a run still reaches it. The argument checks run before the process starts, as before. A turn stopped this way leaves the files it already wrote in the run's worktree; nothing is committed or taken from it without the usual checks.
 
 ### Git local configuration
 

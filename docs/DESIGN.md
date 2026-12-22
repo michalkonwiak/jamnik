@@ -79,6 +79,20 @@ Rules:
 - Do not use the View Transitions API: its snapshots held the page still for about 100 ms.
 - Reduced motion, from macOS or from Settings, removes travel, springs, and loops. States still change.
 
+## Result first
+
+What a run is for decides what its page shows first (ADR 0029):
+
+| Mode | First | Then | Never |
+| --- | --- | --- | --- |
+| Ask, Investigate, Plan, Review | The answer, as a page to read, with its question above | A follow-up field, Copy answer, Make these changes | Phases, evidence, Take changes |
+| Implement, Autopilot | What the agent says it did | Evidence and Changes; the decision at the bottom | Take changes without a change |
+| Verify | The checks and their output | | A model, a decision |
+
+A question starts in one step. A change shows its plan first. The mode is a menu next to the request: it says which one the words suggest, and choosing another is one click.
+
+The usage panel keeps five figures apart: tokens processed and the parts they add up to, model calls, the largest context, the CLI's cost estimate, and the run's budget. The budget is always called JAMNIK's own stop.
+
 ## Layout
 
 The header is the path of a change: **Work, Changes, Pull requests**, then **Usage** and **Project**. The project switcher stands before it and shows which other projects work or wait.
@@ -105,7 +119,7 @@ The smallest window is 540 × 420 px. Panes resize by dragging or with the arrow
 | ⌘1 to ⌘5 | Work, Changes, Pull requests, Usage, Project |
 | ⌘N, ⌘O | New task, open a repository |
 | ⌘K | Search and commands |
-| ⌘Enter, ⌘Shift Enter | Compile, start the run |
+| ⌘Enter, ⌘Shift Enter | Ask or compile, start the run |
 | ⌘B, ⌘\ | Runs, details |
 | ↑ ↓ | Move in a list; in Changes and History this also opens the row |
 | ⌘, | Settings |
@@ -118,6 +132,7 @@ A context menu repeats what the page already offers and is never the only way. F
 - A model the CLI did not report back is shown as "requested". A number no CLI reported says "Not reported", never 0.
 - What JAMNIK verified and what a model thinks are separate sections.
 - A button that publishes names where the text goes. Push shows the target URL and the commits first. An action with no undo is not offered, or asks first.
+- An agent's reply is rendered from Markdown to elements, never as HTML. Its links show their address and do not open; its images are not loaded.
 - An empty view says what will appear there and how. An unavailable one gives the reason and the command that fixes it.
 - A run that ends out of sight raises a notice that leads to it. When another app is in front, the Dock icon bounces once; Settings, Runs turns that off.
 

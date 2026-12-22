@@ -20,7 +20,7 @@ pnpm test:workspace
 open "$SHOTS"
 ```
 
-The workspace test loads the production bundle in Chrome. It replaces the native picker and IPC bridge, launches Core against a temporary Git repository, and supplies a scripted Codex executable. It checks compilation, stale requests, trust, provider failure, retry, cancellation, resume, evidence, agent output, taking a file, and dropping a run. It also checks neutral surfaces and horizontal overflow. The output test appends to 10,000 rows and checks selection, wrapping, and scroll position.
+The workspace test loads the production bundle in Chrome. It replaces the native picker and IPC bridge, launches Core against a temporary Git repository, and supplies a scripted Codex executable. It checks compilation, stale requests, trust, provider failure, retry, cancellation, resume, evidence, taking a file, and dropping a run; a question with its answer and follow-up, a change that turns out empty, the checks alone, and a run stopped at its budget that goes on. It also checks neutral surfaces and horizontal overflow. The output test appends to 10,000 rows and checks selection, wrapping, and scroll position.
 
 ## Check the native window
 

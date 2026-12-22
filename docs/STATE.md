@@ -109,6 +109,12 @@ Start a session here. Update this file after each finished stage. Rules for mode
   - Redesign (ADR 0028, `docs/DESIGN.md`): new shell, identity, themes, and motion; protocol and Core unchanged. Checked in Chrome with `qa/workspace.mjs` (three parallel parts, light and dark, 540 to 1920 px, scripted agent and `gh`), a contrast and accessible-name audit of the five views in both themes, and frame timing on the production build (no frame over 17 ms while switching views, toggling panes, typing, and opening a run).
   - Fixed on the way: `runs.cancel` did nothing when the app started Core with SIGINT ignored; an event for a project not opened yet left its run list with one run.
 
+- **Intent and token use (2026-12-22): built, checked on fakes and on one recorded session.** A real question had cost 686k tokens and ended *Inconclusive*. [TOKEN-AUDIT.md](TOKEN-AUDIT.md) has the breakdown and the causes. No model was run for the audit or the fixes.
+  - Modes (ADR 0029): `intent.route` picks one of seven from the request; questions, plans, and reviews run read-only in the checkout and end `answered`. `jamnik ask`, `jamnik runs reply`, `--mode`; protocol 1.7.
+  - Usage (ADR 0030): parts that add up, largest context, causes, per-mode budgets that hold inside a Claude Code turn.
+  - Checked with scripted agents: `tests/test_intent.py`, `tests/test_modes.py`, `desktop/qa/workspace.mjs`. Checked on real data: replaying the recorded session through `ClaudeStream` gives the CLI's own totals.
+  - **Not checked in a real session:** any read-only run on either CLI, follow-ups, the stop in the middle of a turn, the deny rules for secret files, how `--max-budget-usd` counts in a resumed session, and whether a question now costs less.
+
 ## What the measurements say
 
 - Every arm passes every completed task on Sonnet and on `gpt-6.2-sol`. The fixture tasks do not separate the arms on correctness.
@@ -125,6 +131,7 @@ Start a session here. Update this file after each finished stage. Rules for mode
 
 ## Next tasks
 
+0. **One real question per CLI** (2 calls, needs approval): the audited kind of question through `jamnik ask`, to compare tokens with the audit and to check the read-only rules.
 0. **Real sessions of the workspace:** GitHub after `gh auth login` (free), then one headless run from the app with a chosen model and effort and one pull request review (about 3 Codex calls, needs approval).
 1. **Validation:** the 7-call review measurement is done (ADR 0022). The real-task harness is done: `evals.bench run --source real` (docs/VALIDATION.md). Free next: mine babel. Stage 3 (up to 28 calls) needs an approval and does not need babel.
 2. **Dogfooding:** keep using offline compile and `verify` on JAMNIK changes and log what happens in [DOGFOODING.md](DOGFOODING.md). Open items there: the trust prompt lists `ruff format`; sandboxed `verify` is about 50% slower than an unsandboxed run.

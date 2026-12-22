@@ -64,6 +64,7 @@ Each capability judged by evidence, value, cost, and risk. "Core" means the prod
 | Parallel attempts | None | Not before the benchmark shows a task class that gains |
 
 | Finishing the task: commit, push, pull request, CI and review state in the app (ADR 0026, 0027) | Tested on real git with a remote on disk and on a fake `gh`; no real GitHub session | Keep it to the path from a taken run to a merge. Not a git client, and JAMNIK does not merge |
+| Modes by intent: an answer for a question, a worktree only for a change (ADR 0029) | Router checked on labeled requests; runs on fakes; one real misrouted run behind it | **Core.** A tool that adds a workflow to a question costs more than it gives |
 | Model choice per role and the usage ledger (ADR 0025) | Tested on fakes and with the real CLIs' read-only answers | Keep. The ledger is what makes "worth its cost" answerable per user |
 
 ## Promises
@@ -80,6 +81,7 @@ Each capability judged by evidence, value, cost, and risk. "Core" means the prod
 
 | Mode | How |
 | --- | --- |
+| Ask, investigate, plan, review | Desktop app, or `jamnik ask`: one agent turn in your checkout, an answer, nothing changed |
 | Delegate (the main path) | Desktop app, or `jamnik run --headless`: worktree, checks before and after, fix turns, verdict, take or drop |
 | Verify your own change | `jamnik verify` or MCP `verify`: the same checks and verdicts on your working tree |
 | Hand-off | `jamnik run`: compile, then open the agent interactively with the spec |

@@ -4,6 +4,12 @@ Each term has one meaning in code and docs.
 
 **Request.** What the user typed, verbatim. `TaskSpec.raw`.
 
+**Mode.** What a request gets: ask, investigate, plan, review, implement, verify, or autopilot. It decides where the agent works, what it may do, and what counts as a result (ADR 0029).
+
+**Route.** The mode `intent.route` reads from a request, with the reason. The user can choose another.
+
+**Read-only run.** A run in ask, investigate, plan, or review. The agent reads the checkout and changes nothing, and its reply is the result.
+
 **Compile.** Turning a request into a `TaskSpec`. A compile is offline (no model) or model-backed.
 
 **TaskSpec.** The typed intermediate representation of one request. Defined in `ir.py`.
@@ -95,6 +101,12 @@ Each term has one meaning in code and docs.
 **Model role.** What a model is chosen for: `compile` (spec), `implement` (the agent's turns), or `review` (the deep review). Each role resolves its choice from the task, the project, the global settings, then the default (ADR 0025).
 
 **Requested and reported model.** Requested is what JAMNIK passed to the CLI; reported is what the CLI said it used. Interfaces show a model as used only when it was reported (ADR 0025).
+
+**Tokens processed.** Every token a run's model calls read or wrote. Each call reads the conversation again, so it is not a context size (ADR 0030).
+
+**Largest context.** The biggest input of one model call in a run. Reported by Claude Code, not by Codex.
+
+**Run budget.** The number of processed tokens after which JAMNIK stops a run. JAMNIK's own, never a plan's limit.
 
 **Call ledger.** The `calls` table: one row per model call JAMNIK started, with role, model, tokens, cost estimate, and time. The source of every usage number.
 

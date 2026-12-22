@@ -6,6 +6,9 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 ### Added
 
+- Modes (ADR 0029): JAMNIK reads from a request whether you want an answer, an investigation, a plan, a review, a change, or only the checks, and does no more than that. You can choose another. Questions run in your checkout, change nothing, and end as `answered`; follow up with `jamnik runs reply` or in the app. New: `jamnik ask`, `--mode`, `autopilot`. Protocol 1.7 adds `route` and `runs.reply`.
+- Usage of a run (ADR 0030): new input, input read again from the cache, and output that add up to the total; the largest context; the number of model calls; what made the run large; and JAMNIK's own budget, kept apart from plan limits. Claude Code turns stop at the budget in the middle, and a stopped run can go on.
+- [Token audit](docs/TOKEN-AUDIT.md) of a real question that cost 686k tokens.
 - Redesigned desktop app (ADR 0028): the header follows a change from Work to Changes to Pull requests; Changes and Pull requests show a list and its detail side by side; views keep their state; a notice leads to a run that ended out of sight; context menus; arrow keys in lists; new type, icons, motion, and separately designed light and dark themes. `⌘1` now opens Work, and the other views moved to `⌘2` to `⌘5`.
 - New dachshund: a redrawn head, a cobalt app icon, and animated README headers. In the app it digs while an agent writes, sniffs while checks run, brings a bone for a verified run, sleeps when there is nothing to do, and can be petted.
 - Project view in the app (`⌘5`): the facts JAMNIK remembers, with the reason a fact went out of date, add, confirm, forget, and undo; what may run in the repository; the setup checks; and removing a project from the list.
@@ -54,6 +57,12 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
+- A change run in which the agent changes nothing ends as `no_change`, without checks, and leaves no worktree. It was `inconclusive`. Its exit code stays 1.
+- Take changes appears, and works, only when a run has a change.
+- A run's page opens with its result: the answer to a question, or what the agent says it did, then the evidence and the changes. Agent replies are rendered from Markdown.
+- Shorter specs: repository facts appear only where a requirement cites them, and words such as "this" and "what" no longer match files. The Claude Code hook adds nothing to questions, reviews, and plans.
+- The token budget of a run follows its mode, 600k for a question to 4M for autopilot. It was 2M for everything.
+- Headless Claude Code gets only the built-in tools a run needs, so it cannot start subagents. `--user-tools` turns that off.
 - The Core protocol is version 1.1. Runs report the failure kind `untrusted`. The CLI exits 3 when workspace trust refuses.
 - JAMNIK's git commands run with git hooks, fsmonitor, external diff drivers, and textconv turned off.
 - Repository check commands run without provider credential variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CODEX_API_KEY`, and others).
@@ -70,6 +79,9 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 
 ### Fixed
 
+- A question without a question mark at its end was run as a feature.
+- The agent's reply was cut to its last 1,500 characters.
+- A run failed to start when a branch with its name was left from another JAMNIK home.
 - The cost of a resumed Claude Code session was counted again in every fix turn, because the CLI reports the whole session. Each turn now counts only its own share.
 - Cancel did nothing when JAMNIK Core was started by a process that ignores SIGINT, such as a shell's background job. The run kept working.
 - `AGENTS.md`, the instructions for agents working on JAMNIK, had been replaced by a self-reference; it is restored and current.
