@@ -571,6 +571,11 @@ def log(root: Path, limit: int, skip: int = 0) -> list[Commit]:
     return [c for c, _ in _commits(root, f"--max-count={limit}", f"--skip={skip}")]
 
 
+def between(root: Path, base: str, head: str, limit: int = 100) -> list[Commit]:
+    """Commits on `head` that `base` does not have, newest first."""
+    return [c for c, _ in _commits(root, f"--max-count={limit}", f"{base}..{head}")]
+
+
 def show(root: Path, sha: str) -> CommitDetail:
     if (
         not re.fullmatch(r"[0-9a-f]{7,64}", sha)

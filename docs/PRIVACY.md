@@ -22,6 +22,8 @@ JAMNIK cannot see or change these settings. Review them before you run an agent 
 
 Opening the model picker or the usage limits in the app, or running `jamnik models`, asks the Codex CLI for its model list and your plan's limits. The CLI may contact OpenAI for the answer. No prompt or code is sent. JAMNIK keeps the windows and reset times on screen only and drops the account identifiers.
 
+The Pull requests view runs your GitHub CLI (`gh`), which contacts GitHub under your account to read pull requests, CI results, and comments. JAMNIK sends a pull request, a comment, or a reply only when you press the button for it, with the text on the screen. The proposed description names checks, tests, and verdicts, not their output. **Review** in a pull request sends its title, description, diff, and the project rules it cites to the provider you chose for reviews.
+
 The offline compile and the Claude Code prompt hook make no model call. The hook makes one only when your prompt starts with `jj `.
 
 ## What JAMNIK stores, and where
@@ -51,7 +53,7 @@ The agent CLIs keep their own session files under `~/.claude` and `~/.codex`, un
 - It never reads, stores, or forwards your Claude or OpenAI credentials. The CLIs sign you in through their own flows.
 - It never passes your provider API keys to the test and lint commands it runs to verify a change. Commands that the agent runs inside its own session inherit the CLI's environment. To keep keys out of those commands, sign the CLI in through its own login rather than with an environment variable.
 - It never includes `.env` files, private keys, or credentials files in repository scans, diffs, or change hashes.
-- It never opens a network connection of its own. Fetch, pull, and push in the app run `git` against the remote you configured, when you click them; a push shows its target first.
+- It never opens a network connection of its own. Fetch, pull, and push in the app run `git` against the remote you configured, when you click them; a push shows its target first. Pull requests go through `gh`.
 
 `tests/test_provider_compliance.py` checks each of these rules on every change.
 

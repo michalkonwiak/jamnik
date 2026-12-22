@@ -64,6 +64,8 @@ The model compile fills an 8,000-character budget with ranked doc sections. Unma
 
 `vcs.py` works on the user's checkout: status, staging by file or hunk, commits, branches, and the remote (ADR 0026). It refuses to act on a state other than the one the caller names.
 
+`forge.py` works on pull requests (ADR 0027). The `Forge` protocol is what a hosting service must offer, `GitHub` implements it through the user's `gh`, and `forge_for` picks one by the remote's URL. Readiness, matching taken runs to a branch, the proposed description, and the model review do not depend on the service.
+
 `store.py` keeps compile history, evidence bundles, and the symbol-outline cache in one SQLite file (`~/.local/state/jamnik/jamnik.db`, or `$JAMNIK_HOME`). Every row is keyed by repository root.
 
 `agents.py` runs coding agents headless. `CodexAgent` uses `codex exec --json` with a workspace-write sandbox and `codex exec resume` for later turns; `ClaudeAgent` uses `claude -p --output-format json` with `acceptEdits` and lets Bash run only the repository's check commands. Each turn returns the last message, usage, and a session id. `backends.py` stays the tool-free JSON seam for compiles and reviews.

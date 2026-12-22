@@ -99,3 +99,9 @@ Each term has one meaning in code and docs.
 **Call ledger.** The `calls` table: one row per model call JAMNIK started, with role, model, tokens, cost estimate, and time. The source of every usage number.
 
 **Own usage.** Tokens of the calls JAMNIK makes for itself (compile, review), shown apart from the agent's turns (implement, fix).
+
+**Forge.** The service that hosts a repository's pull requests. GitHub is the only one today, behind the `Forge` interface (ADR 0027).
+
+**Readiness.** What stands between a pull request and its merge, as the forge reports it: conflicts, CI, reviews, open conversations. JAMNIK adds no opinion of its own.
+
+**Pull evidence.** The taken runs whose files are part of a pull request's change, with their verdicts. Exact when the verified tree is the branch's tree (ADR 0027).

@@ -130,7 +130,7 @@ Check commands run confined where the OS allows it ([ADR 0017](adr/0017-check-sa
 
 `jamnik serve` speaks JSON-RPC 2.0 over stdio, one JSON object per line ([ADR 0011](adr/0011-desktop-shell-over-a-local-core-protocol.md)). It opens no network port.
 
-1. `initialize` returns `protocol` (now `1.4`), `core_version`, and the method names. A client refuses a major version it does not know. Adding a method or an optional parameter is a minor version; removing or changing one is a major version.
+1. `initialize` returns `protocol` (now `1.5`), `core_version`, and the method names. A client refuses a major version it does not know. Adding a method or an optional parameter is a minor version; removing or changing one is a major version.
 2. Methods and their parameter and result types are `runtime.METHODS`. `jamnik serve --schema` prints them as JSON Schema; `jamnik serve --typescript` prints `desktop/src/core/protocol.ts`, and `tests/test_runtime.py` fails when that file is stale.
 3. Errors: `-32700` not JSON, `-32600` not a request, `-32601` unknown method, `-32602` invalid parameters, `-32001` Core refused (the message says why), `-32603` an internal error. An internal error never stops the server.
 4. `runs.start` creates the run, starts `jamnik run --resume <id>` in its own process group, and returns `run_id` at once. A run outlives the server.
@@ -146,7 +146,8 @@ Check commands run confined where the OS allows it ([ADR 0017](adr/0017-check-sa
 14. `usage.report` aggregates the recorded calls. Every count was reported by a CLI; null means no CLI reported it. `cost_usd` is the CLI's estimate at API prices. `cost_per_taken` is null unless every call in the period has a cost. `previous` is null unless recording covered the whole earlier period, and `periods` never start before recording did.
 15. `usage.export` writes the filtered calls as CSV or JSON to the path the user picked.
 16. A type that differs between a request and a response (a default that is always present in a response) appears in the TypeScript as `<Type>` and `<Type>Input`.
-17. `git.*` methods work on the user's checkout ([ADR 0026](adr/0026-git-and-pull-requests.md)). Those that change it return the new `GitStatus`. `git.commit` takes `GitStatus.staged`, `git.stage_hunks` takes `FileDiff.digest`, and `git.push` takes `GitStatus.push` and `head`; Core refuses (`-32001`) when they no longer match. Paths must be in the current status; they are never read as patterns. `git.pull` only fast-forwards, and no method forces a push. A refusal changes nothing, except that a failed `git.pull` may have fetched.
+17. `git.*` methods work on the user's checkout ([ADR 0026](adr/0026-git-in-the-users-checkout.md)). Those that change it return the new `GitStatus`. `git.commit` takes `GitStatus.staged`, `git.stage_hunks` takes `FileDiff.digest`, and `git.push` takes `GitStatus.push` and `head`; Core refuses (`-32001`) when they no longer match. Paths must be in the current status; they are never read as patterns. `git.pull` only fast-forwards, and no method forces a push. A refusal changes nothing, except that a failed `git.pull` may have fetched.
+18. `pulls.*` methods work on the pull requests of the remote's forge ([ADR 0027](adr/0027-pull-requests-through-a-forge.md)). `pulls.state` says whether they can work, with `reason` and `fix` when not. Only `pulls.create` and `pulls.comment` publish, with exactly the text they were given. `readiness` lists what GitHub reports; `evidence` is what JAMNIK verified on this machine, null when no taken run matches the branch, and `exact` only when the verified tree equals the branch's tree. `pulls.review` makes one model call and is refused while another review runs.
 
 ## Model output
 

@@ -31,6 +31,7 @@ from jamnik import (
     config,
     core_version,
     doctor,
+    forge,
     loop,
     memory,
     report,
@@ -50,7 +51,7 @@ from jamnik.report import Report
 from jamnik.trust import TrustLevel
 from jamnik.verify import VerifyLevel
 
-PROTOCOL = "1.4"
+PROTOCOL = "1.5"
 PARSE_ERROR, INVALID_REQUEST, NO_METHOD, INVALID_PARAMS, INTERNAL = (
     -32700,
     -32600,
@@ -207,6 +208,10 @@ class RunEvent(Model):
     run: RunView
 
 
+class Created(Model):
+    number: int
+
+
 class Ok(Model):
     ok: bool = True
 
@@ -253,6 +258,37 @@ class PushParams(RepoParams):
     hooks: bool = Field(description="Run the repository's pre-push hook, which needs trust")
 
 
+class PullsParams(RepoParams):
+    state: Literal["open", "closed", "merged", "all"] = "open"
+
+
+class PullParams(RepoParams):
+    number: int = Field(ge=1)
+
+
+class ProposeParams(RepoParams):
+    base: str | None = Field(default=None, description="null: the default branch")
+
+
+class CreateParams(RepoParams):
+    """Publishes exactly this text."""
+
+    pull: forge.NewPull
+
+
+class CommentParams(PullParams):
+    """Publishes exactly this text."""
+
+    body: str = Field(min_length=1, max_length=60_000)
+    reply_to: int | None = Field(default=None, description="A review comment's id")
+
+
+class ReviewParams(PullParams):
+    reviewer: Choice | None = Field(
+        default=None, description="null: what the settings say for review"
+    )
+
+
 # Each method's params model and result type. The server dispatches `runs.start` to
 # `Server.runs_start`; the schema and TypeScript exports read the same table.
 METHODS: dict[str, tuple[type[BaseModel], Any]] = {
@@ -295,6 +331,15 @@ METHODS: dict[str, tuple[type[BaseModel], Any]] = {
     "git.fetch": (RepoParams, vcs.GitStatus),
     "git.pull": (RepoParams, vcs.GitStatus),
     "git.push": (PushParams, vcs.GitStatus),
+    "pulls.state": (RepoParams, forge.ForgeState),
+    "pulls.list": (PullsParams, list[forge.PullSummary]),
+    "pulls.show": (PullParams, forge.Pull),
+    "pulls.diff": (PullParams, Diff),
+    "pulls.propose": (ProposeParams, forge.PullProposal),
+    "pulls.create": (CreateParams, Created),
+    "pulls.comment": (CommentParams, Ok),
+    "pulls.review": (ReviewParams, loop.Review),
+    "pulls.open": (PullParams, Ok),
     "memory.list": (RepoParams, list[memory.Memory]),
     "memory.confirm": (MemoryParams, memory.Memory),
     "memory.reject": (MemoryParams, memory.Memory),
@@ -304,7 +349,12 @@ METHODS: dict[str, tuple[type[BaseModel], Any]] = {
 # Methods that wait for another program. They answer from their own thread, so a slow CLI does
 # not hold up the rest of the app.
 SLOW = frozenset(
-    {"doctor", "providers.list", "usage.limits", *(m for m in METHODS if m.startswith("git."))}
+    {
+        "doctor",
+        "providers.list",
+        "usage.limits",
+        *(m for m in METHODS if m.startswith(("git.", "pulls."))),
+    }
 )
 
 
@@ -324,7 +374,7 @@ def _git[T](p: RepoParams, ask: Callable[[Path], T]) -> T:
         raise RpcError(INVALID_PARAMS, f"{p.repo} is not a directory")
     try:
         return ask(vcs.toplevel(path))
-    except vcs.GitRefused as e:
+    except (vcs.GitRefused, forge.ForgeRefused) as e:
         raise RpcError(REFUSED, str(e)) from e
 
 
@@ -369,6 +419,8 @@ class Server:
         self._stop = threading.Event()
         # One change to a checkout at a time; git itself only reports a held index lock.
         self._git_lock = threading.Lock()
+        # One model call at a time from this server, besides the run it drives.
+        self._reviewing = threading.Lock()
         self._pool = ThreadPoolExecutor(8, thread_name_prefix="jamnik-slow")
         self._poll = poll
         self._thread = threading.Thread(target=self._watch, daemon=True)
@@ -601,6 +653,8 @@ class Server:
     def _refuse_if_busy(self) -> None:
         """One agent run at a time. Provider plans assume ordinary, individual use, and the
         resource policy forbids parallel model calls (docs/PROVIDER-COMPLIANCE.md, P-07)."""
+        if self._reviewing.locked():
+            raise RpcError(REFUSED, "a pull request review is still working; wait for it first")
         with self._watch_lock:
             active = [i for i, child in self._children.items() if child.poll() is None]
         if active:
@@ -776,6 +830,72 @@ class Server:
 
     def git_push(self, p: PushParams) -> vcs.GitStatus:
         return self._change(p, lambda root: vcs.push(root, p.target, p.head, p.hooks))
+
+    def _forge[T](self, p: RepoParams, ask: Callable[[forge.Forge], T]) -> T:
+        def on(root: Path) -> T:
+            found = forge.forge_for(root)
+            if isinstance(found, forge.ForgeState):
+                raise forge.ForgeRefused(found.reason or "pull requests are not available")
+            return ask(found)
+
+        return _git(p, on)
+
+    def pulls_state(self, p: RepoParams) -> forge.ForgeState:
+        def ask(root: Path) -> forge.ForgeState:
+            found = forge.forge_for(root)
+            return found if isinstance(found, forge.ForgeState) else found.state()
+
+        return _git(p, ask)
+
+    def pulls_list(self, p: PullsParams) -> list[forge.PullSummary]:
+        return self._forge(p, lambda f: f.pulls(p.state))
+
+    def pulls_show(self, p: PullParams) -> forge.Pull:
+        return self._forge(p, lambda f: f.pull(p.number))
+
+    def pulls_diff(self, p: PullParams) -> Diff:
+        text = forge.visible(self._forge(p, lambda f: f.diff(p.number)))
+        return Diff(text=text[: vcs.DIFF_LIMIT], truncated=len(text) > vcs.DIFF_LIMIT)
+
+    def pulls_propose(self, p: ProposeParams) -> forge.PullProposal:
+        return _git(p, lambda root: forge.propose(root, p.base))
+
+    def pulls_create(self, p: CreateParams) -> Created:
+        # Reading it back is another call: if that failed here, a published pull request would
+        # look as if it had not been.
+        return Created(number=self._forge(p, lambda f: f.create(p.pull)))
+
+    def pulls_comment(self, p: CommentParams) -> Ok:
+        def post(f: forge.Forge) -> None:
+            if p.reply_to:
+                f.reply(p.number, p.reply_to, p.body)
+            else:
+                f.comment(p.number, p.body)
+
+        self._forge(p, post)
+        return Ok()
+
+    def pulls_review(self, p: ReviewParams) -> loop.Review:
+        """Starts one model call on the user's account. Nothing is posted."""
+        root = _git(p, lambda r: r)
+        choice = p.reviewer or config.resolve("review", root).choice
+        self._refuse_if_busy()
+        if not self._reviewing.acquire(blocking=False):
+            raise RpcError(REFUSED, "another review is still working")
+        try:
+            backend = make_backend(choice.provider, choice.model, choice.effort)
+            if backend is None:
+                raise RpcError(REFUSED, "a review needs an agent CLI: claude or codex")
+            pull, diff = self._forge(p, lambda f: (f.pull(p.number), f.diff(p.number)))
+            return _git(p, lambda r: forge.review(r, pull, diff, backend))
+        except (BackendError, ValidationError) as e:
+            raise RpcError(REFUSED, f"the review failed: {e}") from e
+        finally:
+            self._reviewing.release()
+
+    def pulls_open(self, p: PullParams) -> Ok:
+        self._forge(p, lambda f: f.open(p.number))
+        return Ok()
 
     def memory_list(self, p: RepoParams) -> list[memory.Memory]:
         return memory.listing(_repo(p))

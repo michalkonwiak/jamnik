@@ -12,6 +12,7 @@ from tests.protocol_client import Client
 
 
 def git(cwd: Path, *args: str) -> str:
+    assert cwd, "git would run in the directory the tests started in"
     out = subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
     return out.stdout.strip()
 

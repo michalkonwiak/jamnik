@@ -32,6 +32,9 @@ Out of scope: an attacker who already runs code as the user, a compromised provi
 | Interactive `jamnik run` | The agent CLI opens in your terminal and applies its own trust prompt | No (the CLI decides) |
 | Stage, commit, switch, pull (`git.*`) | Only the repository's commit hooks, and only when the user leaves them on. They run with the user's permissions, outside the check sandbox. Clean and smudge filters from the user's git configuration run as in any git command. | For hooks |
 | `git.push` | The pre-push hook, on the same terms. Publishes the confirmed commit to the confirmed branch. | For the hook |
+| Read pull requests (`pulls.state`, `list`, `show`, `diff`), open one in the browser | No. Runs the user's `gh`, which contacts the remote's host. JAMNIK never reads its token. | No |
+| `pulls.create`, `pulls.comment` | No. Publishes exactly the text the user confirmed, through `gh`. | No |
+| `pulls.review` | No. One model call without tools, on the description and the diff without secret-looking files. | No |
 | Model list and plan limits (`providers.list`, `usage.limits`) | No. Runs the user's agent CLIs (`--help`, sign-in status, and two read-only `codex app-server` methods) outside the repository. | No |
 | `jamnik runs take` | No. Applies a diff with git hooks and filters off. | No |
 
@@ -97,6 +100,10 @@ Residual risk: a trusted Claude Code hook runs with the user's permissions durin
 - Codex loads a project's `.codex/` layers (config, MCP servers, hooks, rules) only for projects Codex itself trusts ([Codex advanced configuration](https://developers.openai.com/codex/config-advanced), [Codex MCP](https://developers.openai.com/codex/mcp)). JAMNIK never passes `--trust`, and a run's worktree is a new path under `$JAMNIK_HOME/worktrees`. Whether Codex inherits trust from the origin repository for a git worktree is not stated in the documentation, so JAMNIK does not rely on it: the trust hash and rule 4 cover `.codex/` either way.
 - `.mcp.json` and `.codex/config.toml` are still in the trust hash, and the trust prompt lists them as present but not loaded. A change to them makes the repository `changed`. This is conservative: the files are not loaded today, but a CLI upgrade could change that.
 - With `--user-tools`, the agent gets the user's own MCP servers and Codex config. Those are the user's configuration, not the repository's.
+
+### Text from pull requests
+
+Anyone who can open or comment on a pull request can write to the user's screen and, on request, to a model prompt. Descriptions, comments, and check names render as plain text. A comment becomes a task only as a draft the user reads and starts. The model review has no tools, so an instruction hidden in a diff can only produce a wrong opinion, and that opinion neither changes the readiness nor is posted. Residual risk: a user who starts a "Prepare a fix" task without reading it hands the comment's text to an agent, which then works under the limits of any run.
 
 ### Project configuration
 
