@@ -22,6 +22,7 @@ All notable changes to JAMNIK are recorded here. The format follows [Keep a Chan
 - Claude Code agents get deny rules for edits to `.claude/`, `.codex/`, `.mcp.json`, and `.git/`.
 - `jamnik doctor` reports workspace trust, and for each agent CLI whether it is signed in and whether it lists every flag JAMNIK passes (`capabilities.probe`, from the CLI's own `--help` and sign-in status commands; ADR 0016).
 - Failure kind `unsupported`: the agent CLI rejected an option JAMNIK passes.
+- Check sandbox on macOS (ADR 0017): repository check commands run under a Seatbelt profile with no network except localhost, writes only inside the checked tree, its own temporary directory, and package-manager caches, no reads of credential locations, and no app launching. `JAMNIK_CHECK_SANDBOX` (`auto`, `require`, `off`); evidence records `sandbox`; `jamnik verify` and `jamnik doctor` report it.
 
 ### Changed
 

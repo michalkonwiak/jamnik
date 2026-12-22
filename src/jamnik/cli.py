@@ -14,7 +14,7 @@ import typer
 from rich.console import Console
 from rich.prompt import Confirm, Prompt
 
-from jamnik import core_version, doctor, loop, memory, store, trust
+from jamnik import core_version, doctor, loop, memory, sandbox, store, trust
 from jamnik.agents import make_agent
 from jamnik.backends import Backend, BackendError, make_backend
 from jamnik.compiler import Compiled, compile_task
@@ -425,6 +425,14 @@ def verify_cmd(
             f"[dim]{len(bundle.changed_files)} changed files, diff {bundle.diff_sha256[:12]}, "
             f"HEAD {bundle.head[:12] or '-'}[/dim]"
         )
+        if bundle.runs:
+            boxes = {r.sandbox for r in bundle.runs}
+            err.print(
+                "[dim]checks ran in the macOS sandbox: no network, writes only in the repository"
+                "[/dim]"
+                if boxes == {sandbox.SEATBELT}
+                else "[yellow]checks ran without a sandbox, with your permissions[/yellow]"
+            )
     raise typer.Exit(1 if bundle.refuted else 0)
 
 

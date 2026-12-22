@@ -124,9 +124,18 @@ Analysis:
 
 ### Verification runs code the agent wrote
 
-Inside a run, JAMNIK runs the trusted check commands in the run's worktree. The command is trusted, but the code it executes (tests, build scripts) may have been changed by the agent. That code runs with the user's permissions and outside the agent CLI's sandbox, without provider credential variables.
+Inside a run, JAMNIK runs the trusted check commands in the run's worktree. The command is trusted, but the code it executes (tests, build scripts) may have been changed by the agent.
 
-This is the largest remaining risk. Possible future controls, not implemented: running checks inside the same OS sandbox the Codex CLI uses, or a macOS sandbox profile with no network and writes limited to the worktree. Until then, review the trust prompt and use JAMNIK on repositories you would build by hand.
+On macOS, every check runs under a Seatbelt profile ([ADR 0017](adr/0017-check-sandbox.md), `src/jamnik/sandbox.py`): no network except localhost, writes only inside the checked tree, a private temporary directory, and package-manager caches, never into `.git`, agent configuration, or JAMNIK's store, no reads of credential locations, and no app launching. `tests/test_sandbox.py` runs real checks that try each of these.
+
+What remains:
+
+- On Linux and Windows, and inside another sandbox, checks run with the user's permissions. The evidence records `sandbox: none`, `jamnik verify` and `jamnik doctor` say so, and `JAMNIK_CHECK_SANDBOX=require` refuses such checks.
+- The profile allows everything it does not name (processes, most system services). It is a boundary around the network, the file system, and app launching, not a full process sandbox.
+- Package-manager caches are writable, so a check can plant a cache entry that a later build uses.
+- `JAMNIK_CHECK_SANDBOX=off` removes the sandbox for checks that need the network.
+
+Review the trust prompt, and use JAMNIK on repositories you would build by hand.
 
 ### Git local configuration
 

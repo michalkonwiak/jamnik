@@ -22,7 +22,7 @@ def marker_makefile(repo: Path, marker: Path) -> None:
 
 
 def test_an_untrusted_repository_runs_no_check(shop_git: Path, tmp_path: Path) -> None:
-    marker = tmp_path / "ran"
+    marker = shop_git / "ran"
     marker_makefile(shop_git, marker)
     repo = scan(shop_git)
     trust.revoke(repo)
@@ -45,7 +45,7 @@ def repo_spec(root: Path):
 
 
 def test_the_cli_refuses_to_verify_an_untrusted_repository(shop_git: Path, tmp_path: Path) -> None:
-    marker = tmp_path / "ran"
+    marker = shop_git / "ran"
     marker_makefile(shop_git, marker)
     runner = CliRunner()
     assert runner.invoke(app, ["compile", "-C", str(shop_git), "napraw rabat"]).exit_code == 0

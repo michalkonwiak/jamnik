@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
-from jamnik import capabilities, failures, loop, store, trust
+from jamnik import capabilities, failures, loop, sandbox, store, trust
 from jamnik.repo import Repo
 
 
@@ -54,6 +54,40 @@ def _agent_finding(cap: capabilities.Capability) -> Finding:
         )
     how = f", signed in with {cap.sign_in}" if cap.sign_in else ""
     return Finding(name, Level.OK, version + how)
+
+
+def _sandbox_finding() -> Finding:
+    name = "check sandbox"
+    try:
+        current = sandbox.mode()
+    except ValueError as e:
+        return Finding(name, Level.WARN, str(e), f"unset {sandbox.MODE_ENV}")
+    if current != "off" and sandbox.available():
+        return Finding(
+            name,
+            Level.OK,
+            "macOS Seatbelt: checks run without network, writing only inside the repository",
+        )
+    if current == "off":
+        return Finding(
+            name,
+            Level.WARN,
+            f"off ({sandbox.MODE_ENV}=off): checks run with your full permissions",
+            f"unset {sandbox.MODE_ENV}",
+        )
+    return Finding(
+        name,
+        Level.WARN if current == "auto" else Level.FAIL,
+        "not available here (macOS only, and not inside another sandbox): "
+        + (
+            "checks run with your full permissions"
+            if current == "auto"
+            else "checks are refused (require)"
+        ),
+        f"{sandbox.MODE_ENV}=require refuses unconfined checks"
+        if current == "auto"
+        else f"unset {sandbox.MODE_ENV} to run checks unconfined",
+    )
 
 
 def _hook_installed(repo: Repo) -> Path | None:
@@ -141,6 +175,8 @@ def checks(repo: Repo) -> list[Finding]:
             "jamnik trust   (shows what it allows, then asks)",
         )
     )
+
+    found.append(_sandbox_finding())
 
     commands = {
         r: c.command for r in ("test", "lint", "typecheck", "check") if (c := repo.command(r))

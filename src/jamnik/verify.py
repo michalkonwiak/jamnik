@@ -15,7 +15,7 @@ import time
 from collections.abc import Callable
 from enum import StrEnum
 
-from jamnik import policy, trust
+from jamnik import policy, sandbox, trust
 from jamnik.compiler import is_known_command
 from jamnik.ir import AddTest, Model, Observe, RunCommand, StayIn, TaskSpec
 from jamnik.providers import check_env
@@ -39,6 +39,7 @@ class Evidence(Model):
     seconds: float
     tail: str
     timed_out: bool = False
+    sandbox: str = sandbox.NONE
 
 
 class Finding(Model):
@@ -86,36 +87,41 @@ def diff_sha256(repo: Repo, changed: tuple[str, ...]) -> str:
 def run_command(command: str, repo: Repo, timeout: int = TIMEOUT_S) -> Evidence:
     """Run one of the repository's check commands. Only a command trusted for the repository
     (or, in a run's worktree, for the repository the run came from) runs: `trust.require`
-    raises `trust.Untrusted` otherwise, before anything executes."""
+    raises `trust.Untrusted` otherwise, before anything executes. Where the OS allows it, the
+    command runs confined (`sandbox.confine`): no network, writes only inside `repo.root`."""
     trust.require(repo.root, command)
     start = time.monotonic()
     try:
-        out = subprocess.run(
-            shlex.split(command),
-            cwd=repo.root,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            env=check_env(),
-            check=False,
-        )
-    except subprocess.TimeoutExpired as e:
-        # TimeoutExpired carries bytes even when the call asked for text.
-        tail = ((e.stdout or b"") + (e.stderr or b"")).decode(errors="replace")
-        return Evidence(
-            command=command,
-            exit_code=None,
-            seconds=time.monotonic() - start,
-            tail=tail[-TAIL_CHARS:],
-            timed_out=True,
-        )
-    except OSError as e:
+        with sandbox.confine(shlex.split(command), repo.root, check_env()) as box:
+            try:
+                out = subprocess.run(
+                    box.argv,
+                    cwd=repo.root,
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                    env=box.env,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired as e:
+                # TimeoutExpired carries bytes even when the call asked for text.
+                tail = ((e.stdout or b"") + (e.stderr or b"")).decode(errors="replace")
+                return Evidence(
+                    command=command,
+                    exit_code=None,
+                    seconds=time.monotonic() - start,
+                    tail=tail[-TAIL_CHARS:],
+                    timed_out=True,
+                    sandbox=box.kind,
+                )
+    except (OSError, ValueError, sandbox.Unavailable) as e:
         return Evidence(command=command, exit_code=None, seconds=0.0, tail=str(e))
     return Evidence(
         command=command,
         exit_code=out.returncode,
         seconds=time.monotonic() - start,
         tail=(out.stdout + out.stderr)[-TAIL_CHARS:],
+        sandbox=box.kind,
     )
 
 

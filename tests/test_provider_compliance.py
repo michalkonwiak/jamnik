@@ -42,8 +42,9 @@ def test_shipped_code_never_touches_provider_credential_stores_or_auth_settings(
         f"{path.relative_to(ROOT)}:{n}: {line.strip()}"
         for path in SOURCES
         for n, line in enumerate(path.read_text().splitlines(), 1)
-        # providers.py holds the runtime deny list itself.
-        if FORBIDDEN.search(line) and path.name != "providers.py"
+        # providers.py and sandbox.py hold runtime deny lists themselves; tests/test_sandbox.py
+        # checks that sandbox.py's entries deny access.
+        if FORBIDDEN.search(line) and path.name not in {"providers.py", "sandbox.py"}
     ]
     assert not hits, "\n".join(hits)
 
