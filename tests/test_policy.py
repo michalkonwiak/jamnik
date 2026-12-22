@@ -22,10 +22,20 @@ from jamnik.repo import scan
         ("make the thing nicer", Kind.FEATURE),
         ("rabaty sie zle licza przy 33%", Kind.BUGFIX),
         ("item z quantity 0 przechodzi do koszyka, nie powinno", Kind.BUGFIX),
+        ("add a code review step to CI", Kind.FEATURE),
+        ("audit the payment flow", Kind.REVIEW),
     ],
 )
 def test_classify_understands_polish_and_english(raw: str, kind: Kind) -> None:
     assert classify(raw) is kind
+
+
+def test_a_request_to_build_something_is_never_read_only() -> None:
+    # Dogfooding, 2026-12-22: this request was read as a review, and verify refuted every edit.
+    from jamnik.policy import is_read_only
+
+    raw = "dodaj semantyczna weryfikacje: stare testy na nowym kodzie i review oparte na regulach"
+    assert not is_read_only(classify(raw))
 
 
 def test_read_only_work_never_gets_edit_steps() -> None:

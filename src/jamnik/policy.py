@@ -116,6 +116,10 @@ _PRIORITY = (
 def classify(raw: str) -> Kind:
     text = raw.lower()
     hits = {k: sum(bool(re.search(p, text)) for p in ps) for k, ps in _KIND_PATTERNS.items()}
+    if hits[Kind.FEATURE]:
+        # "dodaj review oparte na regułach" asks for a change; "review" is its object. A change
+        # misread as read-only gets every edit refuted, so a build verb outranks "review".
+        hits[Kind.REVIEW] = 0
     best = max(hits.values())
     if best == 0:
         return Kind.FEATURE
