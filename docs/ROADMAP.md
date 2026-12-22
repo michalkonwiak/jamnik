@@ -19,7 +19,7 @@ What comes next and what has to be true before it starts. A feature is added whe
 
 The gate for everything below. Plan: [VALIDATION.md](VALIDATION.md).
 
-1. Build tasks with headroom (free): regression traps in the fixtures, then bug-fix tasks from real repositories at pinned commits, and a `raw-retry` control arm.
+1. Build tasks with headroom (free): regression traps in the fixtures, then bug-fix tasks from real repositories at pinned commits. The `raw-retry` control arm is built.
 2. Headroom pilot: raw only, about 120 calls at most.
 3. Main run: `raw`, `raw-retry`, `jamnik-offline`, `jamnik-loop`, 3 repeats, about 780 calls at most.
 4. Publish the results, negative ones included, with a cause for every JAMNIK loss. Then decide on model compile (keep or remove) and on the compiler's scope.

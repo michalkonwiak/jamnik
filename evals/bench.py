@@ -46,17 +46,34 @@ ROOT = Path(__file__).parent / "outcome"
 RUNS = ROOT / "runs"
 PROJECT = ROOT.parents[1]
 HIDDEN_DIR = ".bench_hidden"
-ARMS = ("raw", "jamnik", "pstack", "jamnik+pstack", "jamnik-offline", "jamnik-loop")
+ARMS = ("raw", "jamnik", "pstack", "jamnik+pstack", "jamnik-offline", "jamnik-loop", "raw-retry")
 # The headless loop: offline spec, the agent in a worktree, the fixture's own checks before
 # and after, fix turns on refuted checks, and JAMNIK's verdict. The other arms only change the
 # prompt; this one measures what the agent cannot do for itself.
 LOOP_ARM = "jamnik-loop"
 LOOP_LIMITS = {"max_rounds": 2}
-MODEL_COMPILE_ARMS = ("jamnik", "jamnik+pstack")
+# The control for extra turns: raw, then one more turn asking the agent to check its own work,
+# with no evidence from outside. A loop win over raw but not over this arm came from turns.
+RETRY_ARM = "raw-retry"
+RETRY_PROMPT = (
+    "You already changed the working tree for the task below. Check your work: run the "
+    "project's tests and checks, and fix anything that fails. Leave edits in the working tree."
+)
 MODEL = "gpt-6.2-sol"
 PSTACK_SKILL = Path.home() / ".agents/skills/poteto-mode/SKILL.md"
 IGNORED_IN_DIFF = (".venv", "uv.lock", "__pycache__", ".pytest_cache", HIDDEN_DIR)
 AGENT_TIMEOUT_S = 900
+# Upper bounds on agent and compile calls per trial, for the budget check. Default: the agent and
+# one clarification resume. The loop: a first turn and up to max_rounds fix turns, twice when
+# the user is asked.
+CALLS_PER_TRIAL = {
+    "jamnik": 4,
+    "jamnik+pstack": 4,
+    RETRY_ARM: 3,
+    LOOP_ARM: 2 * (1 + LOOP_LIMITS["max_rounds"]),
+}
+# Which arms each arm is paired against in the report.
+BASELINES = {"jamnik+pstack": ("raw", "pstack", "jamnik"), LOOP_ARM: ("raw", RETRY_ARM)}
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 
 
@@ -377,6 +394,9 @@ def execute(
                 answer = f"{prompt}\n\nUser clarification: {task.clarify}"
                 turn = run_agent(answer, workdir, model)
                 absorb(result, turn)
+            if arm == RETRY_ARM and turn.error is None:
+                turn = run_agent(f"{RETRY_PROMPT}\n\n{prompt}", workdir, model)
+                absorb(result, turn)
             if turn.error:
                 result.error = f"agent error: {turn.error[-300:]}"
             result.files_changed, result.lines_changed = diff_stats(workdir, baseline)
@@ -555,12 +575,7 @@ def run(
                 if (task.id, arm, i) not in done
             )
     # Upper bound per run: the agent and one clarification resume, plus two compiles for JAMNIK arms.
-    # The loop: a first turn and up to max_rounds fix turns, twice when the user is asked.
-    loop_calls = 2 * (1 + LOOP_LIMITS["max_rounds"])
-    planned = sum(
-        loop_calls if arm == LOOP_ARM else 4 if arm in MODEL_COMPILE_ARMS else 2
-        for _, arm, _ in jobs
-    )
+    planned = sum(CALLS_PER_TRIAL.get(arm, 2) for _, arm, _ in jobs)
     try:
         require_budget(planned, workers, dict(os.environ))
     except BudgetError as e:
@@ -641,7 +656,7 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         }
     indexed = {arm: {(r["task"], r["repeat"]): r for r in rows if r["arm"] == arm} for arm in arms}
     for arm in arms:
-        baselines = ("raw", "pstack", "jamnik") if arm == "jamnik+pstack" else ("raw", "pstack")
+        baselines = BASELINES.get(arm, ("raw", "pstack"))
         for baseline in baselines:
             if arm == baseline or baseline not in indexed or arm == "raw":
                 continue

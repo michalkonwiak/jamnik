@@ -136,3 +136,45 @@ def test_silent_failures_count_done_reports_that_the_tests_refute(tmp_path: Path
     assert report["raw"]["done_precision"] == 0.5
     assert report["jamnik-loop"]["silent_failures"] == 0.0
     assert report["jamnik-loop"]["done_precision"] == 1.0
+
+
+def test_the_retry_control_gives_the_agent_one_more_turn_without_evidence(
+    monkeypatch: pytest.MonkeyPatch, fake
+) -> None:
+    from evals import bench
+
+    monkeypatch.setenv("UV_OFFLINE", "1")
+    fake.steps({"write": _reference("shop_discount_rounding")})
+    [task] = [t for t in bench.load_tasks() if t.id == "shop_discount_rounding"]
+
+    result = bench.execute(task, bench.RETRY_ARM, 0, "gpt-test", "gpt-test", "")
+
+    assert result.error is None, result.error
+    assert result.turns == 2
+    first, second = fake.calls
+    assert "Check your work" not in first["stdin"]
+    assert second["stdin"].startswith(bench.RETRY_PROMPT)
+    assert task.raw in second["stdin"]
+    assert result.reported_done
+    assert result.hidden_pass
+
+
+def test_the_loop_is_paired_against_raw_and_the_retry_control(tmp_path: Path) -> None:
+    rows = [
+        row("a", "raw", 0, False, 0.1),
+        row("a", "raw-retry", 0, True, 0.1),
+        row("a", "jamnik-loop", 0, True, 0.1),
+    ]
+    path = tmp_path / "runs.jsonl"
+    path.write_text("\n".join(map(json.dumps, rows)) + "\n")
+    result = subprocess.run(
+        [sys.executable, "-m", "evals.bench", "report", str(path)],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    report, _ = json.JSONDecoder().raw_decode(result.stdout)
+
+    assert report["jamnik-loop"]["hidden_pass_vs_raw"]["diff"] == 1.0
+    assert report["jamnik-loop"]["hidden_pass_vs_raw-retry"]["diff"] == 0.0

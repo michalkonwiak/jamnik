@@ -105,7 +105,7 @@ Start a session here. Update this file after each finished stage. Rules for mode
 
 ## Next tasks
 
-1. **Validation (needs budget):** build hard tasks and the `raw-retry` arm (free), then ask the maintainer to approve the headroom pilot (at most 120 calls) ([VALIDATION.md](VALIDATION.md)).
+1. **Validation (needs budget):** build hard tasks (free; the `raw-retry` and `jamnik-loop` arms exist), then ask the maintainer to approve the headroom pilot (at most 120 calls) ([VALIDATION.md](VALIDATION.md)).
 2. **v0.1.0 checklist ([RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md)):** run the release workflow by hand and install its `.dmg` on a clean account; merge the changelog sections. The real-session rows need a small model budget from the maintainer.
 3. **Model checks waiting for a budget:** one high-risk headless run with the unattended workflow (about 2 calls) to confirm the agent now carries the task out; one isolated Claude headless run on `shop_discount_rounding` (1 call) to compare its tokens with the 154,948 of the non-isolated run in `evals/results/headless-real-20261221.json`. The 2026-12-21 budgets (6 + 6 calls) are spent.
 4. **Client registration:** try `jamnik mcp` in Claude Code, Codex, and Cursor (the maintainer's sessions, no extra eval calls).

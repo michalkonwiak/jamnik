@@ -44,7 +44,7 @@ The fixture tasks are too easy to show any value. Every agent solves them, so wh
 | `raw` | The agent alone with the user's words. It may run tests itself, as agents do by default. |
 | `jamnik-offline` | The effect of the spec as a prompt, with no extra turns. |
 | `jamnik-loop` | The whole product: offline spec, worktree, checks before and after, up to 2 fix turns on refuted checks, and JAMNIK's verdict. |
-| `raw-retry` (to build) | Controls for extra turns: after the first turn, the agent is told "check your work and fix anything that fails", with no evidence. If `jamnik-loop` beats `raw` but not `raw-retry`, the gain came from turns, not verification. |
+| `raw-retry` | Controls for extra turns: after the first turn, the agent gets one more turn that says "check your work: run the project's tests and checks, and fix anything that fails", with no evidence. If `jamnik-loop` beats `raw` but not `raw-retry`, the gain came from turns, not verification. |
 | `jamnik`, `pstack`, `jamnik+pstack` | Secondary. Model compile and the reference skill set; run only when a question needs them. |
 
 All arms use the same agent CLI, model, reasoning effort, timeouts, and simulated clarification answer.
@@ -67,7 +67,7 @@ Headroom filter: a pilot of raw on each candidate, 2 repeats. Keep tasks where r
 
 ## Protocol
 
-1. Build the tasks and run `evals.bench validate` (no model calls).
+1. Build the tasks and run `evals.bench validate` (no model calls). The `raw-retry` and `jamnik-loop` arms exist and are tested with a fake agent.
 2. Commit the task list, arms, repeats, model, and analysis plan as a manifest before any trial runs. The harness refuses to append to a file whose manifest changed.
 3. Hold out a third of the tasks. Analysis decisions use the development split only, and the holdout result is the headline.
 4. Run 3 repeats per arm, one worker, in randomized order, within the approved budget (`JAMNIK_LLM_BUDGET`).
