@@ -1,6 +1,6 @@
 // How a run reads in the UI. Pure functions over Core's RunView: no rules Core owns are
 // re-derived here, only presentation.
-import type { DoctorFinding, Phase, RunView, Status } from "./protocol";
+import type { Phase, RunView, Status } from "./protocol";
 
 export type StepState = "done" | "active" | "pending" | "skipped" | "stopped";
 
@@ -78,19 +78,11 @@ export function actions(run: RunView) {
   };
 }
 
-export type AgentName = "claude" | "codex";
-
-/** Agent CLIs that `jamnik doctor` found on PATH. Being installed does not mean signed in. */
-export function installedAgents(findings: DoctorFinding[]): AgentName[] {
-  return (["claude", "codex"] as const).filter((agent) =>
-    findings.some((f) => f.name === `${agent} CLI` && f.level === "ok"),
-  );
-}
-
 export function formatTokens(n: number): string {
   if (n < 1000) return String(n);
   if (n < 100_000) return `${(n / 1000).toFixed(1)}k`;
-  return `${Math.round(n / 1000)}k`;
+  if (n < 1_000_000) return `${Math.round(n / 1000)}k`;
+  return `${(n / 1_000_000).toFixed(n < 10_000_000 ? 2 : 1)}M`;
 }
 
 export function formatSeconds(s: number): string {

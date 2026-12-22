@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   Check,
+  Cpu,
   Keyboard,
   Monitor,
   Moon,
@@ -10,7 +11,8 @@ import {
   Sun,
   Activity,
 } from "lucide-react";
-import { Button, Dot, ErrorNote, Kbd, Segmented, Switch } from "../ui/kit";
+import { Button, Dot, Empty, ErrorNote, Kbd, Segmented, Switch } from "../ui/kit";
+import { ModelSettings } from "./ModelSettings";
 import { Modal } from "../ui/Modal";
 import type { ThemePref } from "./theme";
 import { defaults, type usePreferences } from "./preferences";
@@ -20,10 +22,12 @@ import { tildify } from "../core/paths";
 
 const tabs = [
   ["Appearance", Palette],
+  ["Models", Cpu],
   ["Runs", SlidersHorizontal],
   ["Shortcuts", Keyboard],
   ["System", Activity],
 ] as const;
+export type SettingsTab = (typeof tabs)[number][0];
 const shortcuts = [
   ["Settings", "⌘,"],
   ["Command menu", "⌘K"],
@@ -47,6 +51,7 @@ export function Settings({
   preferences,
   project,
   core,
+  initial = "Appearance",
   onClose,
 }: {
   theme: ThemePref;
@@ -54,9 +59,10 @@ export function Settings({
   preferences: ReturnType<typeof usePreferences>;
   project: Project | null;
   core?: Initialized;
+  initial?: SettingsTab;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<(typeof tabs)[number][0]>("Appearance");
+  const [tab, setTab] = useState<SettingsTab>(initial);
   const { values, update, error } = preferences;
   return (
     <Modal title="Settings" className="settings" onClose={onClose}>
@@ -134,21 +140,11 @@ export function Settings({
               </Button>
             </>
           )}
+          {tab === "Models" &&
+            (core ? <ModelSettings project={project} /> : <Empty>Connect to JAMNIK Core first.</Empty>)}
           {tab === "Runs" && (
             <>
-              <h3>Preferred agent</h3>
-              <Segmented
-                label="Preferred agent"
-                value={values.agent}
-                onChange={(agent) => update({ agent })}
-                options={[
-                  { value: "auto", label: "Automatic" },
-                  { value: "claude", label: "Claude Code" },
-                  { value: "codex", label: "Codex" },
-                ]}
-              />
-              <p>Automatic uses the first available agent. You can override this choice in Run settings.</p>
-              <div className="setting-row">
+              <div>
                 <Switch
                   label="Review the diff after a run"
                   checked={values.review}
@@ -172,7 +168,7 @@ export function Settings({
                 variant="ghost"
                 className="mt-5"
                 onClick={() =>
-                  update({ agent: defaults.agent, review: defaults.review, rounds: defaults.rounds })
+                  update({ review: defaults.review, rounds: defaults.rounds })
                 }
               >
                 Reset run defaults

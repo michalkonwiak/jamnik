@@ -17,6 +17,8 @@ export const keys = {
   projects: ["projects"] as const,
   doctor: (repo: string) => ["doctor", repo] as const,
   runs: (repo: string) => ["runs", repo] as const,
+  providers: ["providers"] as const,
+  settings: ["settings"] as const,
   trust: (repo: string) => ["trust", repo] as const,
 };
 
@@ -66,6 +68,25 @@ export function useRuns(repo: string | null) {
     queryKey: keys.runs(repo ?? ""),
     queryFn: () => call("runs.list", { repo: repo! }),
     enabled: repo !== null,
+  });
+}
+
+/** What the installed agent CLIs offer. Asking them starts processes, so the answer is kept. */
+export function useProviders(enabled = true) {
+  return useQuery({
+    queryKey: keys.providers,
+    queryFn: () => call("providers.list", {}),
+    staleTime: 10 * 60_000,
+    enabled,
+  });
+}
+
+/** Which model each role uses: globally, and for `repo`. */
+export function useModelSettings(repo: string | null) {
+  return useQuery({
+    queryKey: [...keys.settings, repo ?? ""],
+    queryFn: () => call("settings.get", { repo }),
+    staleTime: Infinity,
   });
 }
 

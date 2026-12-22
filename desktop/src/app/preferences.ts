@@ -1,10 +1,8 @@
 import { readLocal, saveLocal } from "./storage";
 import { createContext, useContext, useState } from "react";
 import { useReducedMotion } from "motion/react";
-import type { AgentName } from "../core/runs";
 
 export const defaults = {
-  agent: "auto" as AgentName | "auto",
   review: true,
   rounds: 2,
   text: "standard" as "standard" | "large",
@@ -20,7 +18,6 @@ export function parsePreferences(raw: string | null): Preferences {
     const value = JSON.parse(raw);
     if (!value || typeof value !== "object") return defaults;
     return {
-      agent: value.agent === "codex" || value.agent === "claude" ? value.agent : "auto",
       review: typeof value.review === "boolean" ? value.review : defaults.review,
       rounds:
         Number.isInteger(value.rounds) && value.rounds >= 0 && value.rounds <= 5

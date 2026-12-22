@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from jamnik.capabilities import flags_used
@@ -18,9 +19,36 @@ for args in (["init", "-q", "-b", "main"], ["add", "."], ["commit", "-qm", "Init
 
 agent = root / "codex"
 flags = " ".join(f for group in flags_used("codex").values() for f in group)
+effort = [{"reasoningEffort": e, "description": d} for e, d in (("low", "Quick"), ("high", "Slow"))]
+models = [
+    {
+        "model": f"gpt-fixture-{size}",
+        "displayName": f"GPT Fixture {size.title()}",
+        "description": f"The {size} model.",
+        "isDefault": size == "large",
+        "supportedReasoningEfforts": effort,
+    }
+    for size in ("large", "small")
+]
+windows = {
+    "planType": "plus",
+    "primary": {"usedPercent": 6, "windowDurationMins": 300, "resetsAt": time.time() + 9000},
+    "secondary": {"usedPercent": 91, "windowDurationMins": 10080, "resetsAt": time.time() + 200000},
+}
+answers = {
+    "initialize": {},
+    "model/list": {"data": models},
+    "account/rateLimits/read": {"rateLimits": windows},
+}
 probe = f"""
+if "app-server" in sys.argv:
+    for line in sys.stdin:
+        m = json.loads(line)
+        if "id" in m:
+            print(json.dumps(dict(id=m["id"], result={answers!r}[m["method"]])), flush=True)
+    sys.exit(0)
 if "--help" in sys.argv or "--version" in sys.argv or "login" in sys.argv:
-    print({flags!r} if "--help" in sys.argv else "Fixture")
+    print({flags!r} if "--help" in sys.argv else "Logged in using Fixture")
     sys.exit(0)
 """
 agent.write_text(FAKE.format(python=sys.executable).replace("log = Path", probe + "log = Path"))

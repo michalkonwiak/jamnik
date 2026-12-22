@@ -1,5 +1,4 @@
 import {
-  LockKeyhole,
   ChevronRight,
   ArrowUpRight,
   ArrowRight,
@@ -10,10 +9,12 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { PreferencesContext } from "./preferences";
 import { useRef, useContext, useState } from "react";
 import { call } from "../core/client";
-import type { CompileResult, DoctorFinding, Project } from "../core/protocol";
-import { type AgentName, installedAgents } from "../core/runs";
-import { Button, Clause, Dot, Empty, ErrorNote, Inline, Segmented, Switch } from "../ui/kit";
-import { keys, useDoctor } from "./core";
+import type { Choice, CompileResult, DoctorFinding, Project } from "../core/protocol";
+import { blocked, choiceLabel } from "../core/models";
+import { Button, Clause, Dot, Empty, ErrorNote, Inline, Switch } from "../ui/kit";
+import { keys, useDoctor, useModelSettings, useProviders } from "./core";
+import { ModelPicker } from "./ModelPicker";
+import { useSaveChoice } from "./ModelSettings";
 import { Workspace } from "./layout";
 import { SpecView } from "./SpecView";
 import { TrustReview, TrustStatus, useTrust } from "./TrustPanel";
@@ -42,7 +43,9 @@ export function Composer({
   const doctor = useDoctor(project.root);
   const passed = doctor.data?.filter((f) => f.level === "ok") ?? [];
   const attention = doctor.data?.filter((f) => f.level !== "ok") ?? [];
-  const agents = installedAgents(doctor.data ?? []);
+  const providers = useProviders();
+  const settings = useModelSettings(project.root);
+  const save = useSaveChoice(project.root);
   const trust = useTrust(project.root);
   const trusted = trust.data?.level === "trusted";
 
@@ -55,11 +58,16 @@ export function Composer({
   }
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [compiled, setCompiled] = useState<CompileResult | null>(null);
-  const [agent, setAgent] = useState<AgentName | null>(null);
+  // A choice made here applies to this task only, until it is saved for the project.
+  const [picked, setPicked] = useState<{ implement?: Choice; review?: Choice }>({});
   const [reviewOverride, setReview] = useState<boolean | null>(null);
   const review = reviewOverride ?? prefs.review;
-  const preferred = agent ?? prefs.agent;
-  const chosen = preferred === "auto" ? (agents[0] ?? null) : agents.includes(preferred) ? preferred : null;
+  const agent = picked.implement ?? settings.data?.implement.choice ?? null;
+  // Unless set on its own, the review follows the implementing model, this task's choice included.
+  const ownReview = picked.review ?? (settings.data?.review.scope === "default" ? null : settings.data?.review.choice);
+  const planner = settings.data?.compile.choice;
+  const unavailable = agent && blocked(providers.data?.find((p) => p.name === agent.provider));
+  const chosen = agent && !unavailable ? agent : null;
 
   const compile = useMutation({
     mutationFn: (withAnswers: Record<string, string>) =>
@@ -71,7 +79,10 @@ export function Composer({
       call("runs.start", {
         repo: project.root,
         compile_id: compileId,
-        agent: chosen!,
+        agent: chosen!.provider as "claude" | "codex",
+        agent_model: chosen!.model,
+        effort: chosen!.effort,
+        reviewer: picked.review ?? null,
         review,
         max_rounds: prefs.rounds,
       }),
@@ -129,10 +140,32 @@ export function Composer({
             rows={4}
             className="field-sizing-content max-h-[40vh] min-h-[clamp(116px,19vh,220px)] resize-none bg-transparent px-4 pt-3.5 pb-2 text-[16px] leading-relaxed outline-none placeholder:text-faint"
           />
-          <div className="flex items-center gap-3 px-3 pb-3">
-            <span className="flex items-center gap-2 text-xs text-faint">
-              <LockKeyhole size={13} /> Local planning
-            </span>
+          <div className="flex items-center gap-3 px-2.5 pb-2.5">
+            {agent && (
+              <ModelPicker
+                look="quiet"
+                label="Agent for this task"
+                value={agent}
+                providers={providers.data}
+                loading={providers.isFetching}
+                disabled={start.isPending}
+                onChange={(implement) => setPicked({ ...picked, implement })}
+                footer={(close) =>
+                  picked.implement && (
+                    <SaveChoice
+                      project={project.name}
+                      onSave={(forProject) => {
+                        save.mutate(
+                          { role: "implement", choice: picked.implement!, project: forProject },
+                          { onSuccess: () => setPicked({ ...picked, implement: undefined }) },
+                        );
+                        close();
+                      }}
+                    />
+                  )
+                }
+              />
+            )}
             <Button
               className="ml-auto"
               variant={compiled && !stale ? "secondary" : "primary"}
@@ -178,6 +211,10 @@ export function Composer({
         <div className="flex flex-col gap-4">
           <p className="max-w-[58ch] text-[13px] leading-relaxed text-muted">
             Compile turns your request into a plan you can review. It won’t edit files or start an agent.
+            {planner &&
+              (planner.provider === "offline"
+                ? " Planning runs on this Mac and uses no tokens."
+                : ` Planning calls ${choiceLabel(planner, providers.data)}.`)}
           </p>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <Hints
@@ -210,27 +247,34 @@ export function Composer({
           <SlidersHorizontal size={15} />
           Run settings
         </h2>
-        <div className="flex flex-col gap-2">
-          <span className="text-[12px] text-muted">Agent</span>
-          <Segmented
-            label="Agent"
-            value={chosen}
-            onChange={setAgent}
-            options={(["claude", "codex"] as const).map((a) => ({
-              value: a,
-              label: a === "claude" ? "Claude Code" : "Codex",
-              disabled: !agents.includes(a),
-              title: agents.includes(a) ? undefined : `${a} CLI not found on PATH`,
-            }))}
-          />
-        </div>
-        {preferred !== "auto" && !chosen && !doctor.isPending && (
-          <p className="text-xs text-running">
-            {preferred === "claude" ? "Claude Code" : "Codex"} unavailable. Check Settings or select an
-            available agent.
-          </p>
+        <ErrorNote error={settings.error ?? providers.error ?? save.error} />
+        {agent && (
+          <div className="flex flex-col gap-2">
+            <span className="text-[12px] text-muted">Agent</span>
+            <ModelPicker
+              label="Agent"
+              value={agent}
+              providers={providers.data}
+              loading={providers.isFetching}
+              onChange={(implement) => setPicked({ ...picked, implement })}
+            />
+            {unavailable && (
+              <p className="selectable text-xs leading-relaxed text-running">
+                <Inline text={unavailable} />
+              </p>
+            )}
+          </div>
         )}
-        <Switch checked={review} onChange={setReview} label="Review the diff afterwards" />
+        <Switch checked={review} onChange={setReview} label="Review risky changes" />
+        {review && agent && (
+          <ModelPicker
+            label="Reviewer"
+            value={ownReview ?? agent}
+            providers={providers.data}
+            loading={providers.isFetching}
+            onChange={(choice) => setPicked({ ...picked, review: choice })}
+          />
+        )}
         <div className="flex justify-between text-xs text-muted">
           Maximum fix rounds <span className="font-mono">{prefs.rounds}</span>
         </div>
@@ -245,9 +289,7 @@ export function Composer({
           {start.isPending ? "Starting…" : "Start run"}
         </Button>
         <p className="text-[11.5px] leading-relaxed text-faint">
-          {preferred !== "auto" && !chosen && !doctor.isPending
-            ? null
-            : startHint(compiled, stale, chosen, doctor.isPending, trusted)}
+          {!unavailable && startHint(compiled, stale, chosen, settings.isPending, trusted)}
         </p>
         <ErrorNote error={start.error} />
       </section>
@@ -291,6 +333,20 @@ export function Composer({
       open={inspectorOpen}
       onClose={onCloseInspector}
     />
+  );
+}
+
+function SaveChoice({ project, onSave }: { project: string; onSave: (forProject: boolean) => void }) {
+  return (
+    <div className="flex flex-col gap-2 border-t border-line px-4 py-3 text-[12px] text-faint">
+      Applies to this task. Keep it for
+      <div className="flex flex-wrap gap-1.5">
+        <Button onClick={() => onSave(true)}>
+          <span className="max-w-32 truncate">{project}</span>
+        </Button>
+        <Button onClick={() => onSave(false)}>All projects</Button>
+      </div>
+    </div>
   );
 }
 
@@ -342,12 +398,12 @@ function summary(findings: DoctorFinding[]): string {
 function startHint(
   compiled: CompileResult | null,
   stale: boolean,
-  agent: AgentName | null,
+  agent: Choice | null,
   checking: boolean,
   trusted: boolean,
 ) {
   if (agent === null)
-    return checking ? "Looking for agent CLIs…" : "Install Claude Code or Codex and sign in to run tasks.";
+    return checking ? "Reading your model settings…" : "Install Claude Code or Codex and sign in to run tasks.";
   if (compiled === null) return "Compile a task to enable the run. Runs use your agent account and quota.";
   if (stale) return "The request changed. Recompile before starting.";
   if (!compiled.ready) return "Answer the open questions and resolve errors first.";

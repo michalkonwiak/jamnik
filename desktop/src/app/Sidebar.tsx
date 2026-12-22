@@ -40,7 +40,7 @@ export function Sidebar({
   const term = filter.trim().toLowerCase();
   const matches = term
     ? runs?.filter((r) =>
-        [`#${r.id}`, r.intent, r.agent, statusLabel(r)].join(" ").toLowerCase().includes(term),
+        [`#${r.id}`, r.intent, r.agent, r.model, ...r.models, statusLabel(r)].join(" ").toLowerCase().includes(term),
       )
     : runs;
   return (
@@ -154,7 +154,7 @@ export function Sidebar({
                       <span>·</span>
                       <span>{statusLabel(r).toLowerCase()}</span>
                       <span>·</span>
-                      <span>{r.agent}</span>
+                      <span className="truncate">{r.models[0] ?? r.model ?? r.agent}</span>
                     </span>
                   </span>
                 </Row>

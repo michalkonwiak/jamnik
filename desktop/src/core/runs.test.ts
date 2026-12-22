@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunView } from "./protocol";
-import { actions, installedAgents, statusLabel, timeline } from "./runs";
+import { actions, statusLabel, timeline } from "./runs";
 
 function run(over: Partial<RunView>): RunView {
   return {
@@ -9,6 +9,9 @@ function run(over: Partial<RunView>): RunView {
     compile_id: 1,
     agent: "codex",
     model: null,
+    effort: null,
+    models: [],
+    reviewer: null,
     user_tools: false,
     worktree: "/w",
     branch: "jamnik/run-1",
@@ -17,6 +20,7 @@ function run(over: Partial<RunView>): RunView {
     phase: "execute",
     status: "running",
     session: null,
+    session_usage: null,
     rounds: 0,
     reviewed: false,
     tokens: 0,
@@ -89,12 +93,4 @@ describe("actions", () => {
     expect(Object.values(actions(closed)).some(Boolean)).toBe(false);
     expect(statusLabel(closed)).toBe("Taken");
   });
-});
-
-it("lists only agents doctor found on PATH", () => {
-  const findings = [
-    { name: "claude CLI", level: "ok" as const, detail: "2.1", fix: "" },
-    { name: "codex CLI", level: "warn" as const, detail: "not on PATH", fix: "" },
-  ];
-  expect(installedAgents(findings)).toEqual(["claude"]);
 });

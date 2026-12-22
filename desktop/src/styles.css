@@ -568,6 +568,20 @@ aside [aria-current="page"],
   --glass: rgb(37 37 37 / 0.94);
   --rim: rgb(255 255 255 / 0.08);
 }
+.popover {
+  position: fixed;
+  margin: 0;
+  inset: auto;
+  overflow-y: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: var(--floating-shadow);
+}
+.popover:popover-open {
+  animation: rise 0.14s ease-out;
+}
 .guide {
   width: min(510px, 92vw);
 }
@@ -593,6 +607,7 @@ aside [aria-current="page"],
     backdrop-filter: blur(5px);
   }
   .command-surface,
+  .popover,
   .modal,
   .drawer {
     background: var(--glass);
@@ -617,12 +632,14 @@ aside [aria-current="page"],
   .drawer::backdrop,
   .veil,
   .modal,
+  .popover,
   .drawer,
   .command-surface {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
   .modal,
+  .popover,
   .drawer,
   .command-surface {
     background: var(--raised);

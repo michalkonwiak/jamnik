@@ -14,6 +14,7 @@ import {
   timeline,
 } from "../core/runs";
 import { Button, Callout, Clause, Empty, ErrorNote, Mono, Segmented, Stamp } from "../ui/kit";
+import { choiceLabel, runModel } from "../core/models";
 import { OutputText } from "../ui/Output";
 import { keys, useRuns } from "./core";
 import { DiffView } from "./DiffView";
@@ -58,6 +59,7 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted }:
   const [taken, setTaken] = useState<string[] | null>(null);
   const [confirm, setConfirm] = useState<"drop" | "take" | null>(null);
   const can = actions(run);
+  const ran = runModel(run);
   const params = { repo: project.root, run_id: run.id };
   const refresh = () => client.invalidateQueries({ queryKey: keys.runs(project.root) });
 
@@ -83,6 +85,8 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted }:
             compile_id: run.compile_id,
             agent,
             agent_model: run.model,
+            effort: run.effort,
+            reviewer: run.reviewer,
             max_rounds: run.limits.max_rounds,
             max_tokens: run.limits.max_tokens,
             max_usd: run.limits.max_usd,
@@ -110,8 +114,8 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted }:
       <header className="flex flex-col gap-4">
         <div className="flex items-center gap-2">
           <span className="eyebrow">
-            Run {run.id} · {run.agent}
-            {run.model ? ` · ${run.model}` : ""}
+            {ran.provider} · {ran.name}
+            {ran.effort ? ` · ${ran.effort}` : ""}
           </span>
           <span className="ml-auto">
             <Stamp tone={run.closed ? "neutral" : statusTone(run)}>{statusLabel(run)}</Stamp>
@@ -317,7 +321,17 @@ function Run({ project, run, wide, inspectorOpen, onCloseInspector, onStarted }:
       </section>
       <Clause title="Where">
         <dl className="flex flex-col gap-2.5 text-[12px]">
-          <Field label="Agent" value={run.model ? `${run.agent} · ${run.model}` : run.agent} />
+          <Field label="Agent" value={ran.provider} />
+          <Field
+            label={ran.confirmed ? "Model, as the CLI reported it" : "Model requested"}
+            value={[ran.name, ran.effort].filter(Boolean).join(" · ")}
+          />
+          {!ran.confirmed && run.status !== "running" && (
+            <p className="text-[11px] leading-relaxed text-faint">
+              {ran.provider} did not report which model answered.
+            </p>
+          )}
+          {run.reviewer && <Field label="Reviewer" value={choiceLabel(run.reviewer)} />}
           {!run.closed && <Field label="Branch" value={run.branch} mono />}
           {!run.closed && <Field label="Worktree" value={tildify(run.worktree)} mono />}
           <Field label="Base" value={run.base.slice(0, 12)} mono />
